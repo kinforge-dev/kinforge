@@ -1,0 +1,13 @@
+/dist
+/build
+/kinforge.egg-info
+/kinforge/__pycache__
+/kinforge/tests/__pycache__
+/kinforge/tests/data/__pycache__
+/kinforge/tests/data/models/__pycache__
+/kinforge/tests/data/models/urdf/__pycache__
+/kinforge/tests/data/models/urdf/urdf_test.pyc
+/kinforge/tests/data/models/urdf/urdf_test.pyo
+/kinforge/tests/data/models/urdf/urdf_test.pyd
+/kinforge/tests/data/models/urdf/urdf_test.pyw
+/kinforge/tests/data/models/urdf/urdf_test.pyz
