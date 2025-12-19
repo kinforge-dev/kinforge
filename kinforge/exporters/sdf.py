@@ -1,18 +1,14 @@
 from typing import cast
 from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
 
-import defusedxml
-
-defusedxml.defuse_stdlib()  # type: ignore[attr-defined]
+from kinforge.compiler.compiled import CompiledModel
+from kinforge.errors import ExportError
+from kinforge.model.body import Body, Geometry
+from kinforge.model.joint import Joint
+from kinforge.utils.ordering import sorted_items
+from kinforge.utils.transforms import rpy_str, xyz_str
 
 # Import after defuse_stdlib() to use patched safe version
-
-from kinforge.compiler.compiled import CompiledModel  # noqa: E402
-from kinforge.errors import ExportError  # noqa: E402
-from kinforge.model.body import Body, Geometry  # noqa: E402
-from kinforge.model.joint import Joint  # noqa: E402
-from kinforge.utils.ordering import sorted_items  # noqa: E402
-from kinforge.utils.transforms import rpy_str, xyz_str  # noqa: E402
 
 
 def export_sdf(model: CompiledModel, out_path: str) -> None:
