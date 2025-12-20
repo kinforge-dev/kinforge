@@ -1,71 +1,92 @@
-# kinforge
+# Kinforge
 
-**Kinforge** is an upcoming open-source tool to generate robot and simulation
-models (SDF, URDF, and others) from validated JSON specifications.
+Kinforge is a compiler that generates robot and world models
+(SDF / URDF) from structured, versioned JSON specifications.
 
-🚧 This is a placeholder release to reserve the project name.
+It is designed to:
+- separate *model intent* from *simulator formats*
+- produce deterministic, testable output
+- support multi-robot and multi-instance worlds
+- evolve safely via schema versioning
+
+---
+
+## Why Kinforge?
+
+URDF and SDF are:
+- verbose
+- error-prone
+- hard to version
+- difficult to refactor
+
+Kinforge lets you describe **what the robot is**, not **how SDF is written**.
+
+---
+
+## Features
+
+- Versioned JSON schemas (v0, v1)
+- Canonical internal representation (IR)
+- SDF exporter (Gazebo)
+- URDF exporter (ROS-compatible)
+- Deterministic output
+- Frame support (`tool0`, mounts)
+- Joint limits
+- Default joint states (v1)
+- Golden-file testing
+
+---
+
+## Installation
 
 ```bash
-kinforge/
-├── README.md
-├── LICENSE
-├── pyproject.toml
-├── .gitignore
-├── .pre-commit-config.yaml        # optional but recommended
-│
-├── kinforge/                      # Python package
-│   ├── __init__.py
-│   ├── cli.py                     # `kinforge build ...`
-│   │
-│   ├── schema/                    # JSON schemas (versioned)
-│   │   ├── __init__.py
-│   │   ├── v0.json
-│   │   └── README.md
-│   │
-│   ├── model/                     # Canonical internal representation (IR)
-│   │   ├── __init__.py
-│   │   ├── body.py
-│   │   ├── joint.py
-│   │   ├── frame.py
-│   │   ├── assembly.py
-│   │   ├── instance.py
-│   │   └── graph.py
-│   │
-│   ├── parser/                    # JSON → IR
-│   │   ├── __init__.py
-│   │   ├── loader.py
-│   │   └── validator.py
-│   │
-│   ├── exporters/                 # IR → output formats
-│   │   ├── __init__.py
-│   │   ├── sdf.py
-│   │   └── urdf.py                # future
-│   │
-│   ├── utils/
-│   │   ├── __init__.py
-│   │   ├── names.py               # namespace logic
-│   │   ├── transforms.py
-│   │   └── ordering.py            # deterministic output
-│   │
-│   └── errors.py                  # domain-specific exceptions
-│
-├── examples/                      # User-facing examples (CRITICAL)
-│   ├── simple_arm.json
-│   ├── dual_arm.json
-│   ├── warehouse_world.json
-│   └── README.md
-│
-├── tests/
-│   ├── schema/
-│   │   ├── valid/
-│   │   └── invalid/
-│   │
-│   ├── model/
-│   ├── exporters/
-│   └── test_cli.py
-│
-└── docs/
-    ├── schema.md
-    ├── design.md
-    └── roadmap.md
+pip install kinforge
 ```
+
+For development:
+
+```bash
+git clone https://github.com/kinforge-dev/kinforge
+cd kinforge
+pip install -e .
+```
+
+## Quick start
+
+```bash
+kinforge build examples/kuka_like_arm_v1.json --out arm.sdf
+
+# Output
+arm.sdf
+kinforge build examples/kuka_like_arm_v1.json --out arm.sdf
+
+
+```
+
+If you have Gazebo (Fortress or above) installed, you can view the model:
+
+```bash
+gz sdf -p simple_arm.sdf
+```
+
+## Philosophy
+
+Kinforge treats robot models as compiled artifacts, not hand-written XML.
+
+It is designed to be:
+
+- predictable
+
+- composable
+
+- testable
+
+- extensible
+
+## Schema Design
+
+More read [here](docs/schema.md).
+
+## Design Decisions
+
+More read [here](docs/design.md).

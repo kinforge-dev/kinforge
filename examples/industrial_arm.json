@@ -1,5 +1,5 @@
 {
-    "version": "0.1",
+    "version": "1.0",
     "model": {
       "bodies": [
         {
@@ -170,6 +170,13 @@
           "axis": [1.0, 0.0, 0.0],
           "limits": { "lower": -3.14159, "upper": 3.14159 }
         }
+      ],
+      "frames": [
+        {
+            "name": "tool0",
+            "attached_to": "wrist_2",
+            "pose": { "xyz": [0,0,0.1], "rpy": [0,0,0] }
+        }
       ]
     },
     "assemblies": [
@@ -203,6 +210,11 @@
         "pose": {
           "xyz": [0.0, 0.0, 0.0],
           "rpy": [0.0, 0.0, 0.0]
+        },
+        "initial_joints": {
+          "joint_2_shoulder_pitch": 0.7,
+          "joint_3_elbow_pitch": -1.0,
+          "joint_4_wrist_pitch": 0.4
         }
       }
     ]
