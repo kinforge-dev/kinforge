@@ -1,30 +1,66 @@
 import argparse
+import json
+import logging
 import sys
+from logging import getLogger
+from pathlib import Path
 
-from kinforge.compiler import compile_v0
+from kinforge.compiler.compiler_v0 import compile_v0
+from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import KinforgeError
 from kinforge.exporters.sdf import export_sdf
+from kinforge.exporters.urdf import export_urdf
 from kinforge.parser.loader import load_document
+
+logger = getLogger(__name__)
+logger.setLevel(logging.DEBUG)
+logger.addHandler(logging.StreamHandler(sys.stdout))
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="kinforge")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = argparse.ArgumentParser(prog="kinforge")
+    sub = p.add_subparsers(dest="cmd", required=True)
 
-    build = sub.add_parser("build", help="Build model from JSON")
-    build.add_argument("input", help="Input JSON file")
-    build.add_argument("--out", required=True, help="Output SDF file")
+    b = sub.add_parser("build", help="Build model from JSON")
+    b.add_argument("input", help="Input JSON file")
+    b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
+    b.add_argument("--format", choices=["sdf", "urdf"], default=None)
 
-    args = parser.parse_args(argv)
+    args = p.parse_args(argv)
 
     try:
         doc = load_document(args.input)
-        model = compile_v0(doc)
-        export_sdf(model, args.out)
-        print(f"✔ Wrote {args.out}")
+
+        if getattr(doc, "version", None) == "1.0":
+            logger.info("Compiling v1 document")
+            compiled = compile_v1(doc)  # type: ignore[arg-type]
+        else:
+            logger.info("Compiling v0 document")
+            compiled = compile_v0(doc)  # type: ignore[arg-type]
+
+        out = Path(args.out)
+        fmt = args.format or out.suffix.lstrip(".").lower()
+        if fmt == "sdf":
+            export_sdf(compiled, str(out))
+            logger.debug("sdf exported")
+        elif fmt == "urdf":
+            export_urdf(compiled, str(out), robot_name=out.stem)
+            logger.debug("URDF exported")
+        else:
+            raise KinforgeError(f"Unknown output format {fmt!r}")
+
+        # v1: emit initial joint state sidecar, if present
+        if compiled.instances:
+            for inst in compiled.instances.values():
+                if inst.initial_joints:
+                    sidecar = out.with_suffix(f".{inst.name}.joint_states.json")
+                    sidecar.write_text(json.dumps(inst.initial_joints, indent=2))
+
+        logger.info(f"✔ Wrote {out}")
         return 0
+
     except KinforgeError as e:
-        print(f"❌ {e}", file=sys.stderr)
+        logger.error(f"❌ {e}")
         return 1
 
 

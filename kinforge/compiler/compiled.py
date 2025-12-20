@@ -20,6 +20,7 @@ class CompiledInstance:
     namespace: str
     root_body: str
     pose: Optional[InstancePose] = None
+    initial_joints: Optional[Dict[str, float]] = None
 
 
 @dataclass
