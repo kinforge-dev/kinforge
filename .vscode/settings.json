@@ -14,6 +14,7 @@
   "files.insertFinalNewline": true,
   "cSpell.words": [
     "kinforge",
+    "pycache",
     "pyproject",
     "URDF"
   ]
