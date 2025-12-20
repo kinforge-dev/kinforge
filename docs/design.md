@@ -13,19 +13,8 @@ It is intended for:
 
 Kinforge is a **compiler**, not a simulator.
 
-![Architecture](www.plantuml.com/plantuml/png/SoWkIImgAStDuG8pkAoyWltz58AJCr9p4wsvh08IYufJYu0CvyIy_BpCvCGS1SyW43S_jo0p1opZMb6GNrIIMbIie17iugQWhn0QvEAcQGqqBx-0oo4rBmLeE000)
+![Architecture](https://www.plantuml.com/plantuml/svg/7Saz2iCm343XNQVGs4xTxINGD90CJOZf0OGhYC5_o3Bq-A4Pt_U6fYJQKqGIVmHbhrqOBWMpkFMDpX-So8BPI1gB1VEaN7Bm577U_rbI3V4whryjeYmDRswSy86VVPpk5fgM2WFdRq_n1000 "architecture")
 
-```plantuml
-@startuml
-start
-:JSON Schema;
-:Parser;
-:Canonical IR;
-:Compiler;
-:Exporters (SDF / URDF);
-stop
-@enduml
-```
 
 ## Why an Internal Representation (IR)?
 
@@ -58,16 +47,7 @@ Exporters only consume IR.
 - Link frame is defined by joints
 - Geometry is positioned **inside the link**
 
-    ```plantuml
-    @startuml
-    start
-    :Parent Link;
-    :Joint Origin;
-    :Child Link Frame;
-    :Geometry Offset;
-    stop
-    @enduml
-    ```
+    ![Link Frames vs Geometry Frames](https://www.plantuml.com/plantuml/png/BOnH2i8m40N_FSKxX_qf20f5g3S8WMxQfSb6DbkXjnVZ_Wt3C6Epg7QKZCooXwInK0kV5bQgXKnFLnS0w6sdwoigYU79iWz_CrKMmwoyihYwRPoNtk3-kxX--1fpIeriy7TzTnX9bgFaBm00 "link_frames_vs_geometry_frames")
 Rules:
 
 - joint pose positions the child link
@@ -87,15 +67,8 @@ To ensure compatibility, Kinforge exports frames as:
 
 - a fixed joint
 
-    ```plantuml
-    @startuml
-    start
-    :Body;
-    :Frame Link;
-    :Fixed Joint;
-    stop
-    @enduml
-    ```
+    ![Frames as Fixed Links](https://www.plantuml.com/plantuml/png/SoWkIImgAStDKN0hIinDBLP8B5Pmown8JL7moSpBBkPIK51G02i1iwoSybCghI5Ci7gmAfW0M9jNVcPUYJLKNtu1cE6GcfTIcfi30000 "Frames as Fixed Links")
+
 Benefits:
 
 - works in Gazebo
@@ -119,12 +92,7 @@ Embedding joint angles would:
 
 Instead:
 
-```plantuml
-@startuml
-Model.sdf
-joint_states.json
-@enduml
-```
+![Joint States as Sidecar Files](https://www.plantuml.com/plantuml/png/FOsn2i8m443t-ueRqq74DHaiM0iwgBI8emHxnTCq2SbLxDyB6TmUl0UlpcAJp9E30g0lDcN2Oty-eVfiAWDw5wR8Zb027Ze3Ul-D8GdsJRk-Tarh07X4nPw5hRk_0dl9w8DVqHHbsLOeJ_Ae5ieL8EfROY4i6MQnGfXve8TDPMg0N2PKFfIuVtFy-p1BdCK0-O57W2mXGar-c2Vt0m00 "Joint States as Sidecar Files")
 
 Benefits:
 
@@ -162,12 +130,8 @@ This enables:
 
 ## Assemblies vs Instances
 
-```plantuml
-@startuml
-Assembly     -->     Instance
-Assembly     -->     Instance
-@enduml
-```
+![Assemblies vs Instances](https://www.plantuml.com/plantuml/png/SoWkIImgAStDuN8iBaxDJSgfL001NLqxCEsPLroIc9USIa3M8JKlfJGt1m00 "Assemblies vs Instances")
+
 - Assemblies are templates
 
 - Instances are concrete placements
