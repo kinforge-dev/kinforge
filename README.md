@@ -68,3 +68,25 @@ If you have Gazebo (Fortress or above) installed, you can view the model:
 ```bash
 gz sdf -p simple_arm.sdf
 ```
+
+## Philosophy
+
+Kinforge treats robot models as compiled artifacts, not hand-written XML.
+
+It is designed to be:
+
+- predictable
+
+- composable
+
+- testable
+
+- extensible
+
+## Schema Design
+
+More read [here](docs/schema.md).
+
+## Design Decisions
+
+More read [here](docs/design.md).
