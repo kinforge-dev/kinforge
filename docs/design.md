@@ -13,6 +13,8 @@ It is intended for:
 
 Kinforge is a **compiler**, not a simulator.
 
+![Architecture](//www.plantuml.com/plantuml/png/SoWkIImgAStDuG8pkAoyWltz58AJCr9p4wsvh08IYufJYu0CvyIy_BpCvCGS1SyW43S_jo0p1opZMb6GNrIIMbIie17iugQWhn0QvEAcQGqqBx-0oo4rBmLeE000)
+
 ```plantuml
 @startuml
 start
