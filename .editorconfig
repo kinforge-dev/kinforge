@@ -7,3 +7,11 @@ end_of_line = lf
 charset = utf-8
 trim_trailing_whitespace = true
 insert_final_newline = true
+
+# Source - https://stackoverflow.com/a
+# Posted by Shaun Luttin, modified by community. See post 'Timeline' for change history
+# Retrieved 2025-12-19, License - CC BY-SA 3.0
+
+[*.json]
+indent_style = space
+indent_size = 2
