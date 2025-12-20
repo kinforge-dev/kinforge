@@ -1,0 +1,209 @@
+{
+    "version": "0.1",
+    "model": {
+      "bodies": [
+        {
+          "name": "base",
+          "mass": 40.0,
+          "visual": {
+            "type": "box",
+            "size": [0.6, 0.6, 0.25]
+          },
+          "collision": {
+            "type": "box",
+            "size": [0.6, 0.6, 0.25]
+          }
+        },
+        {
+          "name": "shoulder",
+          "mass": 25.0,
+          "visual": {
+            "type": "cylinder",
+            "radius": 0.18,
+            "length": 0.35
+          },
+          "collision": {
+            "type": "cylinder",
+            "radius": 0.18,
+            "length": 0.35
+          }
+        },
+        {
+          "name": "upper_arm",
+          "mass": 18.0,
+          "visual": {
+            "type": "cylinder",
+            "radius": 0.14,
+            "length": 0.7
+          },
+          "collision": {
+            "type": "cylinder",
+            "radius": 0.14,
+            "length": 0.7
+          }
+        },
+        {
+          "name": "forearm",
+          "mass": 12.0,
+          "visual": {
+            "type": "cylinder",
+            "radius": 0.11,
+            "length": 0.6
+          },
+          "collision": {
+            "type": "cylinder",
+            "radius": 0.11,
+            "length": 0.6
+          }
+        },
+        {
+          "name": "wrist_1",
+          "mass": 6.0,
+          "visual": {
+            "type": "cylinder",
+            "radius": 0.09,
+            "length": 0.25
+          },
+          "collision": {
+            "type": "cylinder",
+            "radius": 0.09,
+            "length": 0.25
+          }
+        },
+        {
+          "name": "wrist_2",
+          "mass": 4.0,
+          "visual": {
+            "type": "cylinder",
+            "radius": 0.075,
+            "length": 0.22
+          },
+          "collision": {
+            "type": "cylinder",
+            "radius": 0.075,
+            "length": 0.22
+          }
+        },
+        {
+          "name": "tool_flange",
+          "mass": 2.0,
+          "visual": {
+            "type": "box",
+            "size": [0.15, 0.15, 0.08]
+          },
+          "collision": {
+            "type": "box",
+            "size": [0.15, 0.15, 0.08]
+          }
+        }
+      ],
+      "joints": [
+        {
+          "name": "joint_1_base_yaw",
+          "type": "revolute",
+          "parent": "base",
+          "child": "shoulder",
+          "origin": {
+            "xyz": [0.0, 0.0, 0.25],
+            "rpy": [0.0, 0.0, 0.0]
+          },
+          "axis": [0.0, 0.0, 1.0],
+          "limits": { "lower": -3.14159, "upper": 3.14159 }
+        },
+        {
+          "name": "joint_2_shoulder_pitch",
+          "type": "revolute",
+          "parent": "shoulder",
+          "child": "upper_arm",
+          "origin": {
+            "xyz": [0.0, 0.0, 0.35],
+            "rpy": [0.0, 0.0, 0.0]
+          },
+          "axis": [0.0, 1.0, 0.0],
+          "limits": { "lower": -2.0, "upper": 2.0 }
+        },
+        {
+          "name": "joint_3_elbow_pitch",
+          "type": "revolute",
+          "parent": "upper_arm",
+          "child": "forearm",
+          "origin": {
+            "xyz": [0.0, 0.0, 0.7],
+            "rpy": [0.0, 0.0, 0.0]
+          },
+          "axis": [0.0, 1.0, 0.0],
+          "limits": { "lower": -2.5, "upper": 2.5 }
+        },
+        {
+          "name": "joint_4_wrist_pitch",
+          "type": "revolute",
+          "parent": "forearm",
+          "child": "wrist_1",
+          "origin": {
+            "xyz": [0.0, 0.0, 0.6],
+            "rpy": [0.0, 0.0, 0.0]
+          },
+          "axis": [0.0, 1.0, 0.0],
+          "limits": { "lower": -2.0, "upper": 2.0 }
+        },
+        {
+          "name": "joint_5_wrist_yaw",
+          "type": "revolute",
+          "parent": "wrist_1",
+          "child": "wrist_2",
+          "origin": {
+            "xyz": [0.0, 0.0, 0.25],
+            "rpy": [0.0, 0.0, 0.0]
+          },
+          "axis": [0.0, 0.0, 1.0],
+          "limits": { "lower": -3.14159, "upper": 3.14159 }
+        },
+        {
+          "name": "joint_6_tool_roll",
+          "type": "revolute",
+          "parent": "wrist_2",
+          "child": "tool_flange",
+          "origin": {
+            "xyz": [0.0, 0.0, 0.22],
+            "rpy": [0.0, 0.0, 0.0]
+          },
+          "axis": [1.0, 0.0, 0.0],
+          "limits": { "lower": -3.14159, "upper": 3.14159 }
+        }
+      ]
+    },
+    "assemblies": [
+      {
+        "name": "industrial_arm",
+        "root": "base",
+        "bodies": [
+          "base",
+          "shoulder",
+          "upper_arm",
+          "forearm",
+          "wrist_1",
+          "wrist_2",
+          "tool_flange"
+        ],
+        "joints": [
+          "joint_1_base_yaw",
+          "joint_2_shoulder_pitch",
+          "joint_3_elbow_pitch",
+          "joint_4_wrist_pitch",
+          "joint_5_wrist_yaw",
+          "joint_6_tool_roll"
+        ]
+      }
+    ],
+    "instances": [
+      {
+        "name": "arm1",
+        "assembly": "industrial_arm",
+        "namespace": "robot1",
+        "pose": {
+          "xyz": [0.0, 0.0, 0.0],
+          "rpy": [0.0, 0.0, 0.0]
+        }
+      }
+    ]
+  }
