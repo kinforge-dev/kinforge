@@ -1,11 +1,11 @@
 """Tests for model classes."""
+
 import pytest
 
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame, Pose
 from kinforge.model.graph import KinematicGraph
 from kinforge.model.joint import Joint, JointLimits
-
 
 # ============================================================
 # Test body.py

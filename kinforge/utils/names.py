@@ -1,5 +1,6 @@
+"""Utilities for name handling and validation."""
+
 import re
-from typing import Optional
 
 
 def ns_join(namespace: str | None, name: str) -> str:
@@ -20,15 +21,17 @@ def validate_sdf_name(name: str, context: str = "name") -> None:
         raise ValueError(f"Invalid {context}: name cannot be empty")
 
     # Check for invalid characters (spaces, special chars that could break XML/SDF)
-    if not re.match(r'^[a-zA-Z0-9_/\-\.]+$', name):
+    if not re.match(r"^[a-zA-Z0-9_/\-\.]+$", name):
         raise ValueError(
-            f"Invalid {context} '{name}': contains invalid characters. "
+            f"Invalid {context} {name!r}: contains invalid characters. "
             f"Only alphanumeric, underscore, hyphen, dot, and slash are allowed."
         )
 
     # Check for leading/trailing slashes or whitespace
     if name != name.strip():
-        raise ValueError(f"Invalid {context} '{name}': cannot have leading/trailing whitespace")
+        raise ValueError(
+            f"Invalid {context} {name!r}: cannot have leading/trailing whitespace"
+        )
 
 
 def is_base_link(name: str) -> bool:
@@ -38,5 +41,5 @@ def is_base_link(name: str) -> bool:
     Returns True if the final segment (after last '/') is exactly 'base'.
     This avoids false positives like 'database' or 'firebase'.
     """
-    segments = name.split('/')
-    return segments[-1] == 'base'
+    segments = name.split("/")
+    return segments[-1] == "base"

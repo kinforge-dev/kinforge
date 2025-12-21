@@ -1,3 +1,5 @@
+"""SDF export functionality for Kinforge models."""
+
 import logging
 from pathlib import Path
 from typing import Optional
@@ -6,7 +8,6 @@ from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
 from kinforge.errors import ExportError
 from kinforge.model.body import Body, Geometry
-from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
 from kinforge.utils.ordering import sorted_items, stable_sort
@@ -73,7 +74,7 @@ def export_sdf(
     # Write with error handling
     try:
         ElementTree(sdf).write(out_path, encoding="utf-8", xml_declaration=True)
-    except (OSError, IOError) as e:
+    except OSError as e:
         raise ExportError(f"Failed to write SDF to {out_path}: {e}") from e
 
 
@@ -82,7 +83,7 @@ def export_sdf(
 # ============================================================
 
 
-def _validate_model(model: CompiledModel) -> None:
+def _validate_model(model: CompiledModel) -> None:  # noqa: C901
     """Validate model before export."""
     if not model.bodies:
         raise ExportError("CompiledModel has no bodies")
@@ -92,30 +93,30 @@ def _validate_model(model: CompiledModel) -> None:
 
     # Validate instance names
     for inst_name, inst in model.instances.items():
-        validate_sdf_name(inst_name, f"instance name")
+        validate_sdf_name(inst_name, "instance name")
         if inst.namespace is not None and inst.namespace != "":
-            validate_sdf_name(inst.namespace, f"namespace for instance '{inst_name}'")
+            validate_sdf_name(inst.namespace, f"namespace for instance {inst_name!r}")
 
     # Validate body names
     for body_name, body in model.bodies.items():
-        validate_sdf_name(body_name, f"body name")
+        validate_sdf_name(body_name, "body name")
         # Validate body itself
         try:
             body.validate()
         except ValueError as e:
-            raise ExportError(f"Invalid body '{body_name}': {e}") from e
+            raise ExportError(f"Invalid body {body_name!r}: {e}") from e
 
     # Validate joint names and structure
     for joint_name, joint in model.joints.items():
-        validate_sdf_name(joint_name, f"joint name")
+        validate_sdf_name(joint_name, "joint name")
         try:
             joint.validate()
         except ValueError as e:
-            raise ExportError(f"Invalid joint '{joint_name}': {e}") from e
+            raise ExportError(f"Invalid joint {joint_name!r}: {e}") from e
 
     # Validate frame names
-    for frame_name, frame in model.frames.items():
-        validate_sdf_name(frame_name, f"frame name")
+    for frame_name, _frame in model.frames.items():
+        validate_sdf_name(frame_name, "frame name")
 
 
 # ============================================================
@@ -266,7 +267,7 @@ def _emit_inertial(link: Element, body: Body) -> None:
         # Default mass - log a warning
         mass = 1.0
         logger.warning(
-            f"Body '{body.name}' has no mass specified, defaulting to {mass} kg"
+            f"Body {body.name!r} has no mass specified, defaulting to {mass} kg"
         )
 
     SubElement(inertial, "mass").text = str(mass)
@@ -289,7 +290,7 @@ def _emit_geometry_block(
     try:
         geom.validate()
     except ValueError as e:
-        raise ExportError(f"Invalid geometry for body '{body_name}': {e}") from e
+        raise ExportError(f"Invalid geometry for body {body_name!r}: {e}") from e
 
     pose = _geometry_pose(geom, is_base=is_base)
     if pose:
@@ -324,14 +325,14 @@ def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> N
     """Emit the actual geometry element based on type."""
     if geom.type == "box":
         if geom.size is None:
-            raise ExportError(f"Box geometry for body '{body_name}' missing size")
+            raise ExportError(f"Box geometry for body {body_name!r} missing size")
         box = SubElement(geometry_el, "box")
         SubElement(box, "size").text = xyz_str(geom.size)
 
     elif geom.type == "cylinder":
         if geom.radius is None or geom.length is None:
             raise ExportError(
-                f"Cylinder geometry for body '{body_name}' missing radius or length"
+                f"Cylinder geometry for body {body_name!r} missing radius or length"
             )
         cyl = SubElement(geometry_el, "cylinder")
         SubElement(cyl, "radius").text = str(geom.radius)
@@ -339,13 +340,13 @@ def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> N
 
     elif geom.type == "sphere":
         if geom.radius is None:
-            raise ExportError(f"Sphere geometry for body '{body_name}' missing radius")
+            raise ExportError(f"Sphere geometry for body {body_name!r} missing radius")
         sph = SubElement(geometry_el, "sphere")
         SubElement(sph, "radius").text = str(geom.radius)
 
     elif geom.type == "mesh":
         if not geom.uri:
-            raise ExportError(f"Mesh geometry for body '{body_name}' missing URI")
+            raise ExportError(f"Mesh geometry for body {body_name!r} missing URI")
         mesh = SubElement(geometry_el, "mesh")
         SubElement(mesh, "uri").text = geom.uri
         if geom.scale:
@@ -353,5 +354,5 @@ def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> N
 
     else:
         raise ExportError(
-            f"Unsupported geometry type '{geom.type}' for body '{body_name}'"
+            f"Unsupported geometry type {geom.type!r} for body {body_name!r}"
         )

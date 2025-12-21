@@ -1,7 +1,13 @@
 """Tests for error classes."""
+
 import pytest
 
-from kinforge.errors import CompileError, ExportError, KinforgeError, SchemaValidationError
+from kinforge.errors import (
+    CompileError,
+    ExportError,
+    KinforgeError,
+    SchemaValidationError,
+)
 
 
 class TestErrors:
