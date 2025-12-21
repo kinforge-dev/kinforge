@@ -1,0 +1,231 @@
+# Contributing to Kinforge
+
+Thank you for your interest in contributing to Kinforge! This document provides guidelines and instructions for contributing.
+
+## Development Setup
+
+### 1. Clone and Install
+
+```bash
+git clone https://github.com/kinforge-dev/kinforge.git
+cd kinforge
+pip install -e .
+pip install pytest pytest-cov pre-commit
+```
+
+### 2. Install Pre-commit Hooks
+
+```bash
+pre-commit install
+```
+
+This will automatically run linters and formatters before each commit.
+
+## Development Workflow
+
+### 1. Create a Branch
+
+```bash
+git checkout -b feature/your-feature-name
+# or
+git checkout -b fix/your-bug-fix
+```
+
+### 2. Make Your Changes
+
+- Write code following the existing style
+- Add tests for new functionality
+- Update documentation as needed
+
+### 3. Run Tests
+
+```bash
+# Run all tests
+pytest tests/ -v
+
+# Run with coverage
+pytest tests/ --cov=kinforge --cov-report=term-missing
+
+# Run specific test file
+pytest tests/test_exporters.py -v
+```
+
+### 4. Run Pre-commit Checks
+
+```bash
+# Run all checks
+pre-commit run --all-files
+
+# Or let git hooks run automatically on commit
+git commit -m "Your commit message"
+```
+
+### 5. Push and Create PR
+
+```bash
+git push origin feature/your-feature-name
+```
+
+Then create a Pull Request on GitHub.
+
+## Code Standards
+
+### Style Guide
+
+We use:
+- **black** for code formatting
+- **isort** for import sorting
+- **flake8** for linting
+- **mypy** for type checking (optional)
+
+All enforced via pre-commit hooks.
+
+### Testing
+
+- All new features must include tests
+- Aim for >75% code coverage
+- Test files should be named `test_*.py`
+- Use descriptive test names and docstrings
+
+Example:
+```python
+def test_export_sdf_with_namespace():
+    """Test that namespaces are correctly applied in SDF export."""
+    # Test implementation
+```
+
+### Commit Messages
+
+Follow conventional commits:
+
+```
+feat: add support for URDF export
+fix: correct joint limit validation
+docs: update README with new examples
+test: add tests for multi-model export
+chore: update dependencies
+```
+
+### Documentation
+
+- Add docstrings to all public functions/classes
+- Update README.md if adding new features
+- Add examples for new functionality
+- Keep CONTRIBUTING.md up to date
+
+## Pull Request Process
+
+1. **Before Submitting:**
+   - All tests pass locally
+   - Pre-commit hooks pass
+   - Code coverage maintained or improved
+   - Documentation updated
+
+2. **PR Description Should Include:**
+   - Summary of changes
+   - Issue number (if applicable)
+   - Testing performed
+   - Screenshots (if UI changes)
+
+3. **CI Checks:**
+   Your PR will trigger automated checks:
+   - Tests on Python 3.9, 3.10, 3.11, 3.12
+   - Linting and formatting
+   - Security scans
+   - Coverage reports
+
+   All checks must pass before merge.
+
+4. **Review Process:**
+   - At least one approval required
+   - Address reviewer feedback
+   - Keep commits clean (squash if needed)
+
+## Project Structure
+
+```
+kinforge/
+├── kinforge/           # Main package
+│   ├── compiler/       # Model compilation
+│   ├── exporters/      # SDF, URDF exporters
+│   ├── model/          # Core data models
+│   ├── parser/         # JSON parsing
+│   ├── utils/          # Utilities
+│   └── cli.py          # CLI interface
+├── tests/              # Test suite
+├── examples/           # Example models
+├── docs/               # Documentation
+└── .github/            # GitHub Actions workflows
+```
+
+## Running CI Locally
+
+### Run All Checks
+
+```bash
+# Tests
+pytest tests/ --cov=kinforge --cov-report=term-missing -v
+
+# Linting
+pre-commit run --all-files
+
+# Build check
+python -m build
+twine check dist/*
+
+# Integration tests
+kinforge build examples/simple_arm.json --out /tmp/test.sdf
+```
+
+### Type Checking (Optional)
+
+```bash
+pip install mypy
+mypy kinforge/ --ignore-missing-imports
+```
+
+### Security Scan
+
+```bash
+pip install bandit
+bandit -r kinforge/ -ll
+```
+
+## Common Tasks
+
+### Adding a New Exporter
+
+1. Create `kinforge/exporters/your_format.py`
+2. Implement export function
+3. Add tests in `tests/test_your_format.py`
+4. Update CLI to support new format
+5. Add example usage
+
+### Adding Tests
+
+1. Create test file in `tests/`
+2. Import required modules
+3. Write test classes/functions
+4. Run: `pytest tests/test_your_file.py -v`
+
+### Updating Dependencies
+
+1. Edit `pyproject.toml`
+2. Run tests: `pytest tests/`
+3. Update `.pre-commit-config.yaml` if needed
+4. Test pre-commit: `pre-commit run --all-files`
+
+## Getting Help
+
+- 📖 Read the [Documentation](docs/)
+- 💬 Open a [Discussion](https://github.com/kinforge-dev/kinforge/discussions)
+- 🐛 Report [Issues](https://github.com/kinforge-dev/kinforge/issues)
+- 📧 Contact maintainers
+
+## Code of Conduct
+
+Be respectful, inclusive, and collaborative. We're all here to build something great together!
+
+## License
+
+By contributing, you agree that your contributions will be licensed under the Apache License 2.0.
