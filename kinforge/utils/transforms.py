@@ -4,12 +4,12 @@ Vec3 = Tuple[float, float, float]
 
 
 def xyz_str(xyz: Optional[Vec3]) -> str:
-    if not xyz:
+    if xyz is None:
         return "0 0 0"
     return " ".join(str(v) for v in xyz)
 
 
 def rpy_str(rpy: Optional[Vec3]) -> str:
-    if not rpy:
+    if rpy is None:
         return "0 0 0"
     return " ".join(str(v) for v in rpy)
