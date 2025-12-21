@@ -51,6 +51,16 @@ cd kinforge
 pip install -e .
 ```
 
+## Shell Completion
+
+Kinforge supports shell tab completion via `argcomplete`.
+
+### Bash
+```bash
+pip install argcomplete
+activate-global-python-argcomplete
+```
+
 ## Quick start
 
 ```bash
