@@ -6,6 +6,10 @@ on:
   push:
     branches: ["main", "master"]
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   coverage:
     name: Generate Coverage Report
@@ -62,6 +66,7 @@ jobs:
 
       - name: Comment PR with coverage
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         uses: py-cov-action/python-coverage-comment-action@v3
         with:
           GITHUB_TOKEN: ${{ github.token }}
