@@ -8,7 +8,7 @@ This directory contains GitHub Actions workflows for CI/CD automation.
 **Triggers:** Pull requests and pushes to main/master
 
 **Jobs:**
-- **Test**: Runs pytest on Python 3.9, 3.10, 3.11, 3.12
+- **Test**: Runs pytest on Python 3.10, 3.11, 3.12
   - Executes full test suite
   - Generates coverage report
   - Uploads to Codecov (Python 3.11 only)
