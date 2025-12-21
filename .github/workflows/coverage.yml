@@ -6,6 +6,10 @@ on:
   push:
     branches: ["main", "master"]
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   coverage:
     name: Generate Coverage Report
@@ -25,6 +29,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
           pip install pytest pytest-cov coverage[toml]
+
+      - name: Generate golden test files
+        run: |
+          mkdir -p tests/golden
+          kinforge build examples/simple_arm.json --out tests/golden/simple_arm.sdf
+          kinforge build examples/industrial_arm.json --out tests/golden/industrial_arm.sdf
+          kinforge build examples/warehouse_world.json --out tests/golden/warehouse_world.sdf
 
       - name: Run tests with coverage
         run: |
@@ -62,6 +73,7 @@ jobs:
 
       - name: Comment PR with coverage
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         uses: py-cov-action/python-coverage-comment-action@v3
         with:
           GITHUB_TOKEN: ${{ github.token }}
