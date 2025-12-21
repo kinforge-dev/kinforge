@@ -1,5 +1,7 @@
 """Tests for exporter modules."""
 
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -24,8 +26,12 @@ class TestExportSdfValidation:
         """Test that empty instances dict raises error."""
         model = CompiledModel(bodies={}, joints={}, frames={}, instances={})
         # Validation happens in order: bodies first, then instances
-        with pytest.raises(ExportError, match="no bodies|no instances"):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises(ExportError, match="no bodies|no instances"):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
     def test_no_bodies(self):
         """Test that model with no bodies raises error."""
@@ -33,8 +39,12 @@ class TestExportSdfValidation:
         model = CompiledModel(
             bodies={}, joints={}, frames={}, instances={"test": instance}
         )
-        with pytest.raises(ExportError, match="no bodies"):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises(ExportError, match="no bodies"):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
     def test_invalid_body_name(self):
         """Test that invalid body names are caught."""
@@ -47,8 +57,12 @@ class TestExportSdfValidation:
             instances={"test": instance},
         )
         # Validation can catch either instance or body name first
-        with pytest.raises((ExportError, ValueError)):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises((ExportError, ValueError)):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
     def test_invalid_instance_name(self):
         """Test that invalid instance names are caught."""
@@ -60,8 +74,12 @@ class TestExportSdfValidation:
             frames={},
             instances={"bad name": instance},
         )
-        with pytest.raises((ExportError, ValueError)):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises((ExportError, ValueError)):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
     def test_invalid_namespace(self):
         """Test that invalid namespaces are caught."""
@@ -73,8 +91,12 @@ class TestExportSdfValidation:
             frames={},
             instances={"test": instance},
         )
-        with pytest.raises((ExportError, ValueError)):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises((ExportError, ValueError)):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
     def test_invalid_joint(self):
         """Test that invalid joints are caught."""
@@ -88,8 +110,12 @@ class TestExportSdfValidation:
             frames={},
             instances={"test": instance},
         )
-        with pytest.raises(ExportError, match="requires axis"):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises(ExportError, match="requires axis"):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
     def test_invalid_body_geometry(self):
         """Test that invalid body geometry is caught."""
@@ -103,8 +129,12 @@ class TestExportSdfValidation:
             frames={},
             instances={"test": instance},
         )
-        with pytest.raises(ExportError, match="requires size"):
-            export_sdf(model, "/tmp/test.sdf")
+        fd, path = tempfile.mkstemp(suffix=".sdf")
+        try:
+            with pytest.raises(ExportError, match="requires size"):
+                export_sdf(model, path)
+        finally:
+            os.close(fd)
 
 
 class TestExportSdfFileHandling:

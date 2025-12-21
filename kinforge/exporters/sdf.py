@@ -2,12 +2,13 @@
 
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Optional, cast
 from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
 from kinforge.errors import ExportError
 from kinforge.model.body import Body, Geometry
+from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
 from kinforge.utils.ordering import sorted_items, stable_sort
@@ -67,9 +68,11 @@ def export_sdf(
         world = SubElement(sdf, "world", name=final_world_name)
 
         # Sort instances by name for deterministic output
-        sorted_instances = stable_sort(instances, key=lambda i: i.name)
+        sorted_instances = stable_sort(
+            instances, key=lambda i: cast(CompiledInstance, i).name
+        )
         for inst in sorted_instances:
-            _export_instance_model(world, model, inst)
+            _export_instance_model(world, model, cast(CompiledInstance, inst))
 
     # Write with error handling
     try:
@@ -142,9 +145,9 @@ def _export_instance_model(
     # ----------------
     # Links (bodies)
     # ----------------
-    for body_name, body in sorted_items(model.bodies):
+    for body_name, body in sorted_items(dict(model.bodies)):
         link_name = ns_join(inst.namespace, body_name)
-        _emit_link(sdf_model, link_name, body)
+        _emit_link(sdf_model, link_name, cast(Body, body))
 
     # ----------------
     # Frames (as fixed links)
@@ -154,11 +157,11 @@ def _export_instance_model(
     # ----------------
     # Joints
     # ----------------
-    for joint_name, joint in sorted_items(model.joints):
+    for joint_name, joint in sorted_items(dict(model.joints)):
         _emit_joint(
             sdf_model,
             ns_join(inst.namespace, joint_name),
-            joint,
+            cast(Joint, joint),
             inst,
         )
 
@@ -227,7 +230,7 @@ def _emit_frames_as_links(
     inst: CompiledInstance,
 ) -> None:
     """Emit frames as zero-mass links with fixed joints."""
-    for frame_name, frame in sorted_items(model.frames):
+    for frame_name, frame in sorted_items(dict(model.frames)):
         fname = ns_join(inst.namespace, frame_name)
 
         # Create a zero-mass link for the frame
@@ -243,9 +246,12 @@ def _emit_frames_as_links(
             name=f"{fname}::frame_fixed",
             type="fixed",
         )
-        SubElement(j, "parent").text = ns_join(inst.namespace, frame.attached_to)
+        SubElement(j, "parent").text = ns_join(
+            inst.namespace, cast(Frame, frame).attached_to
+        )
         SubElement(j, "child").text = fname
 
+        frame = cast(Frame, frame)
         if frame.pose is not None:
             SubElement(j, "pose").text = (
                 f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
