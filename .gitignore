@@ -8,8 +8,6 @@ __pycache__/
 # .vscode directory
 .vscode/
 
-# all .sdf files
-*.sdf
 
 # coverage reports
 .coverage
