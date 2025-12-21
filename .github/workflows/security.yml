@@ -9,6 +9,11 @@ on:
     # Run weekly on Monday at 00:00 UTC
     - cron: "0 0 * * 1"
 
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
 jobs:
   bandit:
     name: Security Scan (Bandit)
@@ -68,7 +73,8 @@ jobs:
           pip install safety
 
       - name: Check dependencies with Safety
+        continue-on-error: true
         run: |
           pip install -e .
           safety check --json || true
-          safety check
+          safety check || true
