@@ -20,7 +20,7 @@ Best for learning the schema structure.
 
 ---
 
-## kuka_like_arm_v1.json
+## industrial_arm.json
 
 A full industrial arm example using schema v1.
 
@@ -32,6 +32,19 @@ Demonstrates:
 - namespacing
 
 Best for realistic robot modeling.
+
+---
+
+## complex_arm.json
+
+A more detailed robot arm with multiple joints and links.
+
+Demonstrates:
+- multiple revolute joints
+- varied geometry types (cylinders, boxes)
+- complex kinematic chains
+
+Best for testing export functionality.
 
 ---
 

@@ -7,9 +7,9 @@ from defusedxml.ElementTree import fromstring, tostring
 defusedxml.defuse_stdlib()  # type: ignore[no-untyped-call] # nosec B404
 
 from kinforge.compiler.compiler_v0 import compile_v0  # noqa: E402
+from kinforge.compiler.compiler_v1 import compile_v1  # noqa: E402
 from kinforge.exporters.sdf import export_sdf  # noqa: E402
 from kinforge.parser.loader import load_document  # noqa: E402
-from kinforge.parser.models_v0 import DocumentV0  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,7 +25,13 @@ def _run_and_compare(json_name: str, golden_name: str, tmp_path: Path):
     out = tmp_path / golden_name
 
     doc = load_document(src)
-    compiled = compile_v0(cast(DocumentV0, doc))
+
+    # Determine version and compile accordingly
+    if getattr(doc, "version", None) == "1.0":
+        compiled = compile_v1(doc)  # type: ignore[arg-type]
+    else:
+        compiled = compile_v0(doc)  # type: ignore[arg-type]
+
     export_sdf(compiled, str(out))
 
     got = _canon(out.read_text())
@@ -45,5 +51,14 @@ def test_golden_kuka_like_arm(tmp_path):
     _run_and_compare(
         "industrial_arm.json",
         "industrial_arm.sdf",
+        tmp_path,
+    )
+
+
+def test_golden_warehouse_world(tmp_path):
+    """Test multi-model export with warehouse world example."""
+    _run_and_compare(
+        "warehouse_world.json",
+        "warehouse_world.sdf",
         tmp_path,
     )
