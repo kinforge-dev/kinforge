@@ -17,7 +17,7 @@ class CompiledInstance:
     """
 
     name: str
-    namespace: str
+    namespace: Optional[str]
     root_body: str
     pose: Optional[InstancePose] = None
     initial_joints: Optional[Dict[str, float]] = None
