@@ -1,4 +1,5 @@
 """Tests for parser and loader modules."""
+
 import json
 from pathlib import Path
 

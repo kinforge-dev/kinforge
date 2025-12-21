@@ -1,3 +1,5 @@
+"""Transform utilities for converting vectors to string representations."""
+
 from typing import Optional, Tuple
 
 Vec3 = Tuple[float, float, float]

@@ -1,4 +1,5 @@
 """Tests for exporter modules."""
+
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,6 @@ from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame, Pose
 from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
-
 
 # ============================================================
 # Test SDF Exporter
@@ -156,7 +156,7 @@ class TestExportSdfFeatures:
         export_sdf(model, str(out_path))
         assert out_path.exists()
         content = out_path.read_text()
-        assert "<model name=\"robot\">" in content
+        assert '<model name="robot">' in content
         assert "<world" not in content  # No world for single instance
 
     def test_multiple_instances(self, tmp_path):
@@ -174,9 +174,9 @@ class TestExportSdfFeatures:
         export_sdf(model, str(out_path))
         assert out_path.exists()
         content = out_path.read_text()
-        assert "<world name=\"generated\">" in content
-        assert "<model name=\"robot1\">" in content
-        assert "<model name=\"robot2\">" in content
+        assert '<world name="generated">' in content
+        assert '<model name="robot1">' in content
+        assert '<model name="robot2">' in content
 
     def test_custom_world_name(self, tmp_path):
         """Test that custom world name is used."""
@@ -192,7 +192,7 @@ class TestExportSdfFeatures:
         )
         export_sdf(model, str(out_path), world_name="my_world")
         content = out_path.read_text()
-        assert "<world name=\"my_world\">" in content
+        assert '<world name="my_world">' in content
 
     def test_instance_with_pose(self, tmp_path):
         """Test that instance poses are exported."""
@@ -217,9 +217,7 @@ class TestExportSdfFeatures:
         """Test that namespaces are applied to link/joint names."""
         out_path = tmp_path / "ns.sdf"
         body = Body(name="base", mass=1.0)
-        instance = CompiledInstance(
-            name="robot", namespace="my_ns", root_body="base"
-        )
+        instance = CompiledInstance(name="robot", namespace="my_ns", root_body="base")
         model = CompiledModel(
             bodies={"base": body},
             joints={},
@@ -245,7 +243,7 @@ class TestExportSdfFeatures:
         )
         export_sdf(model, str(out_path))
         content = out_path.read_text()
-        assert "<link name=\"tool0\">" in content
+        assert '<link name="tool0">' in content
         assert "::frame_fixed" in content  # Check for frame joint naming
 
     def test_joint_with_limits(self, tmp_path):

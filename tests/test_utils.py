@@ -1,10 +1,10 @@
 """Tests for utility modules."""
+
 import pytest
 
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
 from kinforge.utils.ordering import sorted_items, stable_sort
 from kinforge.utils.transforms import rpy_str, xyz_str
-
 
 # ============================================================
 # Test names.py
@@ -173,6 +173,8 @@ class TestStableSort:
 
     def test_sort_by_attribute(self):
         class Item:
+            __slots__ = ("name",)
+
             def __init__(self, name):
                 self.name = name
 
