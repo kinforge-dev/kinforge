@@ -1,9 +1,15 @@
+# PYTHON_ARGCOMPLETE_OK
 import argparse
 import json
 import logging
 import sys
 from logging import getLogger
 from pathlib import Path
+
+try:
+    import argcomplete
+except ImportError:
+    argcomplete = None
 
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
@@ -25,6 +31,17 @@ def main(argv=None) -> int:
     b.add_argument("input", help="Input JSON file")
     b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
     b.add_argument("--format", choices=["sdf", "urdf"], default=None)
+
+    comp = sub.add_parser("completion", help="Show shell completion setup instructions")
+    comp.add_argument(
+        "--shell",
+        choices=["bash", "zsh"],
+        default=None,
+        help="Shell type (auto-detected if not specified)",
+    )
+
+    if argcomplete:
+        argcomplete.autocomplete(p)
 
     args = p.parse_args(argv)
 

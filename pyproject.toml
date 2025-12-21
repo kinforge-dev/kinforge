@@ -14,8 +14,9 @@ authors = [
 ]
 
 dependencies = [
-  "pydantic",
-  "defusedxml"
+    "pydantic",
+    "defusedxml",
+    "argcomplete>=3.0.0"
 ]
 
 [project.optional-dependencies]
