@@ -250,6 +250,32 @@ class TestFrame:
 
 
 # ============================================================
+# Test assembly.py
+# ============================================================
+
+
+class TestAssembly:
+    """Tests for Assembly class."""
+
+    def test_assembly_valid(self):
+        """Test valid assembly."""
+        from kinforge.model.assembly import Assembly
+
+        asm = Assembly(
+            name="robot", root="base", bodies=["base", "link1"], joints=["j1"]
+        )
+        asm.validate()  # Should not raise
+
+    def test_assembly_root_not_in_bodies(self):
+        """Test that root not in bodies raises error."""
+        from kinforge.model.assembly import Assembly
+
+        asm = Assembly(name="robot", root="base", bodies=["link1"], joints=[])
+        with pytest.raises(ValueError, match="root.*must be listed in bodies"):
+            asm.validate()
+
+
+# ============================================================
 # Test graph.py
 # ============================================================
 
