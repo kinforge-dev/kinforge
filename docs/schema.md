@@ -20,6 +20,9 @@ Kinforge uses explicit schema versions.
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
 
+See [Schema migration](migration.md) for upgrading a `0.1` document to `1.0`
+from Python.
+
 ---
 
 ## Schema and runtime compatibility

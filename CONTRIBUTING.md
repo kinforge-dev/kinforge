@@ -125,6 +125,7 @@ chore: update dependencies
 - Add examples for new functionality
 - Keep CONTRIBUTING.md up to date
 - Record user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
+- See the [component distribution design note](docs/component-distribution.md) for offline exchange, asset provenance, and registry criteria.
 
 ## Pull Request Process
 
@@ -175,6 +176,8 @@ kinforge/
 
 See the [workflow guide](.github/workflows/README.md) for the exact test,
 coverage, lint, type, package and security commands.
+See the [project assessment](docs/assessment.md) for evidence status across roadmap claims.
+See the [adoption study protocol](docs/adoption-study.md) for external workflow evaluation rules.
 
 ## Common Tasks
 
