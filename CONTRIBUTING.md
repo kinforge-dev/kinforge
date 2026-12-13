@@ -122,6 +122,7 @@ chore: update dependencies
 - Update README.md if adding new features
 - Add examples for new functionality
 - Keep CONTRIBUTING.md up to date
+- Record user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
 
 ## Pull Request Process
 
@@ -172,6 +173,8 @@ kinforge/
 
 See the [workflow guide](.github/workflows/README.md) for the exact test,
 coverage, lint, type, package and security commands.
+See the [project assessment](docs/assessment.md) for evidence status across roadmap claims.
+See the [adoption study protocol](docs/adoption-study.md) for external workflow evaluation rules.
 
 ## Common Tasks
 
@@ -207,6 +210,8 @@ coverage, lint, type, package and security commands.
 ## Code of Conduct
 
 Be respectful, inclusive, and collaborative. We're all here to build something great together!
+
+Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## License
 
