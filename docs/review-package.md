@@ -162,6 +162,16 @@ It is a script, not a package module: it composes `compare`, `analyze` and the
   summary says "Comparison unavailable", never a clean report), or when a failing
   test in `--tests-junit` names a changed model path. Changes to a valid model
   never fail the job; there is no exit 4 here.
+- **Features the pull request adds.** The base branch's tool cannot read a file that
+  uses a field, value or version this pull request introduces. When the pull request
+  changes `kinforge/schema/` or `kinforge/parser/` and the head file fails *only*
+  with unknown-field, unknown-value (a literal such as `'box' or 'mesh'`) or
+  unknown-version diagnostics, the file is reported as "Not reviewed: uses features
+  this pull request adds; the base branch's Kinforge cannot read it" (a skipped
+  JUnit case, `"reviewed": false` in `review.json`) and does not fail the job. Any
+  other diagnostic in the same pass, a failing test naming the file, or the same
+  error without a schema change is still a failure. Such a file is only really
+  reviewed on the next pull request, once the base has the new schema.
 - **Safety.** Every path and model name that reaches Markdown goes through
   `report.escape_markdown`. The summary is capped below the 1 MiB step-summary limit
   (rows per file default to 20; `review.json` holds everything).

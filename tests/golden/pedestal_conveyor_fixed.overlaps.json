@@ -1,0 +1,13 @@
+{
+  "checked_pairs": 0,
+  "groups": [],
+  "mode": "default",
+  "not_checked": [],
+  "overrides": [],
+  "required_m": 0.15,
+  "scope": "single configuration",
+  "tolerance_m": 1e-09,
+  "units": {
+    "length": "m"
+  }
+}
