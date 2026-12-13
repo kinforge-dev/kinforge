@@ -84,6 +84,8 @@ eval "$(register-python-argcomplete kinforge)"
 ```bash
 kinforge build FILE --out OUT.sdf|OUT.urdf [--format sdf|urdf]
 kinforge validate FILE [--format text|json]   # compiles, writes nothing
+kinforge inspect FILE [--frame NAME] [--relative-to NAME] [--state default|zero]
+                      [--set JOINT=VALUE ...] [--format text|json]
 kinforge completion [--shell bash|zsh]
 ```
 
