@@ -268,24 +268,27 @@ def _delta(before: Transform, after: Transform) -> Delta:
 
 def _carry_positions(
     base: CompiledModel, head: CompiledModel, positions: Mapping[str, float]
-) -> tuple[dict[str, float], list[str]]:
-    """Base joint positions that are valid on the head, and why others are not."""
+) -> tuple[dict[str, float], list[str], set[str]]:
+    """Base positions valid on the head, notes on the others, and their keys."""
     carried: dict[str, float] = {}
     notes = []
+    dropped: set[str] = set()
     for key, value in positions.items():
         joint = head.joints.get(key)
         if joint is None:
             continue
         if joint.type != base.joints[key].type:
             notes.append(f"joint {key!r} changed type; head default position used")
+            dropped.add(key)
             continue
         try:
             joint.validate_state(value)
         except ValueError:
             notes.append(f"joint {key!r}: base position {value} is invalid on head")
+            dropped.add(key)
             continue
         carried[key] = value
-    return carried, notes
+    return carried, notes, dropped
 
 
 def _local(model: CompiledModel, key: str) -> Optional[Pose]:
@@ -299,6 +302,25 @@ def _local(model: CompiledModel, key: str) -> Optional[Pose]:
         if inst.root_body == key:
             return inst.pose
     return None
+
+
+def _joint_causes(
+    head: CompiledModel, key: str, changes: tuple[Change, ...]
+) -> set[str]:
+    """Changes to the definition or initial value of one qualified joint."""
+    found = set()
+    for change in changes:
+        if change.kind == "joint" and key in _keys(head, "joints", change.identity):
+            found.add(_cause_id(change))
+        elif (
+            change.kind == "instance"
+            and change.field.startswith("initial_joints/")
+            and change.identity in head.instances
+        ):
+            local = change.field.split("/", 1)[1]
+            if head.members_for(change.identity).joints.get(local) == key:
+                found.add(_cause_id(change))
+    return found
 
 
 def _state_causes(
@@ -330,6 +352,7 @@ def _cite(
     head: CompiledModel,
     carried: Kinematics,
     own: Kinematics,
+    dropped: set[str],
 ) -> tuple[dict[str, Cause], dict[str, list[str]]]:
     """Every direct change, and for each entity the sorted causes it cites."""
     base_index, head_index = dependency_index(base), dependency_index(head)
@@ -343,6 +366,8 @@ def _cite(
             head_index, _seeds(change, head)
         )
     state = _state_causes(head, carried, own, diff.changes, diff.tolerance)
+    for key in dropped:  # the state change is folded into the geometry delta
+        state.setdefault(key, set()).update(_joint_causes(head, key, diff.changes))
     for joint_key, via in state.items():
         below = _reach(head_index, {head.joints[joint_key].child})
         for cid in via:
@@ -364,10 +389,10 @@ def analyze(diff: DiffResult) -> ImpactResult:
         raise ValueError("DiffResult carries no compiled models; use compare()")
     tol = diff.tolerance
     base_fk = forward_kinematics(base, mode="default")
-    positions, notes = _carry_positions(base, head, base_fk.positions)
+    positions, notes, dropped = _carry_positions(base, head, base_fk.positions)
     carried = forward_kinematics(head, mode="default", overrides=positions)
     own = forward_kinematics(head, mode="default")
-    causes, cites = _cite(diff, base, head, carried, own)
+    causes, cites = _cite(diff, base, head, carried, own, dropped)
 
     owners = {**_owners(base), **_owners(head)}
     impacts = []

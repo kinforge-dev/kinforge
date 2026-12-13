@@ -29,7 +29,9 @@ def load(path):
 def run(tmp_path, base, head, tol=DEFAULT):
     for name, data in (("base", base), ("head", head)):
         (tmp_path / f"{name}.json").write_text(json.dumps(data))
-    return analyze(compare(tmp_path / "base.json", tmp_path / "head.json", tol))
+    result = analyze(compare(tmp_path / "base.json", tmp_path / "head.json", tol))
+    assert all(i.causes for i in result.impacts), result.impacts
+    return result
 
 
 def edited(base, edit):
@@ -308,6 +310,12 @@ def test_tightened_limit_does_not_crash_and_is_noted(tmp_path):
     result = run(tmp_path, base, edited(base, edit))
     assert any("base position" in n and "invalid on head" in n for n in result.notes)
     assert result.impacts  # the head default is used instead
+    cited = set(by_entity(result)["left/arm_link"].causes)
+    assert cited == {
+        "joint/shoulder/limits/lower",
+        "joint/shoulder/limits/upper",
+        "instance/left_arm/initial_joints/shoulder",
+    }
 
 
 def test_joint_changed_to_fixed_does_not_crash(tmp_path):

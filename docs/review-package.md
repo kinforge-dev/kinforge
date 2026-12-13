@@ -115,8 +115,10 @@ entity cites.
   for kind `instance` and a `definition` otherwise. `ImpactResult.causes`
   lists every direct change, including those that move nothing.
 - An entity reached by several causes is one `Impact` with sorted cause ids.
-  A moved entity that no seed reaches is still reported, with empty causes,
-  so a gap in the rules shows up rather than hiding.
+  Every impact cites at least one cause. Below a joint whose base position
+  cannot be carried to the head, the `geometry` delta also contains the
+  state change, `notes` names the joint, and the cited causes are every
+  change to that joint's definition or initial value.
 - `Impact.local_before` and `local_after` are the authored local poses: the
   instance pose for a root, the joint origin for another body, the frame
   pose for a frame.
