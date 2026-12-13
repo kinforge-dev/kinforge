@@ -1,22 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional, Tuple
+from typing import Literal, Optional
 
 from kinforge.model.numeric import check_axis, check_limits, check_state, check_vector
+from kinforge.model.pose import Pose as Pose
+from kinforge.model.pose import Vec3 as Vec3
 
-Vec3 = Tuple[float, float, float]
 JointType = Literal["fixed", "revolute", "prismatic"]
-
-
-@dataclass(frozen=True)
-class Pose:
-    """
-    Minimal pose representation for v0.
-    """
-
-    xyz: Optional[Vec3] = None
-    rpy: Optional[Vec3] = None
 
 
 @dataclass(frozen=True)
