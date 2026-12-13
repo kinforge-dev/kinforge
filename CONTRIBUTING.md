@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to Kinforge! This document provides guidelines and instructions for contributing.
 
+See the [repository contribution guide](AGENTS.md) for the issue workflow and required checks.
+
 ## Development Setup
 
 ### 1. Clone and Install
@@ -206,7 +208,12 @@ See the [adoption study protocol](docs/adoption-study.md) for external workflow 
 - 📖 Read the [Documentation](docs/)
 - 💬 Ask questions in [Issues](https://github.com/kinforge-dev/kinforge/issues)
 - 🐛 Report [Issues](https://github.com/kinforge-dev/kinforge/issues)
-- 📧 Contact maintainers
+
+## Project files
+
+- [Code of Conduct](CODE_OF_CONDUCT.md) covers community standards and reporting.
+- [Citation metadata](CITATION.cff) provides the details for citing Kinforge.
+- [Maintainer guide](MAINTAINING.md) covers triage, releases and fixture review.
 
 ## Code of Conduct
 
