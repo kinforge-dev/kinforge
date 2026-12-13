@@ -248,10 +248,10 @@ def _roundtrip(out: Path, playwright, cache: Path | None) -> None:
         server.scene.configure_default_lights(cast_shadow=False)
         server.scene.add_grid(
             "/ground",
-            width=2.6,
+            width=3.0,
             height=1.6,
             cell_size=0.2,
-            position=(0.55, 0.0, 0.0),
+            position=(0.9, 0.0, 0.0),
             cell_color=(215, 222, 231),
             section_color=(177, 188, 202),
         )
@@ -275,8 +275,8 @@ def _roundtrip(out: Path, playwright, cache: Path | None) -> None:
                 time.sleep(0.2)
             client = next(iter(server.get_clients().values()))
             # Far away with a narrow view, so the two robots are seen alike.
-            client.camera.fov = 0.3
-            camera = ((0.55, -5.2, 1.0), (0.55, 0.0, 0.4))
+            client.camera.fov = 0.36
+            camera = ((0.9, -5.2, 1.0), (0.9, 0.0, 0.4))
             for _ in range(3):
                 _grab(client, camera)
             image = _grab(client, camera)
