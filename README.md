@@ -7,7 +7,7 @@
 [![CI](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml/badge.svg)](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/kinforge)](https://pypi.org/project/kinforge/)
 [![Python 3.10–3.15](https://img.shields.io/badge/python-3.10--3.15-blue)](https://github.com/kinforge-dev/kinforge/blob/master/pyproject.toml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/License)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE)
 
 </div>
 
@@ -165,4 +165,4 @@ including when the model is invalid.
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/License).
+Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE).
