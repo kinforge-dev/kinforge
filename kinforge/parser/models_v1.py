@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from kinforge.errors import Diagnostic, pointer
 from kinforge.parser.diagnostics import ReferenceIssues
+from kinforge.parser.identities import declaration_issues
 from kinforge.parser.models_v0 import Assembly, ModelDef, Pose
 
 
@@ -32,7 +33,7 @@ class DocumentV1(BaseModel):
     @model_validator(mode="after")
     def _basic_checks(self) -> "DocumentV1":
         joint_names = {j.name for j in self.model.joints}
-        issues = []
+        issues = declaration_issues(self.model, self.assemblies)
         for i, inst in enumerate(self.instances):
             for name in inst.initial_joints:
                 if name not in joint_names:
