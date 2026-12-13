@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
+from kinforge.compiler.assemblies import resolve_assemblies
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
 from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
@@ -60,19 +61,6 @@ def _build_frame_templates(frames: List[models_v0.Frame]) -> Dict[str, Frame]:
             pose=_frame_pose_from_input(f.pose) if f.pose else None,
         )
     return frame_templates
-
-
-def _build_assemblies(assemblies_in: List[models_v0.Assembly]) -> Dict[str, Assembly]:
-    assemblies: Dict[str, Assembly] = {}
-    for a in assemblies_in:
-        assemblies[a.name] = Assembly(
-            name=a.name,
-            root=a.root,
-            bodies=list(a.bodies),
-            joints=list(a.joints),
-        )
-        assemblies[a.name].validate()
-    return assemblies
 
 
 def _reserve_names(
@@ -151,13 +139,8 @@ def _instantiate_bodies(
     body_templates: Dict[str, Body],
     namespace: str,
     out_bodies: Dict[str, Body],
-    asm_name: str,
 ) -> None:
     for body_name in asm_bodies:
-        if body_name not in body_templates:
-            raise ValueError(
-                f"Assembly {asm_name!r} references unknown body {body_name!r}"
-            )
         template_body = body_templates[body_name]
         new_name = _ns_name(namespace, body_name)
         out_bodies[new_name] = replace(template_body, name=new_name)
@@ -168,13 +151,8 @@ def _instantiate_joints(
     joint_templates: Dict[str, Joint],
     namespace: str,
     out_joints: Dict[str, Joint],
-    asm_name: str,
 ) -> None:
     for joint_name in asm_joints:
-        if joint_name not in joint_templates:
-            raise ValueError(
-                f"Assembly {asm_name!r} references unknown joint {joint_name!r}"
-            )
         template_joint = joint_templates[joint_name]
         new_joint_name = _ns_name(namespace, joint_name)
 
@@ -222,8 +200,8 @@ def _instantiate_assembly(
     namespace = inst.namespace or inst.name
     root_body_namespaced = _ns_name(namespace, asm.root)
 
-    _instantiate_bodies(asm.bodies, body_templates, namespace, out_bodies, asm.name)
-    _instantiate_joints(asm.joints, joint_templates, namespace, out_joints, asm.name)
+    _instantiate_bodies(asm.bodies, body_templates, namespace, out_bodies)
+    _instantiate_joints(asm.joints, joint_templates, namespace, out_joints)
     _instantiate_frames(asm.bodies, frame_templates, namespace, out_frames)
 
     return CompiledInstance(
@@ -245,7 +223,7 @@ def compile_v0(doc: DocumentV0) -> CompiledModel:
     body_templates = _build_body_templates(doc.model.bodies)
     joint_templates = _build_joint_templates(doc.model.joints)
     frame_templates = _build_frame_templates(doc.model.frames)
-    assemblies = _build_assemblies(doc.assemblies)
+    assemblies = resolve_assemblies(doc)
     instances_in = _build_instances(doc.instances, assemblies)
 
     if not instances_in:
