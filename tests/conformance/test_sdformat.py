@@ -35,6 +35,8 @@ SOURCES = [
     "tests/fixtures/dual_arm_moved.json",
     "tests/fixtures/inertial/industrial_arm_1_1.json",
     "tests/fixtures/inertial/dual_arm_1_1.json",
+    "tests/fixtures/dual_arm_rotated.json",
+    "tests/fixtures/pedestal_arm.json",
 ]
 
 
