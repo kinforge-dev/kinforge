@@ -8,14 +8,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from xml.etree.ElementTree import Element, ParseError, tostring  # nosec B405
 
-from defusedxml.ElementTree import fromstring
+from defusedxml.ElementTree import fromstring  # type: ignore[import-untyped]
 
 from kinforge.errors import ExportError
 
 
 def xml_bytes(root: Element) -> bytes:
     try:
-        data = tostring(root, encoding="utf-8", xml_declaration=True)
+        data: bytes = tostring(root, encoding="utf-8", xml_declaration=True)
         # ElementTree can emit illegal control characters in a string field.
         fromstring(data)
         return data
