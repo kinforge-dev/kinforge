@@ -1,0 +1,21 @@
+{
+  "version": "1.0",
+  "model": "../../../examples/dual_arm.json",
+  "units": {"length": "m", "angle": "rad", "mass": "kg"},
+  "tests": [
+    {
+      "name": "Right marker in world",
+      "assertion": "pose",
+      "subject": "right/marker",
+      "expected": {"xyz": [2, 0.4, 0], "rpy": [0, 0, 1.5707963267948966]},
+      "tolerance": {"length": 1e-9, "angle": 1e-9}
+    },
+    {
+      "name": "Left marker in world",
+      "assertion": "pose",
+      "subject": "left/marker",
+      "expected": {"xyz": [0.4, 0, 0], "rpy": [0, 0, 0]},
+      "tolerance": {"length": 1e-9, "angle": 1e-9}
+    }
+  ]
+}

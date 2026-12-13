@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "model": "../dual_arm_moved.json",
+  "units": {"length": "m", "angle": "rad", "mass": "kg"},
+  "tests": [
+    {
+      "name": "Right marker stayed put <&\"quoted\">",
+      "assertion": "pose",
+      "subject": "right/marker",
+      "expected": {"xyz": [2, 0.4, 0], "rpy": [0, 0, 1.5707963267948966]},
+      "tolerance": {"length": 1e-9, "angle": 1e-9}
+    }
+  ]
+}
