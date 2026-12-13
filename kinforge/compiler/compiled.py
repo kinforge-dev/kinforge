@@ -45,6 +45,8 @@ class CompiledInstance:
     members: InstanceMembers | None = None
     assembly: Optional[str] = None
     sources: Optional[Mapping[str, str]] = None
+    # Schema 1.1: the instance never moves in simulation. Default for older inputs.
+    static: bool = False
 
     def __post_init__(self) -> None:
         if self.sources is not None:

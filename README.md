@@ -96,12 +96,14 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 
 | Command | Arguments | Description |
 | --- | --- | --- |
-| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints` |
+| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}] [--strict [--allow FEATURE]...]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints`. `--strict` fails before writing on target capability findings (see below) |
+| `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
 | `kinforge diff` | `BASE HEAD [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on` |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
+| `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to schema `1.0`, preserving key order; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed and writes nothing) |
 
 <!-- Add the `kinforge inspect` subcommand row to the command table above when #24 lands. -->
 
@@ -110,7 +112,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | Status | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Invalid model or export failure (diagnostics on stderr) |
+| 1 | Invalid model, export failure, or `migrate --check` found changes (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
 | 4 | `diff` found changes that match `--fail-on` (default `any`) |
@@ -121,6 +123,18 @@ labelled `base` or `head` on stderr and prints no report. Text and Markdown stop
 at `--limit` rows (default 50) and say how many were left out; `--format json`
 always holds every record, in metres and radians. Color is used only on a
 terminal with `NO_COLOR` unset.
+
+### Target capabilities
+
+SDF and URDF cannot represent every model exactly, for example a URDF has no
+place for instance poses. `kinforge check FILE --target sdf|urdf` lists what
+the target would drop or change and exits 1 if any finding is an error. Like
+`validate`, `check --format json` prints only a diagnostics array on stdout,
+including when the model is invalid.
+
+`kinforge build --strict` fails before writing anything on any finding. Pass
+`--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. For URDF output only the findings about the robot chosen with `--instance` count. See
+[docs/target-capabilities.md](docs/target-capabilities.md) for the features.
 
 ## Documentation and project files
 
