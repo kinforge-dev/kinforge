@@ -4,18 +4,22 @@ KFL5xx codes identify lint findings. Pass already parsed settings to
 `run_rules`, for example `{"rules": {"KFL501": {"severity": "error"}}}`.
 """
 
+import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
-from math import hypot, isclose
+from dataclasses import asdict, dataclass, field, replace
+from math import hypot, isclose, isfinite
+from os import PathLike
+from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.errors import Diagnostic, pointer
+from kinforge.errors import Diagnostic, SchemaValidationError, pointer
+from kinforge.lint import physical
 
 Severity = Literal["warning", "error"]
-Check = Callable[[CompiledModel], Iterable[Diagnostic]]
+Check = Callable[..., Iterable[Diagnostic]]
 Match = tuple[str, str, str]
 
 
@@ -28,6 +32,7 @@ class Rule:
     summary: str
     fix: str
     check: Check
+    options: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclass(frozen=True)
@@ -37,15 +42,47 @@ class LintReport:
     rules_evaluated: int
     findings: tuple[Diagnostic, ...]
 
+    def to_json(self) -> str:
+        """Versioned JSON: ``{"version": 1, "rules_evaluated": N, "findings": [...]}``."""
+        return json.dumps(
+            {
+                "version": 1,
+                "rules_evaluated": self.rules_evaluated,
+                "findings": [asdict(f) for f in self.findings],
+            },
+            sort_keys=True,
+            indent=2,
+        )
+
+
+def _bad_config(path: str, message: str) -> SchemaValidationError:
+    """Invalid lint settings are user input: a coded error, never a bare ValueError."""
+    return SchemaValidationError(diagnostics=(Diagnostic(path, "KF110", message),))
+
+
+def load_config(path: str | PathLike[str]) -> dict[str, object]:
+    """Read a JSON lint configuration file; ``run_rules`` validates its content."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        issue = Diagnostic("", "KF101", f"Failed to read lint configuration: {exc}")
+        raise SchemaValidationError(diagnostics=(issue,)) from exc
+    if not isinstance(data, dict):
+        raise _bad_config("", "Lint configuration must be a JSON object")
+    return data
+
 
 def _rule(
     code: str,
     severity: Severity,
     summary: str,
     fix: str,
-    matches: Callable[[CompiledModel], Iterable[Match]],
+    matches: Callable[..., Iterable[Match]],
+    options: Mapping[str, float] | None = None,
 ) -> Rule:
-    def check(model: CompiledModel) -> Iterator[Diagnostic]:
+    def check(
+        model: CompiledModel, overrides: Mapping[str, float] | None = None
+    ) -> Iterator[Diagnostic]:
         sources = {}
         for instance in model.instances.values():
             if instance.sources:
@@ -53,7 +90,12 @@ def _rule(
                 for key, source in instance.sources.items():
                     if key != "instance":
                         sources[key] = (source, placement)
-        for kind, key, message in matches(model):
+        found = (
+            matches(model)
+            if options is None
+            else matches(model, {**options, **(overrides or {})})
+        )
+        for kind, key, message in found:
             flat = pointer(kind, key)
             source, placement = sources.get(f"{kind}/{key}", (flat, None))
             related = tuple(
@@ -63,12 +105,14 @@ def _rule(
             )
             yield Diagnostic(source, code, message, related, fix, severity)
 
-    return Rule(code, severity, summary, fix, check)
+    return Rule(
+        code, severity, summary, fix, check, MappingProxyType(dict(options or {}))
+    )
 
 
 def _missing_mass(model: CompiledModel) -> Iterator[Match]:
     for key, body in model.bodies.items():
-        if body.mass is None:
+        if body.mass is None and body.inertial is None:
             yield (
                 "bodies",
                 key,
@@ -167,6 +211,36 @@ RULES: Mapping[str, Rule] = MappingProxyType(
                 "Rename the frame or body to a distinct name.",
                 _case_only_frame_name,
             ),
+            _rule(
+                "KFL507",
+                "warning",
+                "Mass and primitive volume imply an implausible density.",
+                "Check the mass or the size, or suppress with a reason for a proxy.",
+                physical.implausible_density,
+                physical.DENSITY_OPTIONS,
+            ),
+            _rule(
+                "KFL508",
+                "warning",
+                "A scale on a box, sphere or cylinder is ignored by both exporters.",
+                "Fold the scale into the size, radius or length.",
+                physical.ignored_primitive_scale,
+            ),
+            _rule(
+                "KFL509",
+                "warning",
+                "A mesh scale with a zero or negative component collapses or mirrors it.",
+                "Use a positive scale on every axis.",
+                physical.degenerate_mesh_scale,
+            ),
+            _rule(
+                "KFL510",
+                "warning",
+                "Visual and collision geometry differ in extent on the same body.",
+                "Align the two geometries, or suppress with a reason for a proxy.",
+                physical.mismatched_visual_collision,
+                physical.EXTENT_OPTIONS,
+            ),
         )
     }
 )
@@ -177,59 +251,104 @@ class _Suppression:
     code: str
     selector: str
 
-    def matches(self, finding: Diagnostic) -> bool:
+    def matches(self, finding: Diagnostic, placements: Mapping[str, str]) -> bool:
         if self.code != finding.code:
             return False
         paths = (finding.pointer, *finding.related)
-        return self.selector in paths or any(
-            pointer(kind, self.selector) in paths
-            for kind in ("bodies", "joints", "frames")
+        # An instance name selects everything placed by that instance.
+        instance = placements.get(self.selector)
+        return (
+            self.selector in paths
+            or (instance is not None and instance in paths)
+            or any(
+                pointer(kind, self.selector) in paths
+                for kind in ("bodies", "joints", "frames")
+            )
         )
 
 
-def _rule_options(config: object) -> dict[str, tuple[bool, Severity]]:
+def _rule_options(
+    config: object,
+) -> dict[str, tuple[bool, Severity, dict[str, float]]]:
     if not isinstance(config, Mapping):
-        raise ValueError("Lint rules must be a mapping")
+        raise _bad_config("/rules", "Lint rules must be a mapping")
     options = {}
     for code, settings in config.items():
         if code not in RULES:
-            raise ValueError(f"Unknown lint rule {code!r}")
+            raise _bad_config(
+                pointer("rules", str(code)), f"Unknown lint rule {code!r}"
+            )
         if not isinstance(settings, Mapping) or settings.keys() - {
             "enabled",
             "severity",
+            "options",
         }:
-            raise ValueError(f"Expected enabled and/or severity settings for {code}")
+            raise _bad_config(
+                pointer("rules", code),
+                f"Expected enabled, severity and/or options settings for {code}",
+            )
         enabled = settings.get("enabled", True)
         severity = settings.get("severity", RULES[code].default_severity)
         if not isinstance(enabled, bool) or severity not in ("warning", "error"):
-            raise ValueError(
-                f"Expected boolean enabled and warning or error severity for {code}"
+            raise _bad_config(
+                pointer("rules", code),
+                f"Expected boolean enabled and warning or error severity for {code}",
             )
-        options[code] = (enabled, severity)
+        options[code] = (enabled, severity, _thresholds(code, settings))
     return options
+
+
+def _thresholds(code: str, settings: Mapping[str, object]) -> dict[str, float]:
+    """Validate a rule's ``options`` against the thresholds it declares."""
+    given = settings.get("options", {})
+    where = pointer("rules", code, "options")
+    if not isinstance(given, Mapping) or given.keys() - RULES[code].options.keys():
+        known = ", ".join(sorted(RULES[code].options)) or "none"
+        raise _bad_config(where, f"Options for {code} must be a mapping of: {known}")
+    for name, value in given.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not isfinite(value)
+            or value <= 0
+        ):
+            raise _bad_config(
+                pointer("rules", code, "options", name),
+                f"Option {name!r} of {code} must be a positive finite number",
+            )
+    merged = {**RULES[code].options, **given}
+    if merged.get("min_density", 0) > merged.get("max_density", float("inf")):
+        raise _bad_config(where, f"min_density must not exceed max_density for {code}")
+    return {k: float(v) for k, v in given.items()}
 
 
 def _suppressions(config: object) -> list[_Suppression]:
     if not isinstance(config, (list, tuple)):
-        raise ValueError("Lint suppressions must be a list")
+        raise _bad_config("/suppressions", "Lint suppressions must be a list")
     suppressions = []
-    for entry in config:
+    for i, entry in enumerate(config):
         if not isinstance(entry, Mapping) or entry.keys() != {
             "code",
             "selector",
             "reason",
         }:
-            raise ValueError("Each lint suppression requires code, selector and reason")
+            raise _bad_config(
+                pointer("suppressions", i),
+                "Each lint suppression requires code, selector and reason",
+            )
         code, selector, reason = entry["code"], entry["selector"], entry["reason"]
         if not isinstance(code, str) or code not in RULES:
-            raise ValueError(f"Unknown lint rule {code!r}")
+            raise _bad_config(
+                pointer("suppressions", i, "code"), f"Unknown lint rule {code!r}"
+            )
         if (
             not isinstance(selector, str)
             or not isinstance(reason, str)
             or not reason.strip()
         ):
-            raise ValueError(
-                "Lint suppressions require a string selector and a non-empty reason"
+            raise _bad_config(
+                pointer("suppressions", i),
+                "Lint suppressions require a string selector and a non-empty reason",
             )
         suppressions.append(_Suppression(code, selector))
     return suppressions
@@ -240,35 +359,48 @@ def run_rules(
 ) -> LintReport:
     """Evaluate enabled rules and return findings in Diagnostic sort order.
 
-    Config accepts a `rules` mapping of codes to enabled/severity overrides and
+    Config accepts a `rules` mapping of codes to enabled/severity/options overrides and
     a `suppressions` list of code, selector and reason mappings. A selector may
-    be a flattened entity key, its JSON pointer or the placement source pointer.
-    An unmatched suppression produces a KFL500 warning.
+    be a flattened entity key, its JSON pointer, the placement source pointer or
+    an instance name.
+    An unmatched suppression of an enabled rule produces a KFL500 warning.
+    Invalid settings raise ``SchemaValidationError`` with code KF110.
     """
     model.validate()
     config = {} if config is None else config
     if config.keys() - {"rules", "suppressions"}:
-        raise ValueError("Lint configuration accepts only rules and suppressions")
+        raise _bad_config("", "Lint configuration accepts only rules and suppressions")
     options = _rule_options(config.get("rules", {}))
     suppressions = _suppressions(config.get("suppressions", []))
+    placements = {
+        name: inst.sources["instance"]
+        for name, inst in model.instances.items()
+        if inst.sources and "instance" in inst.sources
+    }
     matched: set[int] = set()
+    disabled: set[str] = set()
     evaluated = 0
     findings = []
     for code, rule in RULES.items():
-        enabled, severity = options.get(code, (True, rule.default_severity))
-        if enabled:
+        enabled, severity, overrides = options.get(
+            code, (True, rule.default_severity, {})
+        )
+        if not enabled:
+            disabled.add(code)
+        else:
             evaluated += 1
-            for finding in rule.check(model):
+            for finding in rule.check(model, overrides):
                 matches = {
                     i
                     for i, suppression in enumerate(suppressions)
-                    if suppression.matches(finding)
+                    if suppression.matches(finding, placements)
                 }
                 matched.update(matches)
                 if not matches:
                     findings.append(replace(finding, severity=severity))
     for i, suppression in enumerate(suppressions):
-        if i not in matched:
+        # A rule that is switched off cannot match, so its suppressions are not stale.
+        if i not in matched and suppression.code not in disabled:
             findings.append(
                 Diagnostic(
                     pointer("suppressions", i),
