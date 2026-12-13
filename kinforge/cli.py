@@ -50,6 +50,7 @@ EXIT_INTERNAL = 3
 class UsageError(Exception):
     """An invalid combination of arguments found after parsing."""
 
+
 _SHELLS = ("bash", "zsh")
 
 
@@ -311,6 +312,9 @@ def main(argv=None) -> int:
     logger.setLevel(logging.INFO)
     try:
         return args.func(args)
+    except UsageError as e:
+        logger.error(f"kinforge: error: {e}")
+        return EXIT_USAGE
     except KinforgeError as e:
         # The compiler wraps user-input ValueErrors, so a bare one is a bug.
         logger.error(f"❌ {e}")

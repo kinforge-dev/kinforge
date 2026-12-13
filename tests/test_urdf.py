@@ -358,7 +358,6 @@ class TestExportURDF:
 # --- robot selection and conversion losses (#36) -------------------------------
 
 
-
 REPO = Path(__file__).resolve().parents[1]
 TWO_ARMS = REPO / "tests/fixtures/two_arms.json"
 DUAL_ARM = REPO / "examples/dual_arm.json"
