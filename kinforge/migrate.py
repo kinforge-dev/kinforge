@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from kinforge.compiler.compiled import CompiledModel
@@ -53,10 +54,17 @@ def _normalize(model: CompiledModel) -> CompiledModel:
 
 
 def migrate(
-    document_dict: dict[str, Any], target: str = "1.0"
+    document_dict: dict[str, Any],
+    target: str = "1.0",
+    *,
+    base_dir: Path | None = None,
 ) -> tuple[dict[str, Any], list[MigrationChange]]:
-    """Return a migrated copy and its field changes, or raise a Kinforge error."""
-    source = parse_object(document_dict)
+    """Return a migrated copy and its field changes, or raise a Kinforge error.
+
+    ``base_dir`` is the directory of the document; it is needed only when the
+    document declares components, whose files are read to check the result.
+    """
+    source = parse_object(document_dict, base_dir=base_dir)
     if target not in _TARGETS or (
         source.version != target and (source.version, target) not in _FORWARD_STEPS
     ):
@@ -78,7 +86,7 @@ def migrate(
 
     change = _FORWARD_STEPS[source.version, target]
     result["version"] = change.after
-    migrated = parse_object(result)
+    migrated = parse_object(result, base_dir=base_dir)
     compiled = _compile(migrated)
 
     differences = [

@@ -478,7 +478,9 @@ def _run_migrate(args) -> int:
 
     source = Path(args.input)
     try:
-        document, changes = migrate(read_object(source), args.to)
+        document, changes = migrate(
+            read_object(source), args.to, base_dir=source.resolve().parent
+        )
         if not args.check:
             payload = json.dumps(document, indent=2, allow_nan=False) + "\n"
             if args.in_place:

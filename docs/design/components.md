@@ -1,6 +1,6 @@
 # Local components with typed parameters (design for #47)
 
-Status: proposal. It builds on schema 1.1 (additive, optional fields only) and
+Status: implemented in #47. It builds on schema 1.1 (additive, optional fields only) and
 feeds #48 (repeat), #49 (mating), #50 (assets) and #51 (locks).
 
 ## Problem

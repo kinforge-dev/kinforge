@@ -1,6 +1,7 @@
 """Check schema migration against the repository corpus and failure paths."""
 
 import json
+import shutil
 from copy import deepcopy
 from pathlib import Path
 
@@ -49,17 +50,21 @@ def test_fixture_migration(source: Path, tmp_path: Path) -> None:
 
     before = compile_file(source)
     target = "1.1" if raw["version"] == "1.1" else "1.0"
-    migrated, report = migrate(raw, target)
+    migrated, report = migrate(raw, target, base_dir=source.parent)
     assert raw == original
     assert migrated == dict(original, version=target)
     if raw["version"] != target:
         assert report == [MigrationChange("/version", raw["version"], target)]
     else:
         assert report == []
-    assert migrate(migrated, target) == (migrated, [])
+    assert migrate(migrated, target, base_dir=source.parent) == (migrated, [])
 
     destination = tmp_path / source.name
     destination.write_text(json.dumps(migrated), encoding="utf-8")
+    for ref in raw.get("components", []):  # keep the files the document names
+        target_file = tmp_path / ref["path"]
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source.parent / ref["path"], target_file)
     after = compile_file(destination)
     assert after.version == target
     # URDF holds one robot, so compare each instance (or the implicit model).
@@ -178,8 +183,8 @@ def test_refuses_unexpected_compiler_drift(monkeypatch: pytest.MonkeyPatch) -> N
 def test_refuses_unexpected_authored_change(monkeypatch: pytest.MonkeyPatch) -> None:
     raw = json.loads(SIMPLE_ARM.read_text(encoding="utf-8"))
 
-    def altered_parse(data: object) -> DocumentAny:
-        document = parse_object(data)
+    def altered_parse(data: object, **kwargs: object) -> DocumentAny:
+        document = parse_object(data, **kwargs)
         if document.version == "1.0":
             document.model.bodies[0].mass = 7
         return document
