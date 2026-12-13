@@ -4,10 +4,10 @@ import copy
 import json
 from math import pi
 from pathlib import Path
+from xml.etree.ElementTree import tostring  # nosec B405
 
 import pytest
 from defusedxml.ElementTree import fromstring
-from xml.etree.ElementTree import tostring  # nosec B405
 
 from kinforge import api
 from kinforge.cli import main
@@ -110,7 +110,9 @@ def test_a_static_articulated_placement_is_anchored_not_frozen() -> None:
     assert [(a.get("name"), a.findtext("child")) for a in anchors] == [
         ("left/base__fixed", "left/base")
     ]
-    shoulder = next(j for j in left.findall("joint") if j.get("name") == "left/shoulder")
+    shoulder = next(
+        j for j in left.findall("joint") if j.get("name") == "left/shoulder"
+    )
     assert shoulder.get("type") == "revolute"
     assert (shoulder.findtext("parent"), shoulder.findtext("child")) == (
         "left/base",
@@ -142,10 +144,14 @@ def test_anchoring_does_not_change_the_other_models_or_the_link_poses() -> None:
     # Same links in the same places; the anchor adds one joint.
     for link in plain["left_arm"].findall("link"):
         twin = next(
-            t for t in anchored["left_arm"].findall("link") if t.get("name") == link.get("name")
+            t
+            for t in anchored["left_arm"].findall("link")
+            if t.get("name") == link.get("name")
         )
         assert tostring(link) == tostring(twin)
-    extra = len(anchored["left_arm"].findall("joint")) - len(plain["left_arm"].findall("joint"))
+    extra = len(anchored["left_arm"].findall("joint")) - len(
+        plain["left_arm"].findall("joint")
+    )
     assert extra == 1
 
 

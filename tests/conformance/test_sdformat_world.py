@@ -6,10 +6,9 @@ Skipped with the rest of the conformance tests when the bindings are missing.
 from pathlib import Path
 
 import pytest
-
 from test_sdformat import (  # noqa: E402
-    ROOT,
     MODEL_FRAME,
+    ROOT,
     TOL,
     assert_same,
     check,
@@ -78,7 +77,9 @@ def test_marker_coordinates_match_the_asymmetric_cell():
             if model.link_name_exists(name):
                 link = model.link_by_name(name).semantic_pose().resolve(MODEL_FRAME)
                 found[name] = origin.compose(to_transform(link)).translation
-    assert found == pytest.approx(expected, abs=TOL)
+    assert found.keys() == expected.keys()
+    for name, xyz in expected.items():
+        assert found[name] == pytest.approx(xyz, abs=TOL), name
 
 
 def test_only_the_right_model_resolves_differently_when_it_moves():
@@ -87,9 +88,9 @@ def test_only_the_right_model_resolves_differently_when_it_moves():
 
     def links(model):
         return {
-            model.link_by_index(i).name(): to_transform(
-                model.link_by_index(i).semantic_pose().resolve()
-            ).translation
+            model.link_by_index(i)
+            .name(): to_transform(model.link_by_index(i).semantic_pose().resolve())
+            .translation
             for i in range(model.link_count())
         }
 
@@ -98,7 +99,9 @@ def test_only_the_right_model_resolves_differently_when_it_moves():
 
     assert pose(moved["left_arm"]) == pytest.approx(pose(base["left_arm"]), abs=TOL)
     assert links(moved["left_arm"]) == links(base["left_arm"])
-    assert pose(moved["right"])[0] == pytest.approx(pose(base["right"])[0] + 0.25, abs=TOL)
+    assert pose(moved["right"])[0] == pytest.approx(
+        pose(base["right"])[0] + 0.25, abs=TOL
+    )
     # Inside the right model nothing moved: its links keep their model-frame poses.
     assert links(moved["right"]) == links(base["right"])
 
