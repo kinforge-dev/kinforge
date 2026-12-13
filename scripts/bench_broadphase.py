@@ -104,7 +104,9 @@ def render(rows: list[Row], grid: int, margin: float) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--grid", type=int, default=10, help="carts per side (default 10)")
+    parser.add_argument(
+        "--grid", type=int, default=10, help="carts per side (default 10)"
+    )
     parser.add_argument(
         "--spacing",
         type=float,
@@ -112,7 +114,9 @@ def main(argv: list[str] | None = None) -> int:
         default=[2.0, 0.01],
         help="cart spacings in metres (default: 2 for a sparse and 0.01 for a dense scene)",
     )
-    parser.add_argument("--margin", type=float, default=0.0, help="broad-phase margin (m)")
+    parser.add_argument(
+        "--margin", type=float, default=0.0, help="broad-phase margin (m)"
+    )
     args = parser.parse_args(argv)
     if args.grid < 1 or args.margin < 0 or any(s <= 0 for s in args.spacing):
         parser.error("grid must be at least 1, margin nonnegative, spacings positive")
