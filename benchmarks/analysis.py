@@ -5,8 +5,8 @@ Families
 cells(n)  n placements of the ``arm`` assembly from examples/dual_arm.json
 chain(n)  one assembly holding a serial chain of n revolute joints
 
-Stages: load, compile, forward_kinematics, inspect_model and diff.compare.
-Impact analysis and lint are not on master yet and are not timed.
+Stages: load, compile, forward_kinematics, inspect_model, diff.compare,
+lint.run_rules and impact.analyze (given a precomputed diff).
 
     python -m benchmarks.analysis --family cells --sizes 100,200,400,800
     python -m benchmarks.analysis --family chain --sizes 10,100,1000 --profile
@@ -31,7 +31,9 @@ from typing import Any
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.parser.loader import load_document
+from kinforge.lint import run_rules
 from kinforge.review.diff import compare
+from kinforge.review.impact import analyze
 from kinforge.review.query import inspect_model
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +113,42 @@ def edited(doc: dict[str, Any]) -> dict[str, Any]:
     return head
 
 
+def moved(doc: dict[str, Any]) -> dict[str, Any]:
+    """A head document that moves the root, so impact analysis follows every body."""
+    head = copy.deepcopy(doc)
+    if head["instances"] and "pose" in head["instances"][0]:
+        head["instances"][0]["pose"]["xyz"][0] += 0.05
+    else:
+        head["model"]["joints"][0]["origin"]["xyz"][2] += 0.05
+    return head
+
+
+STAGES = ("load", "compile", "fk", "inspect", "compare", "lint", "impact")
+
+
+def build_stages(family: str, size: int, workdir: Path) -> tuple[Any, dict[str, Callable[[], Any]]]:
+    """Write the documents and return the compiled model and one callable per stage."""
+    doc = GENERATORS[family](size)
+    base, head = workdir / "base.json", workdir / "head.json"
+    base.write_text(json.dumps(doc), encoding="utf-8")
+    head.write_text(json.dumps(edited(doc)), encoding="utf-8")
+    shifted = workdir / "moved.json"
+    shifted.write_text(json.dumps(moved(doc)), encoding="utf-8")
+    parsed = load_document(base)
+    model = compile_v1(parsed)  # type: ignore[arg-type]
+    diff = compare(base, shifted)
+    stages: dict[str, Callable[[], Any]] = {
+        "load": lambda: load_document(base),
+        "compile": lambda: compile_v1(parsed),  # type: ignore[arg-type]
+        "fk": lambda: forward_kinematics(model),
+        "inspect": lambda: inspect_model(model),
+        "compare": lambda: compare(base, head),
+        "lint": lambda: run_rules(model),
+        "impact": lambda: analyze(diff),
+    }
+    return model, stages
+
+
 @dataclass
 class Row:
     size: int
@@ -128,19 +166,7 @@ def best_of(repeat: int, fn: Callable[[], Any]) -> float:
 
 
 def measure(family: str, size: int, repeat: int, workdir: Path) -> Row:
-    doc = GENERATORS[family](size)
-    base, head = workdir / f"{family}{size}.json", workdir / f"{family}{size}.h.json"
-    base.write_text(json.dumps(doc), encoding="utf-8")
-    head.write_text(json.dumps(edited(doc)), encoding="utf-8")
-    parsed = load_document(base)
-    model = compile_v1(parsed)  # type: ignore[arg-type]
-    stages: dict[str, Callable[[], Any]] = {
-        "load": lambda: load_document(base),
-        "compile": lambda: compile_v1(parsed),  # type: ignore[arg-type]
-        "fk": lambda: forward_kinematics(model),
-        "inspect": lambda: inspect_model(model),
-        "compare": lambda: compare(base, head),
-    }
+    model, stages = build_stages(family, size, workdir)
     entities = len(model.bodies) + len(model.joints) + len(model.frames)
     row = Row(size, entities)
     for name, fn in stages.items():
@@ -167,28 +193,13 @@ def format_table(family: str, rows: Sequence[Row], repeat: int) -> str:
     return "\n".join(lines)
 
 
-def profile(family: str, size: int, stage: str, top: int = 12) -> str:
-    """cProfile one stage at one size and return the top cumulative entries."""
+def profile(family: str, size: int, stage: str, top: int = 12) -> None:
+    """cProfile one stage at one size and print the top cumulative entries."""
     with tempfile.TemporaryDirectory() as tmp:
-        doc = GENERATORS[family](size)
-        base, head = Path(tmp) / "b.json", Path(tmp) / "h.json"
-        base.write_text(json.dumps(doc), encoding="utf-8")
-        head.write_text(json.dumps(edited(doc)), encoding="utf-8")
-        parsed = load_document(base)
-        model = compile_v1(parsed)  # type: ignore[arg-type]
-        calls: dict[str, Callable[[], Any]] = {
-            "load": lambda: load_document(base),
-            "compile": lambda: compile_v1(parsed),  # type: ignore[arg-type]
-            "fk": lambda: forward_kinematics(model),
-            "inspect": lambda: inspect_model(model),
-            "compare": lambda: compare(base, head),
-        }
+        _, stages = build_stages(family, size, Path(tmp))
         prof = cProfile.Profile()
-        prof.runcall(calls[stage])
-    out = sys.stdout
-    stats = pstats.Stats(prof, stream=out)
-    stats.sort_stats("cumulative").print_stats(top)
-    return ""
+        prof.runcall(stages[stage])
+    pstats.Stats(prof, stream=sys.stdout).sort_stats("cumulative").print_stats(top)
 
 
 def _sizes(raw: str) -> list[int]:
@@ -206,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--profile",
         metavar="STAGE",
-        choices=("load", "compile", "fk", "inspect", "compare"),
+        choices=STAGES,
         help="cProfile STAGE at the largest size instead of timing",
     )
     parser.add_argument(

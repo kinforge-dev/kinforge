@@ -9,10 +9,9 @@ docs/review-package.md.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from math import hypot
-from types import MappingProxyType
 from typing import Literal, Optional
 
 from kinforge.compiler.compiled import CompiledModel
@@ -40,18 +39,45 @@ class Dependents:
     frames: tuple[str, ...]  # attached to the body or to any descendant
 
 
+class _LazyIndex(Mapping[str, Dependents]):
+    """Descendants and attached frames per body, computed when first asked for.
+
+    Listing every body's descendants up front is quadratic on a deep chain,
+    while an analysis only asks about the few bodies a change touches.
+    """
+
+    def __init__(self, model: CompiledModel) -> None:
+        self._graph = model.graph()
+        self._bodies = tuple(model.bodies)
+        self._known = frozenset(self._bodies)
+        self._attached: dict[str, list[str]] = {}
+        for key, frame in model.frames.items():
+            self._attached.setdefault(frame.attached_to, []).append(key)
+        self._cache: dict[str, Dependents] = {}
+
+    def __getitem__(self, body: str) -> Dependents:
+        found = self._cache.get(body)
+        if found is None:
+            if body not in self._known:
+                raise KeyError(body)
+            below = self._graph.descendants(body)
+            frames = [f for b in (body, *below) for f in self._attached.get(b, [])]
+            found = self._cache[body] = Dependents(tuple(below), tuple(frames))
+        return found
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._bodies)
+
+    def __len__(self) -> int:
+        return len(self._bodies)
+
+
 def dependency_index(model: CompiledModel) -> Mapping[str, Dependents]:
-    """Map each body to its descendant bodies and attached frames."""
-    graph = model.graph()
-    attached: dict[str, list[str]] = {}
-    for key, frame in model.frames.items():
-        attached.setdefault(frame.attached_to, []).append(key)
-    index = {}
-    for body in model.bodies:
-        below = graph.descendants(body)
-        frames = [f for b in (body, *below) for f in attached.get(b, [])]
-        index[body] = Dependents(tuple(below), tuple(frames))
-    return MappingProxyType(index)
+    """Map each body to its descendant bodies and attached frames.
+
+    The mapping is read-only and fills in each entry the first time it is read.
+    """
+    return _LazyIndex(model)
 
 
 @dataclass(frozen=True)
