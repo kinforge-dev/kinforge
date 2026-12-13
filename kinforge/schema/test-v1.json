@@ -1,0 +1,604 @@
+{
+  "$defs": {
+    "Bounds": {
+      "additionalProperties": false,
+      "description": "A finite inclusive range.",
+      "properties": {
+        "lower": {
+          "title": "Lower",
+          "type": "number"
+        },
+        "upper": {
+          "title": "Upper",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "title": "Bounds",
+      "type": "object"
+    },
+    "LimitsTest": {
+      "additionalProperties": false,
+      "description": "Assert that joint limits contain or equal a finite range.",
+      "properties": {
+        "assertion": {
+          "const": "joint_limits",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "comparison": {
+          "default": "contains",
+          "enum": [
+            "contains",
+            "equal"
+          ],
+          "title": "Comparison",
+          "type": "string"
+        },
+        "expected": {
+          "$ref": "#/$defs/Bounds"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        },
+        "tolerance": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "assertion",
+        "subject",
+        "expected"
+      ],
+      "title": "LimitsTest",
+      "type": "object"
+    },
+    "MassBounds": {
+      "additionalProperties": false,
+      "description": "A finite inclusive mass range.",
+      "properties": {
+        "lower": {
+          "minimum": 0,
+          "title": "Lower",
+          "type": "number"
+        },
+        "upper": {
+          "title": "Upper",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "title": "MassBounds",
+      "type": "object"
+    },
+    "MassSelection": {
+      "additionalProperties": false,
+      "description": "Select physical bodies directly or through instance membership.",
+      "properties": {
+        "bodies": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Bodies",
+          "type": "array"
+        },
+        "instances": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Instances",
+          "type": "array"
+        }
+      },
+      "title": "MassSelection",
+      "type": "object"
+    },
+    "MassTest": {
+      "additionalProperties": false,
+      "description": "Assert the combined authored mass of a selection.",
+      "properties": {
+        "assertion": {
+          "const": "mass_total",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "$ref": "#/$defs/MassBounds"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "$ref": "#/$defs/MassSelection"
+        },
+        "tolerance": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "assertion",
+        "subject",
+        "expected"
+      ],
+      "title": "MassTest",
+      "type": "object"
+    },
+    "OrientationTest": {
+      "additionalProperties": false,
+      "description": "Assert only a body or frame orientation.",
+      "properties": {
+        "assertion": {
+          "const": "frame_orientation",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Expected",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "relative_to": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relative To"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        },
+        "tolerance": {
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "subject",
+        "assertion",
+        "expected",
+        "tolerance"
+      ],
+      "title": "OrientationTest",
+      "type": "object"
+    },
+    "PoseExpectation": {
+      "additionalProperties": false,
+      "description": "Expected translation and fixed-axis roll, pitch and yaw.",
+      "properties": {
+        "rpy": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Rpy",
+          "type": "array"
+        },
+        "xyz": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Xyz",
+          "type": "array"
+        }
+      },
+      "required": [
+        "xyz",
+        "rpy"
+      ],
+      "title": "PoseExpectation",
+      "type": "object"
+    },
+    "PoseTest": {
+      "additionalProperties": false,
+      "description": "Assert both parts of a body or frame pose.",
+      "properties": {
+        "assertion": {
+          "const": "pose",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "$ref": "#/$defs/PoseExpectation"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "relative_to": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relative To"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        },
+        "tolerance": {
+          "$ref": "#/$defs/PoseTolerance"
+        }
+      },
+      "required": [
+        "name",
+        "subject",
+        "assertion",
+        "expected",
+        "tolerance"
+      ],
+      "title": "PoseTest",
+      "type": "object"
+    },
+    "PoseTolerance": {
+      "additionalProperties": false,
+      "description": "Maximum Euclidean distance and relative rotation angle.",
+      "properties": {
+        "angle": {
+          "minimum": 0,
+          "title": "Angle",
+          "type": "number"
+        },
+        "length": {
+          "minimum": 0,
+          "title": "Length",
+          "type": "number"
+        }
+      },
+      "required": [
+        "length",
+        "angle"
+      ],
+      "title": "PoseTolerance",
+      "type": "object"
+    },
+    "PositionTest": {
+      "additionalProperties": false,
+      "description": "Assert only a body or frame position.",
+      "properties": {
+        "assertion": {
+          "const": "frame_position",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Expected",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "relative_to": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relative To"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        },
+        "tolerance": {
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "subject",
+        "assertion",
+        "expected",
+        "tolerance"
+      ],
+      "title": "PositionTest",
+      "type": "object"
+    },
+    "State": {
+      "additionalProperties": false,
+      "description": "A named base state and instance-local joint overrides.",
+      "properties": {
+        "mode": {
+          "default": "default",
+          "enum": [
+            "default",
+            "zero"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "overrides": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "type": "object"
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "title": "Overrides",
+          "type": "object"
+        }
+      },
+      "title": "State",
+      "type": "object"
+    },
+    "StateSourceTest": {
+      "additionalProperties": false,
+      "description": "Assert that a movable joint uses its authored initial state.",
+      "properties": {
+        "assertion": {
+          "const": "joint_state_source",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "const": "initial_joints",
+          "default": "initial_joints",
+          "title": "Expected",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "assertion",
+        "subject"
+      ],
+      "title": "StateSourceTest",
+      "type": "object"
+    },
+    "Units": {
+      "additionalProperties": false,
+      "description": "Canonical units used throughout a suite.",
+      "properties": {
+        "angle": {
+          "const": "rad",
+          "title": "Angle",
+          "type": "string"
+        },
+        "length": {
+          "const": "m",
+          "title": "Length",
+          "type": "string"
+        },
+        "mass": {
+          "const": "kg",
+          "title": "Mass",
+          "type": "string"
+        }
+      },
+      "required": [
+        "length",
+        "angle",
+        "mass"
+      ],
+      "title": "Units",
+      "type": "object"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/kinforge-dev/kinforge/master/kinforge/schema/test-v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A versioned suite referencing a model relative to the JSON file.",
+  "properties": {
+    "model": {
+      "minLength": 1,
+      "title": "Model",
+      "type": "string"
+    },
+    "states": {
+      "additionalProperties": {
+        "$ref": "#/$defs/State"
+      },
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "States",
+      "type": "object"
+    },
+    "tests": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "frame_orientation": "#/$defs/OrientationTest",
+            "frame_position": "#/$defs/PositionTest",
+            "joint_limits": "#/$defs/LimitsTest",
+            "joint_state_source": "#/$defs/StateSourceTest",
+            "mass_total": "#/$defs/MassTest",
+            "pose": "#/$defs/PoseTest"
+          },
+          "propertyName": "assertion"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/PoseTest"
+          },
+          {
+            "$ref": "#/$defs/PositionTest"
+          },
+          {
+            "$ref": "#/$defs/OrientationTest"
+          },
+          {
+            "$ref": "#/$defs/MassTest"
+          },
+          {
+            "$ref": "#/$defs/LimitsTest"
+          },
+          {
+            "$ref": "#/$defs/StateSourceTest"
+          }
+        ]
+      },
+      "title": "Tests",
+      "type": "array"
+    },
+    "units": {
+      "$ref": "#/$defs/Units"
+    },
+    "version": {
+      "const": "1.0",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "model",
+    "units",
+    "tests"
+  ],
+  "title": "AssertionDocument",
+  "type": "object"
+}
