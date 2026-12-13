@@ -53,9 +53,10 @@ they are stored, never at render time. Each record carries typed values
 - Translations and vectors produce one record per component, for example
   `pose/xyz/0` at `/instances/1/pose/xyz/0`. An orientation produces one
   `pose/rpy` record holding both RPY triples.
-- `compare()` compiles both sides only to validate them and keeps no
-  compiled model. `impact.py` recompiles the two files it needs for
-  kinematics, and finds template members through `members_for()`.
+- `DiffResult` also holds the compiled `base` and `head` models as
+  read-only references. They are excluded from equality, `repr` and
+  `to_json()`. `impact.py` uses them for kinematics and finds template
+  members through `members_for()`, so it does not recompile.
 - Limits and initial joint values take their unit and tolerance from the
   head joint's type. If the type changed, the type change is its own record
   and the numeric records use the head's unit.

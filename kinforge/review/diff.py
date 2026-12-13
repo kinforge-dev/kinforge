@@ -11,6 +11,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel
 
+from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError, pointer
@@ -60,6 +61,9 @@ class Change:
 class DiffResult:
     changes: tuple[Change, ...] = ()
     tolerance: Tolerance = field(default_factory=Tolerance)
+    # Read-only references for later analysis. Not compared and never serialized.
+    base: Optional[CompiledModel] = field(default=None, compare=False, repr=False)
+    head: Optional[CompiledModel] = field(default=None, compare=False, repr=False)
 
     @property
     def has_changes(self) -> bool:
@@ -110,16 +114,16 @@ def _change_json(change: Change) -> dict[str, Value]:
     }
 
 
-def _load(path: str | Path, side: Side) -> DocumentAny:
+def _load(path: str | Path, side: Side) -> tuple[DocumentAny, CompiledModel]:
     try:
         doc = load_document(path)
         if isinstance(doc, DocumentV1):
-            compile_v1(doc)
+            model = compile_v1(doc)
         else:
-            compile_v0(doc)
+            model = compile_v0(doc)
     except KinforgeError as exc:
         raise ComparisonInputError(side, exc.diagnostics, str(exc)) from exc
-    return doc
+    return doc, model
 
 
 def _pointer(root: Any, parts: Sequence[str | int]) -> str:
@@ -394,9 +398,10 @@ def compare(
     Raises ComparisonInputError, naming the failing side, when either file
     does not load and compile.
     """
-    base = _load(base_path, "base")
-    head = _load(head_path, "head")
-    return DiffResult(tuple(_walk(base, head, tolerance)), tolerance)
+    base, base_model = _load(base_path, "base")
+    head, head_model = _load(head_path, "head")
+    changes = tuple(_walk(base, head, tolerance))
+    return DiffResult(changes, tolerance, base_model, head_model)
 
 
 __all__ = [

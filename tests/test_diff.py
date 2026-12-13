@@ -517,3 +517,12 @@ def test_instance_rename_is_one_removal_and_one_addition(tmp_path, dual):
         ("instance", "right", "remove"),
         ("instance", "right2", "add"),
     ]
+
+
+def test_result_carries_compiled_models_outside_equality_and_json():
+    result = compare(DUAL, MOVED)
+    assert result.base.instances["right"].pose.xyz == (2.0, 0.0, 0.0)
+    assert result.head.instances["right"].pose.xyz == (2.25, 0.0, 0.0)
+    assert result == DiffResult(result.changes, result.tolerance)
+    assert "CompiledModel" not in repr(result)
+    assert "instances" not in json.loads(result.to_json())
