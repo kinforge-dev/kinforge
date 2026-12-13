@@ -80,9 +80,11 @@ class NativeDiffResult(DiffResult):
         return data
 
 
-def _read(path: str | PathLike[str], side: Side) -> UrdfImport:
+def _read(
+    path: str | PathLike[str], side: Side, allow_partial: bool = False
+) -> UrdfImport:
     try:
-        return read_urdf(path)
+        return read_urdf(path, allow_partial=allow_partial)
     except SchemaValidationError as exc:
         raise ComparisonInputError(side, exc.diagnostics, str(exc)) from exc
 
@@ -162,12 +164,15 @@ def compare_urdf(
     head_path: str | PathLike[str],
     *,
     tolerance: Tolerance = DEFAULT_TOLERANCE,
+    allow_partial: bool = False,
 ) -> NativeDiffResult:
     """Read two URDF files and compare their supported link and joint properties.
 
     An empty visible change list with partial coverage leaves equivalence unknown.
+    ``allow_partial`` is passed to the reader for both sides.
     """
-    base, head = _read(base_path, "base"), _read(head_path, "head")
+    base = _read(base_path, "base", allow_partial)
+    head = _read(head_path, "head", allow_partial)
     return compare_models(
         base.model,
         head.model,
