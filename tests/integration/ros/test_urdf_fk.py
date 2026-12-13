@@ -14,7 +14,21 @@ CASES = {
     "mixed_chain": (ROOT / "tests/fixtures/mixed_chain.json", None),
     "dual_arm_left": (ROOT / "examples/dual_arm.json", "left_arm"),
     "dual_arm_right": (ROOT / "examples/dual_arm.json", "right"),
+    # Schema 1.1 documents whose bodies carry an inertial (mass, centre of mass, tensor).
+    "industrial_arm_1_1": (
+        ROOT / "tests/fixtures/inertial/industrial_arm_1_1.json",
+        None,
+    ),
+    "mixed_chain_1_1": (ROOT / "tests/fixtures/inertial/mixed_chain_1_1.json", None),
+    "dual_arm_1_1_left": (
+        ROOT / "tests/fixtures/inertial/dual_arm_1_1.json",
+        "left_arm",
+    ),
+    "dual_arm_1_1_right": (ROOT / "tests/fixtures/inertial/dual_arm_1_1.json", "right"),
 }
+INERTIAL_CASES = [
+    name for name in CASES if name.endswith(("_1_1", "_1_1_left", "_1_1_right"))
+]
 MODELS = {name: h.compile_file(path) for name, (path, _) in CASES.items()}
 STATE_IDS = [
     (name, state) for name in CASES for state in h.states(MODELS[name], CASES[name][1])
@@ -39,11 +53,6 @@ def test_check_urdf_accepts_each_robot(name, check_urdf, tmp_path):
     )
 
 
-@pytest.mark.xfail(
-    reason="waiting on #31: urdfdom reports <inertial> without <inertia> as an error "
-    "and carries on; XPASS once the URDF exporter writes an inertia tensor",
-    strict=False,
-)
 @pytest.mark.parametrize("name", CASES)
 def test_check_urdf_reports_no_errors(name, check_urdf, tmp_path):
     parsed = h.run_check_urdf(check_urdf, urdf_for(name, tmp_path))
@@ -105,3 +114,29 @@ def test_hand_calculated_mixed_state_agrees_with_pinocchio(pin, tmp_path):
     assert translation == pytest.approx((0, 1.2, 0.3), abs=1e-9)
     assert np.allclose(rotation, ((0, -1, 0), (1, 0, 0), (0, 0, 1)), atol=1e-9)
     assert poses["tool"][1] == pytest.approx((0, 1, 0), abs=1e-9)
+
+
+@pytest.mark.parametrize("name", INERTIAL_CASES)
+def test_pinocchio_reads_back_the_authored_inertial(name, pin, tmp_path):
+    """Mass, centre of mass and tensor, in the link axes, survive the URDF round trip."""
+    import numpy as np
+
+    model, instance = MODELS[name], CASES[name][1]
+    expected = h.authored_inertias(model, instance)
+    assert expected, "the fixture must have at least one checkable link"
+    found = h.pinocchio_inertias(pin, urdf_for(name, tmp_path), sorted(expected))
+    for link, (mass, com, tensor) in expected.items():
+        got_mass, got_com, got_tensor = found[link]
+        assert got_mass == pytest.approx(mass, abs=1e-12), link
+        assert np.allclose(got_com, com, atol=1e-9), link
+        assert np.allclose(got_tensor, tensor, atol=1e-9), link
+
+
+def test_inertial_fixtures_are_1_1_and_every_body_with_mass_has_one():
+    import json
+
+    for name in INERTIAL_CASES:
+        assert json.loads(CASES[name][0].read_text())["version"] == "1.1"
+        assert all(
+            b.inertial is not None for b in MODELS[name].bodies.values() if b.mass
+        )

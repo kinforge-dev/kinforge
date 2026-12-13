@@ -1,0 +1,163 @@
+{
+  "version": "1.1",
+  "model": {
+    "bodies": [
+      {
+        "name": "base",
+        "mass": 5.0,
+        "visual": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.3,
+            0.1
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.3,
+            0.3,
+            0.1
+          ]
+        },
+        "inertial": {
+          "mass": 5.0,
+          "ixx": 0.041666666666666664,
+          "iyy": 0.041666666666666664,
+          "izz": 0.075
+        }
+      },
+      {
+        "name": "arm_link",
+        "mass": 2.0,
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.04,
+          "length": 0.4
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.04,
+          "length": 0.4
+        },
+        "inertial": {
+          "mass": 2.0,
+          "ixx": 0.027466666666666667,
+          "iyy": 0.027466666666666667,
+          "izz": 0.0016,
+          "pose": {
+            "xyz": [
+              0,
+              0,
+              0.2
+            ],
+            "rpy": [
+              0,
+              0,
+              0.25
+            ]
+          },
+          "ixy": 0.0005
+        }
+      }
+    ],
+    "joints": [
+      {
+        "name": "shoulder",
+        "type": "revolute",
+        "parent": "base",
+        "child": "arm_link",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.05
+          ]
+        },
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "limits": {
+          "lower": -3.14,
+          "upper": 3.14
+        }
+      }
+    ],
+    "frames": [
+      {
+        "name": "tool0",
+        "attached_to": "arm_link",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            0.2
+          ]
+        }
+      },
+      {
+        "name": "marker",
+        "attached_to": "base",
+        "pose": {
+          "xyz": [
+            0.4,
+            0,
+            0
+          ]
+        }
+      }
+    ]
+  },
+  "assemblies": [
+    {
+      "name": "arm",
+      "root": "base",
+      "bodies": [
+        "base",
+        "arm_link"
+      ],
+      "joints": [
+        "shoulder"
+      ]
+    }
+  ],
+  "instances": [
+    {
+      "name": "left_arm",
+      "namespace": "left",
+      "assembly": "arm",
+      "pose": {
+        "xyz": [
+          0,
+          0,
+          0
+        ]
+      },
+      "initial_joints": {
+        "shoulder": 1.5707963267948966
+      }
+    },
+    {
+      "name": "right",
+      "assembly": "arm",
+      "pose": {
+        "xyz": [
+          2,
+          0,
+          0
+        ],
+        "rpy": [
+          0,
+          0,
+          1.5707963267948966
+        ]
+      },
+      "initial_joints": {
+        "shoulder": -1.5707963267948966
+      }
+    }
+  ]
+}
