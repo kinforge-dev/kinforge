@@ -47,6 +47,18 @@ pointers in tooling because human messages and remedies can change.
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
 
+## CLI exit statuses
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Invalid model or export failure (diagnostics on stderr) |
+| 2 | Usage error from argument parsing |
+| 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+
+`kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
+on stdout (`[]` when valid); logs always go to stderr.
+
 ## Examples
 
 A missing child and an invalid frame attachment produce two separate

@@ -1,15 +1,33 @@
 # PYTHON_ARGCOMPLETE_OK
+"""Kinforge command line.
+
+Adding a subcommand takes two edits in this module:
+
+1. Write ``_add_<name>(sub)``: register the parser on ``sub`` and bind its
+   handler with ``parser.set_defaults(func=_run_<name>)``.
+2. Write ``_run_<name>(args) -> int`` and append ``_add_<name>`` to
+   ``SUBCOMMANDS``.
+
+Handlers return the exit status. ``main`` owns logging, error mapping and the
+exit-code table (0 ok, 1 invalid model or export failure, 2 usage error,
+3 internal error).
+"""
+
 import argparse
 import logging
+import os
 import sys
+import traceback
 from logging import getLogger
 from pathlib import Path
+from typing import Callable, Sequence
 
 try:
     import argcomplete
-except ImportError:
-    argcomplete = None
+except ImportError:  # pragma: no cover - exercised in a subprocess test
+    argcomplete = None  # type: ignore[assignment]
 
+from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import KinforgeError
@@ -19,65 +37,190 @@ from kinforge.exporters.urdf import render_urdf
 from kinforge.parser.loader import load_document
 
 logger = getLogger(__name__)
-logger.setLevel(logging.DEBUG)
-logger.addHandler(logging.StreamHandler(sys.stdout))
+
+EXIT_OK = 0
+EXIT_INVALID = 1
+EXIT_USAGE = 2  # raised by argparse itself
+EXIT_INTERNAL = 3
+
+_SHELLS = ("bash", "zsh")
 
 
-def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="kinforge")
-    sub = p.add_subparsers(dest="cmd", required=True)
+def _compile_file(path: str) -> CompiledModel:
+    """Load and compile a document; shared by every command that needs a model."""
+    doc = load_document(path)
+    if getattr(doc, "version", None) == "1.0":
+        logger.info("Compiling v1 document")
+        return compile_v1(doc)  # type: ignore[arg-type]
+    logger.info("Compiling v0 document")
+    return compile_v0(doc)  # type: ignore[arg-type]
 
-    b = sub.add_parser("build", help="Build model from JSON")
+
+# --- build -----------------------------------------------------------------
+
+
+def _add_build(sub) -> None:
+    b = sub.add_parser("build", help="Build model from JSON", parents=[_common()])
     b.add_argument("input", help="Input JSON file")
     b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
     b.add_argument("--format", choices=["sdf", "urdf"], default=None)
+    b.set_defaults(func=_run_build)
 
-    comp = sub.add_parser("completion", help="Show shell completion setup instructions")
+
+def _run_build(args) -> int:
+    compiled = _compile_file(args.input)
+
+    out = Path(args.out)
+    fmt = args.format or out.suffix.lstrip(".").lower()
+    if fmt == "sdf":
+        xml = render_sdf(compiled)
+    elif fmt == "urdf":
+        xml = render_urdf(compiled, robot_name=out.stem)
+    else:
+        raise KinforgeError(f"Unknown output format {fmt!r}")
+
+    files = {}
+    for name, inst in sorted(compiled.instances.items()):
+        if inst.initial_joints:
+            sidecar = out.with_suffix(f".{name}.joint_states.json")
+            files[sidecar] = state_bytes(inst.initial_joints)
+    files[out] = xml
+    write_artifacts(files, source=Path(args.input))
+
+    logger.info(f"✔ Wrote {out}")
+    return EXIT_OK
+
+
+# --- validate --------------------------------------------------------------
+
+
+def _add_validate(sub) -> None:
+    v = sub.add_parser(
+        "validate",
+        help="Check a JSON model without writing files",
+        parents=[_common()],
+    )
+    v.add_argument("input", help="Input JSON file")
+    v.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Diagnostic output format (json prints only the diagnostics array)",
+    )
+    v.set_defaults(func=_run_validate)
+
+
+def _run_validate(args) -> int:
+    try:
+        _compile_file(args.input)
+    except (KinforgeError, ValueError) as e:
+        if args.format == "json":
+            print(_diagnostics_json(e))
+        raise
+    if args.format == "json":
+        print("[]")
+    else:
+        print(f"✔ {args.input} is valid")
+    return EXIT_OK
+
+
+def _diagnostics_json(e: Exception) -> str:
+    return e.to_json() if isinstance(e, KinforgeError) else "[]"
+
+
+# --- completion ------------------------------------------------------------
+
+
+def _add_completion(sub) -> None:
+    comp = sub.add_parser(
+        "completion",
+        help="Show shell completion setup instructions",
+        parents=[_common()],
+    )
     comp.add_argument(
         "--shell",
-        choices=["bash", "zsh"],
+        choices=list(_SHELLS),
         default=None,
-        help="Shell type (auto-detected if not specified)",
+        help="Shell type (auto-detected from $SHELL if not specified)",
     )
+    comp.set_defaults(func=_run_completion)
 
+
+def _detect_shell() -> str:
+    name = Path(os.environ.get("SHELL", "")).name
+    return name if name in _SHELLS else "bash"
+
+
+def _run_completion(args) -> int:
+    shell = args.shell or _detect_shell()
+    if argcomplete is None:
+        print('argcomplete is not installed. Run: pip install "kinforge[completion]"')
+        print("Then run `kinforge completion` again for setup instructions.")
+        return EXIT_OK
+    rc = "~/.zshrc" if shell == "zsh" else "~/.bashrc"
+    print(f"# Kinforge shell completion ({shell}). Add these lines to {rc}:")
+    if shell == "zsh":
+        print("autoload -U bashcompinit && bashcompinit")
+    print('eval "$(register-python-argcomplete kinforge)"')
+    return EXIT_OK
+
+
+# --- plumbing --------------------------------------------------------------
+
+SUBCOMMANDS: Sequence[Callable] = (_add_build, _add_validate, _add_completion)
+
+
+def _common() -> argparse.ArgumentParser:
+    """Options accepted both before and after the subcommand."""
+    c = argparse.ArgumentParser(add_help=False)
+    c.add_argument(
+        "--debug",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Show tracebacks for internal errors (or set KINFORGE_DEBUG=1)",
+    )
+    return c
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="kinforge")
+    p.add_argument(
+        "--debug",
+        action="store_true",
+        help="Show tracebacks for internal errors (or set KINFORGE_DEBUG=1)",
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for add in SUBCOMMANDS:
+        add(sub)
+    return p
+
+
+def main(argv=None) -> int:
+    p = _build_parser()
     if argcomplete:
         argcomplete.autocomplete(p)
-
     args = p.parse_args(argv)
 
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
     try:
-        doc = load_document(args.input)
-
-        if getattr(doc, "version", None) == "1.0":
-            logger.info("Compiling v1 document")
-            compiled = compile_v1(doc)  # type: ignore[arg-type]
-        else:
-            logger.info("Compiling v0 document")
-            compiled = compile_v0(doc)  # type: ignore[arg-type]
-
-        out = Path(args.out)
-        fmt = args.format or out.suffix.lstrip(".").lower()
-        if fmt == "sdf":
-            xml = render_sdf(compiled)
-        elif fmt == "urdf":
-            xml = render_urdf(compiled, robot_name=out.stem)
-        else:
-            raise KinforgeError(f"Unknown output format {fmt!r}")
-
-        files = {}
-        for name, inst in sorted(compiled.instances.items()):
-            if inst.initial_joints:
-                sidecar = out.with_suffix(f".{name}.joint_states.json")
-                files[sidecar] = state_bytes(inst.initial_joints)
-        files[out] = xml
-        write_artifacts(files, source=Path(args.input))
-
-        logger.info(f"✔ Wrote {out}")
-        return 0
-
+        return args.func(args)
     except (KinforgeError, ValueError) as e:
         logger.error(f"❌ {e}")
-        return 1
+        return EXIT_INVALID
+    except Exception as e:  # noqa: BLE001 - last-resort boundary
+        if args.debug or os.environ.get("KINFORGE_DEBUG") == "1":
+            logger.error(traceback.format_exc().rstrip())
+        else:
+            logger.error(
+                f"internal error: {type(e).__name__}: {e} "
+                "(rerun with --debug for a traceback)"
+            )
+        return EXIT_INTERNAL
+    finally:
+        logger.removeHandler(handler)
 
 
 if __name__ == "__main__":
