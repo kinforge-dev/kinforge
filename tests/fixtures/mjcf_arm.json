@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "model": {
+    "bodies": [
+      {"name": "base", "mass": 4, "collision": {"type": "box", "size": [0.6, 0.4, 0.2]}},
+      {"name": "arm", "mass": 2, "collision": {"type": "cylinder", "radius": 0.1, "length": 0.5}},
+      {"name": "slider", "mass": 1, "collision": {"type": "sphere", "radius": 0.08}}
+    ],
+    "joints": [
+      {
+        "name": "swing",
+        "type": "revolute",
+        "parent": "base",
+        "child": "arm",
+        "origin": {"xyz": [0.1, 0.05, 0.2], "rpy": [3.141592653589793, 0.2, -0.1]},
+        "axis": [0, 0, 2],
+        "limits": {"lower": -1.5, "upper": 1}
+      },
+      {
+        "name": "extend",
+        "type": "prismatic",
+        "parent": "arm",
+        "child": "slider",
+        "origin": {"xyz": [0.4, 0.2, 0.3], "rpy": [0.1, 3.141592653589793, -0.2]},
+        "axis": [2, -2, 1],
+        "limits": {"lower": -0.1, "upper": 0.3}
+      }
+    ],
+    "frames": [
+      {"name": "tool0", "attached_to": "slider", "pose": {"xyz": [0.2, 0.1, 0], "rpy": [0.15, 0, 3.141592653589793]}}
+    ]
+  },
+  "assemblies": [
+    {"name": "arm", "root": "base", "bodies": ["base", "arm", "slider"], "joints": ["swing", "extend"]}
+  ],
+  "instances": [
+    {"name": "arm1", "assembly": "arm", "namespace": "arm1", "pose": {"xyz": [1, -2, 0.3], "rpy": [0.25, 0.4, 0.35]}}
+  ]
+}
