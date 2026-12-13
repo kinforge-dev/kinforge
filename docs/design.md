@@ -177,3 +177,31 @@ an iterative depth-first search starting at every unfinished body. The active
 path records each joint, so a rootless cycle produces a witness such as
 `left -[hinge]-> right -[return]-> left`. Each body finishes once and each
 outgoing edge is visited once. Time and auxiliary space are O(V + E).
+
+## Compiler guarantees
+
+```mermaid
+flowchart LR
+    A[Load v0 or v1] --> B[Resolve references and assemblies]
+    B --> C[Implicit tree]
+    B --> D[Expand placements]
+    D --> E[Attach v1 initial state]
+    E --> F[Validate compiled model]
+    C --> F
+    F --> G[Target preflight and export]
+```
+
+1. The loader checks document shape and numeric values. The v1 adapter
+   separates instance state and validates the shared v0 fields.
+2. Both compilers check source endpoints before filtering frames, validate
+   every assembly and reserve names before expanding placements.
+3. With no instances, the unqualified model must be a single tree. With
+   placements, each instance carries its own root and optional initial state.
+4. Before returning, both compilers check values, the entire graph, roots
+   and frame attachments. Failures raise `CompileError`. Neither compiler
+   writes files. Callers can rely on these checks without a separate
+   validation phase.
+5. Exporters recheck mutable models before writing. URDF accepts an implicit
+   tree. SDF needs explicit placements to identify models and reports
+   [KF401](diagnostics.md) before creating any output directories. The CLI
+   writes state sidecars only after successful export.
