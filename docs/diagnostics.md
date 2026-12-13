@@ -83,6 +83,43 @@ the object that repeats the key and naming the key), and schema or field
 constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 `1e400`).
 
+## Library lint rules
+
+`kinforge.lint.run_rules(model, config)` evaluates a compiled model and
+returns a report with an evaluated rule count and sorted diagnostic findings.
+The `KFL5xx` range identifies optional lint diagnostics.
+
+| Code | Default severity | Meaning |
+| --- | --- | --- |
+| KFL500 | Warning | A scoped suppression matched no finding |
+| KFL501 | Warning | A body has no explicit mass |
+| KFL502 | Warning | A movable joint has neither a lower nor an upper position limit |
+| KFL503 | Warning | A joint axis has a norm that differs from 1 by more than the relative tolerance of 1e-6 |
+| KFL504 | Warning | A body has no collision geometry |
+| KFL505 | Error | The child of a movable joint has zero mass |
+| KFL506 | Warning | A frame and a body in the same namespace differ only in case |
+
+All six rules are enabled by default. A caller can pass an already parsed
+mapping, such as the contents of this TOML table.
+
+```toml
+[tool.kinforge.lint.rules.KFL501]
+severity = "error"
+
+[tool.kinforge.lint.rules.KFL504]
+enabled = false
+
+[[tool.kinforge.lint.suppressions]]
+code = "KFL501"
+selector = "left/base"
+reason = "This placement uses the SDF default mass."
+```
+
+A selector can also use a finding's source pointer, flattened entity pointer,
+or placement pointer. A shared template pointer can match several placements.
+Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
+lint configuration.
+
 ## CLI exit statuses
 
 | Status | Meaning |

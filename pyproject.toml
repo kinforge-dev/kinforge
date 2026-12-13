@@ -30,9 +30,15 @@ Issues = "https://github.com/kinforge-dev/kinforge/issues"
 include = ["kinforge", "kinforge.*"]
 
 [tool.setuptools.package-data]
-"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json"]
+"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json", "test-v1.json"]
 "kinforge.demo" = ["*.json"]
 
 [tool.mypy]
-files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis"]
+files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions"]
 strict = true
+
+[tool.pytest.ini_options]
+addopts = '-m "not ros"'
+markers = [
+    "ros: compares URDF output with urdfdom and Pinocchio; needs check_urdf and pin (set KINFORGE_REQUIRE_ROS=1 to fail instead of skip)",
+]
