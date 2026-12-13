@@ -121,7 +121,7 @@ def expand_members(
                     Diagnostic(
                         where,
                         "KF308",
-                        f"the repeats generate more than {MAX_GENERATED} members",
+                        f"the repeats generate more than {MAX_GENERATED} members (bodies, joints and frames)",
                         related=related,
                     ),
                 )
@@ -193,23 +193,22 @@ def expand_placements(
     plan: List[Tuple[int, InstanceV11, int]] = []
     total = 0
     for i, inst in enumerate(doc.instances):
-        if inst.repeat is None:
-            plan.append((i, inst, 0))
-            total += size_of(inst)
-            continue
-        where = pointer("instances", i, "repeat", "count")
-        count = inst.repeat.count
-        if not is_integer(count) or not 1 <= count <= MAX_REPEAT:
-            raise CompileError(
-                diagnostics=(
-                    Diagnostic(
-                        where,
-                        "KF308",
-                        f"repeat count must be an integer from 1 to {MAX_REPEAT}, "
-                        f"got {count!r}",
-                    ),
+        count = 1
+        where = pointer("instances", i)
+        if inst.repeat is not None:
+            where = pointer("instances", i, "repeat", "count")
+            count = inst.repeat.count
+            if not is_integer(count) or not 1 <= count <= MAX_REPEAT:
+                raise CompileError(
+                    diagnostics=(
+                        Diagnostic(
+                            where,
+                            "KF308",
+                            f"repeat count must be an integer from 1 to "
+                            f"{MAX_REPEAT}, got {count!r}",
+                        ),
+                    )
                 )
-            )
         total += count * size_of(inst)
         if total > MAX_GENERATED:
             raise CompileError(
@@ -221,7 +220,7 @@ def expand_placements(
                     ),
                 )
             )
-        plan.append((i, inst, int(count)))
+        plan.append((i, inst, int(count) if inst.repeat is not None else 0))
     placed: List[Placement] = []
     for i, inst, count in plan:
         if inst.repeat is None:

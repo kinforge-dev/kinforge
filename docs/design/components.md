@@ -261,7 +261,7 @@ placements that are not generated. `kinforge diff` compares `repeat/count` and
 `repeat/spacing/x|y|z` of the authored placement.
 
 **Limits** (KF308, at the `count` pointer, before anything is generated): a count is
-an integer from 1 to 1024, and the whole document generates at most 100000 bodies.
+an integer from 1 to 1024, the whole document generates at most 100000 bodies and one component at most 100000 generated members (bodies, joints and frames).
 
 ## How it composes
 

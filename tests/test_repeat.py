@@ -344,6 +344,15 @@ def test_the_total_number_of_bodies_is_bounded_before_expansion(tmp_path):
     assert issues(path) == [("KF308", "/instances/0/repeat/count")]
 
 
+def test_the_body_limit_counts_plain_placements_too(tmp_path, monkeypatch):
+    monkeypatch.setattr("kinforge.compiler.repeat.MAX_GENERATED", 30)
+    placements = [
+        {"name": f"p{k}", "component": "rack@1", "parameters": {"n": 10}}
+        for k in range(3)
+    ]  # 11 bodies each: the third placement passes 30
+    assert issues(project(tmp_path, doc(*placements))) == [("KF308", "/instances/2")]
+
+
 def test_member_counts_are_kf308_at_the_component_count_with_the_binding(tmp_path):
     path = project(
         tmp_path,

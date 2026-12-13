@@ -2,8 +2,10 @@
 
 Each check yields ``(kind, key, message)`` and every message states the
 measured value and the threshold it was compared with. Nothing here reads
-meshes, inertia or geometry origins: a mesh has no measurable bounds, so a
-check that would need them reports nothing instead of guessing.
+mesh files or geometry origins: a mesh has no measurable bounds, so the checks
+that would need them skip it, and ``mesh_bounds_unavailable`` says so for each
+mesh instead of staying silent. Dimensions are measured in the link frame, in
+metres, as the exporters write them.
 """
 
 from collections.abc import Iterator, Mapping
@@ -17,6 +19,8 @@ Options = Mapping[str, float]
 
 DENSITY_OPTIONS: Options = {"min_density": 50.0, "max_density": 25000.0}
 EXTENT_OPTIONS: Options = {"max_extent_ratio": 1.5}
+DIMENSION_OPTIONS: Options = {"min_dimension": 0.001, "max_dimension": 50.0}
+_AXES = ("x", "y", "z")
 
 
 def _volume(geometry: Geometry) -> float | None:
@@ -128,3 +132,64 @@ def mismatched_visual_collision(
                 f"and collision {body.collision.type} extent {_vec(wanted)} m "
                 f"differ by a factor of {ratio:.4g}, above the limit {limit:g}",
             )
+
+
+def implausible_dimension(model: CompiledModel, options: Options) -> Iterator[Match]:
+    """A primitive extent below ``min_dimension`` or above ``max_dimension``, in m."""
+    low, high = options["min_dimension"], options["max_dimension"]
+    for key, body in model.bodies.items():
+        for role, geometry in (("visual", body.visual), ("collision", body.collision)):
+            extent = _extent(geometry) if geometry is not None else None
+            if geometry is None or extent is None:
+                continue  # a mesh has no measurable extent
+            bad = [
+                f"{axis} = {value:.4g} m is {'below' if value < low else 'above'} "
+                f"the limit {(low if value < low else high):g} m"
+                for axis, value in zip(_AXES, extent, strict=True)
+                if not low <= value <= high
+            ]
+            if bad:
+                yield (
+                    "bodies",
+                    key,
+                    f"Body {key!r} {role} {geometry.type} extent {_vec(extent)} m "
+                    f"in the link frame: {'; '.join(bad)} "
+                    "(a unit slip such as millimetres written as metres?)",
+                )
+
+
+def mesh_bounds_unavailable(model: CompiledModel) -> Iterator[Match]:
+    """Say which checks cannot run on a mesh, instead of skipping it silently."""
+    for key, body in model.bodies.items():
+        roles = [
+            role
+            for role, geometry in (
+                ("visual", body.visual),
+                ("collision", body.collision),
+            )
+            if geometry is not None and geometry.type == "mesh"
+        ]
+        if roles:
+            yield (
+                "bodies",
+                key,
+                f"Body {key!r} {' and '.join(roles)} mesh has no measurable bounds "
+                "(Kinforge does not read mesh files), so the density, extent and "
+                "dimension checks (KFL507, KFL510, KFL511) cannot run on it; "
+                "its size and placement are unverified",
+            )
+
+
+def inertia_unavailable(model: CompiledModel) -> Iterator[Match]:
+    """A body with mass but no authored inertial tensor."""
+    for key, body in model.bodies.items():
+        mass = body.mass
+        if not mass or body.inertial is not None:
+            continue
+        yield (
+            "bodies",
+            key,
+            f"Body {key!r} has mass {mass:g} kg but no inertial tensor or "
+            "centre of mass: SDF writes the mass alone and URDF derives a "
+            "uniform-density tensor from a primitive (KF414)",
+        )
