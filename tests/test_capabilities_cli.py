@@ -59,9 +59,14 @@ def test_check_clean_model_and_invalid_input(tmp_path, capsys):
     clean.write_text(
         json.dumps(
             {
-                "version": "0.1",
+                "version": "1.1",
                 "model": {
-                    "bodies": [{"name": "base", "mass": 1.0}],
+                    "bodies": [
+                        {
+                            "name": "base",
+                            "inertial": {"mass": 1.0, "ixx": 1, "iyy": 1, "izz": 1},
+                        }
+                    ],
                     "joints": [],
                     "frames": [],
                 },
@@ -150,7 +155,7 @@ def test_strict_with_an_instance_checks_only_that_instance(tmp_path):
     # the right arm's dropped pose (an error) is out of scope for the left arm
     assert main(base) == 1
     assert not out.exists()
-    allowed = ["initial-joints", "frames", "limit-defaults"]
+    allowed = ["initial-joints", "frames", "limit-defaults", "unknown-inertia"]
     args = base + [x for f in allowed for x in ("--allow", f)]
     assert main(args) == 0
     assert out.exists()
@@ -192,7 +197,9 @@ def test_strict_sdf_needs_every_finding_allowed(tmp_path):
     base = ["build", src, "--out", str(out), "--strict"]
     assert main(base + ["--allow", "frames"]) == 1
     assert not out.exists()
-    assert main(base + ["--allow", "frames", "--allow", "geometry-offset"]) == 0
+    assert main(base + ["--allow", "frames", "--allow", "geometry-offset"]) == 1
+    allow = ["--allow", "frames", "--allow", "geometry-offset"]
+    assert main(base + allow + ["--allow", "unknown-inertia"]) == 0
     assert out.exists()
 
 

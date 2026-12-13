@@ -25,6 +25,7 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 | `unlimited-joint` | KF410 | exact | unsupported |
 | `mesh-uri` | KF411 | approximated | approximated |
 | `instance-static` | KF413 | exact | approximated |
+| `unknown-inertia` | KF414 | approximated | approximated |
 
 ## Reasons
 
@@ -87,3 +88,8 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 
 - SDF, exact: The static flag is written on the SDF model.
 - URDF, approximated: URDF drops the instance's static flag. Use SDF output to preserve static behavior.
+
+### `unknown-inertia` (KF414)
+
+- SDF, approximated: A body with a mass but no inertia tensor is written with the mass alone, so the simulator chooses the inertia. Give the body an inertial (schema 1.1).
+- URDF, approximated: urdfdom needs an inertia tensor with the mass, so a body with a mass but no inertia tensor gets an approximate uniform-density tensor of its single primitive geometry, or no inertial element at all. Give the body an inertial (schema 1.1).
