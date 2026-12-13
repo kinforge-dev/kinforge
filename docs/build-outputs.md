@@ -82,8 +82,9 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Limits lower and upper | `<limit lower upper>` | none; a joint without limits gets no `<limit>` (KF410) |
 | Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
-| Body mass | `<inertial><mass>` | No `<inertia>` yet, which some URDF parsers reject |
+| Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
+| Body mass without an `inertial` | `<inertial><origin><mass><inertia>` derived from the body's collision (else visual) box, sphere or cylinder at uniform density, centre at the geometry centre (a cylinder at `length / 2` on +Z) | Approximate (KF414). A body with no single primitive geometry gets no `<inertial>` and its mass is dropped |
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
 | Static instance flag | not written | Reported (KF413) for a static instance |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
-| Geometry origin | no shift | SDF shifts some primitives (#33) |
+| Geometry origin | `<origin>` on visual and collision for cylinders | none: both targets use one rule, boxes, spheres and meshes are centred on the link origin and a cylinder starts at the link origin and extends along +Z |

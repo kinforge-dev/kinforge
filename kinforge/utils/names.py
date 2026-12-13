@@ -40,14 +40,3 @@ def validate_sdf_name(name: str, context: str = "name") -> None:
         raise ValueError(
             f"Invalid {context} {name!r}: cannot have leading/trailing whitespace"
         )
-
-
-def is_base_link(name: str) -> bool:
-    """
-    Check if a link name represents a base link.
-
-    Returns True if the final segment (after last '/') is exactly 'base'.
-    This avoids false positives like 'database' or 'firebase'.
-    """
-    segments = name.split("/")
-    return segments[-1] == "base"

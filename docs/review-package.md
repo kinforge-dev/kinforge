@@ -124,3 +124,16 @@ entity cites.
   pose for a frame.
 - `to_json()` follows the conventions above, with `format`
   `kinforge.impact/1`.
+
+## Report (`report.py`)
+
+`render_text`, `render_markdown` and `render_json` take a `DiffResult` and an
+`ImpactResult` and contain no comparison logic. Direct edits come first,
+then derived motion grouped by instance. Text and Markdown stop at `limit`
+rows and say how many were omitted; JSON always holds every record, in
+metres and radians whatever `units` says, under `kinforge.report/1` with the
+two result objects embedded. Markdown cells escape `\ | ` * _ [ ] < >`.
+
+`kinforge diff` exits 4 when `--fail-on` (`direct`, `derived` or `any`) finds
+a match. An invalid `BASE` or `HEAD` exits 1 through `ComparisonInputError`
+and prints no report.
