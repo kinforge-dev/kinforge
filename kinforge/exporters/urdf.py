@@ -8,7 +8,7 @@ from kinforge.errors import Diagnostic, ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import feature_code, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
-from kinforge.model.body import Body, Geometry
+from kinforge.model.body import Body, Geometry, geometry_origin
 from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
 from kinforge.utils.names import frame_joint_name
@@ -126,6 +126,12 @@ def _owned(
 _LIMITED = ("revolute", "prismatic")
 
 
+def _emit_geometry_origin(parent: Element, geom: Geometry) -> None:
+    offset = geometry_origin(geom)
+    if offset is not None:
+        SubElement(parent, "origin", xyz=f"0 0 {number_str(offset[2])}", rpy="0 0 0")
+
+
 def _emit_link(robot: Element, name: str, body: Body) -> None:
     link = SubElement(robot, "link", name=name)
 
@@ -135,11 +141,13 @@ def _emit_link(robot: Element, name: str, body: Body) -> None:
 
     if body.visual:
         vis = SubElement(link, "visual")
+        _emit_geometry_origin(vis, body.visual)
         geom = SubElement(vis, "geometry")
         _emit_urdf_geometry(geom, body.visual)
 
     if body.collision:
         col = SubElement(link, "collision")
+        _emit_geometry_origin(col, body.collision)
         geom = SubElement(col, "geometry")
         _emit_urdf_geometry(geom, body.collision)
 

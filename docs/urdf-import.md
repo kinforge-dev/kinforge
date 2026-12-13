@@ -50,7 +50,7 @@ whitespace, raise `KF204`. A `/` is allowed because Kinforge's own URDF
 export qualifies instance members with it (`robot1/base`).
 
 Warnings use `KF104` with an XML location. They cover extra geometry,
-inertial and geometry origins, inertia tensors, effort and velocity limits,
+inertial origins, geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin), inertia tensors, effort and velocity limits,
 and extensions such as `transmission`, `gazebo`, `mimic`,
 `safety_controller`, `calibration`, and `dynamics`. A warning on a skipped
 element covers its subtree. Warnings describe gaps in the analysis model,
