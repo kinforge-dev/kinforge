@@ -153,6 +153,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             "gz-sim8-cli=$GZ_SIM_VERSION" "libgz-sim8=$GZ_SIM_VERSION" \
+            "libgz-sim8-plugins=$GZ_SIM_VERSION" "libgz-physics7-dartsim=$GZ_PHYSICS_VERSION" \
             "python3-gz-transport13=$GZ_TRANSPORT_VERSION" "python3-gz-msgs10=$GZ_MSGS_VERSION"
       - name: Run the smoke tests with the system Python
         run: |
