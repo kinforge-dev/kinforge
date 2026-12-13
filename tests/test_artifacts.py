@@ -50,13 +50,14 @@ def test_fresh_processes(tmp_path, fmt):
                 str(source),
                 "--out",
                 str(folder / f"cell.{fmt}"),
+                *(["--instance", "right"] if fmt == "urdf" else []),
             ],
             cwd=ROOT,
             env=dict(os.environ, PYTHONHASHSEED=seed),
             check=True,
         )
         results.append(digests(folder))
-    assert len(results[0]) == 3
+    assert len(results[0]) == (2 if fmt == "urdf" else 3)
     assert results[0] == results[1] == results[2]
 
 

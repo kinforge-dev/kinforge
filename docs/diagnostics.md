@@ -59,6 +59,7 @@ pointers in tooling because human messages and remedies can change.
 | KF409 | URDF writes effort and velocity defaults the source lacks |
 | KF410 | URDF has no limit element for a joint without limits |
 | KF411 | A mesh URI uses a scheme the target does not resolve |
+| KF412 | URDF needs an instance selected, or the selected instance is unknown |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
