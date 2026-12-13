@@ -37,9 +37,14 @@ def compile_v1(doc: DocumentV1) -> CompiledModel:
                 initial_joints=dict(inst.initial_joints),
             )
 
-    return CompiledModel(
+    result = CompiledModel(
         bodies=compiled.bodies,
         joints=compiled.joints,
         frames=compiled.frames,
         instances=inst_map,
     )
+    try:
+        result.validate_values()
+    except ValueError as exc:
+        raise CompileError(str(exc)) from exc
+    return result

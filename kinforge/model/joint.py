@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Optional, Tuple
 
+from kinforge.model.numeric import check_axis, check_limits, check_state, check_vector
+
 Vec3 = Tuple[float, float, float]
 JointType = Literal["fixed", "revolute", "prismatic"]
 
@@ -47,10 +49,14 @@ class Joint:
         if self.type in ("revolute", "prismatic") and self.axis is None:
             raise ValueError(f"Joint {self.name!r} of type {self.type!r} requires axis")
 
+        if self.axis is not None:
+            check_axis(self.axis)
+        if self.origin is not None:
+            check_vector(self.origin.xyz, "origin.xyz")
+            check_vector(self.origin.rpy, "origin.rpy")
         if self.limits is not None:
-            lo = self.limits.lower
-            hi = self.limits.upper
-            if lo is not None and hi is not None and lo > hi:
-                raise ValueError(
-                    f"Joint {self.name!r} limits invalid: lower {lo!r} > upper {hi!r}"
-                )
+            check_limits(self.limits.lower, self.limits.upper)
+
+    def validate_state(self, value: float) -> None:
+        limits = self.limits or JointLimits()
+        check_state(value, self.type, limits.lower, limits.upper)

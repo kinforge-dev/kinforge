@@ -277,3 +277,25 @@ assemblies does not impose one root across the world. With no placements,
 Kinforge still validates declared assemblies and compiles the implicit
 model without adding a namespace or instance. The SDF exporter requires an
 explicit instance.
+
+## Numeric rules for the legacy profile
+
+The runtime applies this profile to both `0.1` and `1.0`. The released JSON
+schemas are unchanged. All supplied numbers must be finite, including pose
+components, scales, bounds and initial values.
+
+- Box dimensions, radii and cylinder lengths must be positive. Mesh scales
+  retain their signs.
+- Use positive mass in kilograms for dynamic bodies. Both versions allow
+  zero for compatibility with static models. Zero does not set a simulator
+  static flag. With mass omitted, SDF uses 1 kg and URDF omits the inertial
+  element.
+- Revolute and prismatic joints require an axis. Fixed joints can omit it.
+  Every supplied axis must have a finite Euclidean norm greater than
+  `1e-12`. Kinforge preserves the supplied components without normalizing
+  them. Supply a unit vector for targets that require one.
+- Limits are inclusive. Equal limits lock the position. An omitted bound
+  leaves that side unconstrained, while zero is a real bound.
+- Version `1.0` initial positions use local movable joint names from the
+  selected assembly. Positions must respect both supplied bounds. Omission
+  leaves the position unspecified. Fixed joints have no position to set.

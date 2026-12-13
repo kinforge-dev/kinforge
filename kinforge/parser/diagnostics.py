@@ -3,6 +3,7 @@
 from pydantic import ValidationError
 
 from kinforge.errors import Diagnostic, pointer
+from kinforge.model.numeric import AxisError
 
 
 class ReferenceIssues(ValueError):
@@ -20,5 +21,10 @@ def validation_diagnostics(error: ValidationError) -> tuple[Diagnostic, ...]:
         if isinstance(cause, ReferenceIssues):
             records.extend(cause.issues)
         else:
-            records.append(Diagnostic(pointer(*detail["loc"]), "KF103", detail["msg"]))
+            remedy = cause.remedy if isinstance(cause, AxisError) else ""
+            records.append(
+                Diagnostic(
+                    pointer(*detail["loc"]), "KF103", detail["msg"], remedy=remedy
+                )
+            )
     return tuple(records)
