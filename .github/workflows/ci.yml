@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
     branches: [main, master]
+    # labeled and unlabeled re-run the changelog check when a maintainer adds
+    # or removes the "no changelog" label
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main, master]
   schedule:
@@ -308,14 +311,41 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  changelog:
+    name: Changelog fragment
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Require a fragment when kinforge/ changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: python scripts/check_changelog_fragment.py "origin/$BASE_REF" --labels-json "$LABELS"
+
   required:
     name: Required checks
-    needs: [test, quality, package, security]
+    needs: [test, quality, package, security, changelog]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every job to succeed
         env:
-          RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = 'success,success,success,success'
+          TEST: ${{ needs.test.result }}
+          QUALITY: ${{ needs.quality.result }}
+          PACKAGE: ${{ needs.package.result }}
+          SECURITY: ${{ needs.security.result }}
+          CHANGELOG: ${{ needs.changelog.result }}
+        run: |
+          # The changelog job runs on pull requests only, so it is skipped
+          # on pushes and schedules; every other job must succeed.
+          test "$TEST,$QUALITY,$PACKAGE,$SECURITY" = 'success,success,success,success'
+          case "$CHANGELOG" in success|skipped) ;; *) echo "changelog: $CHANGELOG"; exit 1 ;; esac

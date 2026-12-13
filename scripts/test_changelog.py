@@ -175,6 +175,12 @@ class CheckTests(TestCase):
         )
         self.assertEqual(problems([("M", "kinforge/cli.py")], ["no changelog"]), [])
 
+    def test_editing_changelog_md_directly_still_passes(self) -> None:
+        """Pull requests opened before fragments keep working; new ones use fragments."""
+        self.assertEqual(
+            problems([("M", "kinforge/cli.py"), ("M", "CHANGELOG.md")], []), []
+        )
+
     def test_only_package_changes_need_one(self) -> None:
         """Tests, docs and CI do not."""
         changes = [

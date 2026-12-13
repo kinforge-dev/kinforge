@@ -63,8 +63,10 @@ printf '%s\n' '**`kinforge foo` command (#123):** what a user can now do.' \
 python scripts/collect_changelog.py   # preview the entry
 ```
 
-A pull request that changes `kinforge/` needs a fragment, or a maintainer's
-`no changelog` label for a change users cannot see. Tests, documentation and CI
+New pull requests use fragments. A pull request that changes `kinforge/` needs
+a fragment, or a maintainer's `no changelog` label for a change users cannot
+see. The check also accepts a direct edit of `CHANGELOG.md`, only so that
+pull requests opened before fragments existed keep passing. Tests, documentation and CI
 changes need neither. The details are in
 [changelog.d/README.md](changelog.d/README.md); maintainers fold the fragments
 into `CHANGELOG.md` at release with `python scripts/collect_changelog.py

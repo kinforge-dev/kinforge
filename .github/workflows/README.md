@@ -5,11 +5,12 @@ Monday at 06:00 UTC with freshly resolved dependencies. Jobs use read-only
 repository access, no saved checkout credentials and no publishing secrets.
 New pushes cancel obsolete PR checks. The matrix keeps running after failures.
 
-The [Changelog workflow](changelog.yml) is separate so that adding or removing
-the `no changelog` label re-runs it alone. It fails a pull request that changes
-`kinforge/` without adding a `changelog.d/` fragment, and any added fragment
-with a bad name. It is not part of the required checks job, so a maintainer can
-merge a change that needs no entry. Run it locally with
+The `changelog` job in [CI](ci.yml) is part of the required checks and runs on
+pull requests only; adding or removing the `no changelog` label re-runs the
+workflow. It fails a pull request that changes `kinforge/` without adding a
+`changelog.d/` fragment, editing `CHANGELOG.md` directly (accepted for pull
+requests opened before fragments) or carrying the `no changelog` label, and it
+fails any added fragment with a bad name. Run it locally with
 `python scripts/check_changelog_fragment.py origin/master`.
 
 ## Reproduce locally

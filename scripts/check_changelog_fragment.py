@@ -2,8 +2,9 @@
 
 Reads the changes of a pull request from git (``git diff --name-status
 BASE...HEAD``) and fails when a file under ``kinforge/`` changed but no
-well-named fragment was added to ``changelog.d/`` and the pull request does not
-carry the ``no changelog`` label. Every added fragment is also checked for its
+well-named fragment was added to ``changelog.d/``, ``CHANGELOG.md`` was not
+edited directly (still accepted for pull requests opened before fragments) and
+the pull request does not carry the ``no changelog`` label. Every added fragment is also checked for its
 name, so a typo fails the pull request instead of the release.
 
     python scripts/check_changelog_fragment.py BASE_REF [--labels-json '["no changelog"]']
@@ -35,7 +36,13 @@ def problems(changes: list[tuple[str, str]], labels: list[str]) -> list[str]:
     if found:
         return found
     touches_package = any(path.startswith("kinforge/") for _, path in changes)
-    if touches_package and not added and SKIP_LABEL not in labels:
+    edited_directly = any(path == "CHANGELOG.md" for _, path in changes)
+    if (
+        touches_package
+        and not added
+        and not edited_directly
+        and SKIP_LABEL not in labels
+    ):
         return [
             "This pull request changes kinforge/ but adds no changelog fragment. "
             "Add changelog.d/<number>.<added|changed|fixed|removed|security>.md "
