@@ -50,9 +50,9 @@ def _compile_file(path: str) -> CompiledModel:
     """Load and compile a document; shared by every command that needs a model."""
     doc = load_document(path)
     if getattr(doc, "version", None) == "1.0":
-        logger.info("Compiling v1 document")
+        logger.debug("Compiling v1 document")
         return compile_v1(doc)  # type: ignore[arg-type]
-    logger.info("Compiling v0 document")
+    logger.debug("Compiling v0 document")
     return compile_v0(doc)  # type: ignore[arg-type]
 
 
@@ -113,19 +113,15 @@ def _add_validate(sub) -> None:
 def _run_validate(args) -> int:
     try:
         _compile_file(args.input)
-    except (KinforgeError, ValueError) as e:
+    except KinforgeError as e:
         if args.format == "json":
-            print(_diagnostics_json(e))
+            print(e.to_json())
         raise
     if args.format == "json":
         print("[]")
     else:
         print(f"✔ {args.input} is valid")
     return EXIT_OK
-
-
-def _diagnostics_json(e: Exception) -> str:
-    return e.to_json() if isinstance(e, KinforgeError) else "[]"
 
 
 # --- completion ------------------------------------------------------------
@@ -205,7 +201,8 @@ def main(argv=None) -> int:
     logger.setLevel(logging.INFO)
     try:
         return args.func(args)
-    except (KinforgeError, ValueError) as e:
+    except KinforgeError as e:
+        # The compiler wraps user-input ValueErrors, so a bare one is a bug.
         logger.error(f"❌ {e}")
         return EXIT_INVALID
     except Exception as e:  # noqa: BLE001 - last-resort boundary

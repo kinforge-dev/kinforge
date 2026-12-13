@@ -438,15 +438,18 @@ class TestValidateSubprocess:
         assert r.returncode == 1
         assert json.loads(r.stdout)[0]["code"] == "KF101"
 
-    def test_non_diagnostic_value_error_json_is_empty_array(self, monkeypatch, capsys):
+    def test_non_diagnostic_value_error_is_internal_error(self, monkeypatch, capsys):
         import kinforge.cli as cli
 
         def boom(path):
             raise ValueError("legacy")
 
         monkeypatch.setattr(cli, "_compile_file", boom)
-        assert main(["validate", "x.json", "--format", "json"]) == 1
-        assert capsys.readouterr().out.strip() == "[]"
+        assert main(["validate", "x.json", "--format", "json"]) == 3
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert err.startswith("internal error: ValueError: legacy")
+        assert "Traceback" not in err
 
 
 class TestCompletionSubprocess:
