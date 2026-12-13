@@ -243,3 +243,5 @@ placement or its state, edit the input document and compile again. Use
 `dict(instance.initial_joints or {})` for a writable copy. Frozen geometry
 and pose values contain tuples, so reusing a template cannot couple later
 edits to existing placements.
+
+See [pose and transform conventions](transforms.md) for composition order and units.
