@@ -373,3 +373,21 @@ def test_number_syntax_accepted(tmp_path: Path, text: str, mass: float) -> None:
         assert mass < 0 and "Expected a number" not in str(exc)
     else:
         assert body.mass == mass
+
+
+def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
+    urdf = tmp_path / "cyl.urdf"
+    urdf.write_text(
+        """<robot name="r">
+  <link name="a"><inertial><mass value="1"/></inertial>
+    <visual><origin xyz="0 0 0.2" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.1" length="0.4"/></geometry></visual>
+    <collision><origin xyz="0 0 0.3"/>
+      <geometry><cylinder radius="0.1" length="0.4"/></geometry></collision>
+  </link>
+</robot>""",
+        encoding="utf-8",
+    )
+    result = read_urdf(urdf, allow_partial=True)
+    # The visual origin follows the rule; the collision origin does not.
+    assert [d.pointer for d in result.coverage] == ["/robot/link[1]/collision/origin"]
