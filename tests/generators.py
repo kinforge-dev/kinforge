@@ -106,7 +106,7 @@ def _axis(rng: Random) -> list[float]:
 
 def document(seed: int) -> DocumentSpec:
     """Generate one tree and place it one to five times."""
-    rng = Random(seed)
+    rng = Random(seed)  # nosec B311 - seeded test data, not security
     body_names = [f"body_{i}" for i in range(rng.randint(1, 30))]
     bodies: list[BodySpec] = [
         {"name": name, "mass": rng.uniform(0.1, 10.0)} for name in body_names
