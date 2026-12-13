@@ -8,10 +8,16 @@ from kinforge.compiler.compiled import CompiledInstance, CompiledModel, Instance
 from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import blocking, log_findings, preflight
+from kinforge.exporters.naming import check_frame_joint_names
 from kinforge.model.body import Body, Geometry
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
-from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
+from kinforge.utils.names import (
+    frame_joint_name,
+    is_base_link,
+    ns_join,
+    validate_sdf_name,
+)
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
@@ -222,6 +228,14 @@ def _emit_frames_as_links(
     links: dict[str, str],
 ) -> None:
     """Emit this instance's frames as links with fixed joints."""
+    taken = [
+        ns_join(inst.namespace, local)
+        for group in (members.bodies, members.frames, members.joints)
+        for local in group
+    ]
+    check_frame_joint_names(
+        [ns_join(inst.namespace, local) for local in members.frames], taken
+    )
     for local, key in sorted(members.frames.items()):
         frame = model.frames[key]
         fname = ns_join(inst.namespace, local)
@@ -238,12 +252,10 @@ def _emit_frames_as_links(
 
         # Create a fixed joint to attach the frame
         # Use unique separator to avoid collision with user names
-        j = SubElement(
-            sdf_model,
-            "joint",
-            name=f"{fname}::frame_fixed",
-            type="fixed",
-        )
+        # "::" is the SDF scope delimiter and libsdformat rejects it in names
+        # from SDF 1.8, so use the same suffix as the URDF exporter.
+        joint_name = frame_joint_name(fname)
+        j = SubElement(sdf_model, "joint", name=joint_name, type="fixed")
         SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
 
