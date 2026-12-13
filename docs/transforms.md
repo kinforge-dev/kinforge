@@ -83,3 +83,21 @@ Y. The fixed end adds 0.3 m along Z. The expected world transform is
 [ 0  0  1  0.3 ]
 [ 0  0  0  1   ]
 ```
+
+## Comparison tolerances
+
+`kinforge.review.diff.compare()` reports a change when two authored values
+differ by more than an absolute threshold. The defaults of the frozen
+`Tolerance` record are:
+
+| Field | Default | Applies to |
+| --- | --- | --- |
+| `length` | `1e-9` m | pose translations, box sizes, radius, length, prismatic limits and initial values |
+| `angle` | `1e-9` rad | the angle of the relative rotation between two RPY poses, revolute limits and initial values |
+| `mass` | `1e-9` kg | body mass |
+
+Orientations are compared through `Transform.from_pose()`. The angle of
+`R_a^T @ R_b` is the distance, so yaw `0` and `2π` are equal. Omitted `xyz`
+and `rpy` count as zero. Joint axes, mesh scale, names, types, endpoints,
+`attached_to` and mesh URIs are compared exactly, and a missing mass is not
+treated as any default. See [the review package layout](review-package.md).

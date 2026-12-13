@@ -109,3 +109,37 @@ def test_input_lists_are_copied():
     xyz[0] = 10
     matrix[0][0] = 3
     assert transform == Transform.from_pose(pose) == Transform(translation=(1, 2, 3))
+
+
+@pytest.mark.parametrize(
+    "rpy",
+    [
+        (0, 0, 0),
+        (0.3, -0.4, 1.2),
+        (-3.0, 0.5, 3.0),
+        (HALF_PI, 0, 0),
+        (0, HALF_PI - 1e-6, 0.7),
+        (0.2, -HALF_PI + 1e-6, -0.7),
+        (0.5, HALF_PI - 1e-12, 0.25),
+    ],
+)
+def test_to_rpy_round_trip(rpy):
+    transform = Transform.from_pose(Pose((1, 2, 3), rpy))
+    rebuilt = Transform.from_pose(Pose(rpy=transform.to_rpy()))
+    check_rotation(rebuilt.rotation, transform.rotation)
+
+
+@pytest.mark.parametrize("pitch", [HALF_PI, -HALF_PI])
+def test_to_rpy_gimbal_poles(pitch):
+    transform = Transform.from_pose(Pose(rpy=(0.4, pitch, 0.9)))
+    roll, got_pitch, yaw = transform.to_rpy()
+    assert roll == 0.0
+    assert got_pitch == pytest.approx(pitch)
+    rebuilt = Transform.from_pose(Pose(rpy=(roll, got_pitch, yaw)))
+    check_rotation(rebuilt.rotation, transform.rotation)
+
+
+def test_to_rpy_known_values():
+    assert Transform().to_rpy() == (0.0, 0.0, 0.0)
+    rpy = Transform.from_pose(Pose(rpy=(0, 0, HALF_PI))).to_rpy()
+    assert rpy == pytest.approx((0, 0, HALF_PI))

@@ -1,21 +1,19 @@
 """SDF export functionality for Kinforge models."""
 
-import logging
 from pathlib import Path
 from typing import Optional, cast
 from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
-from kinforge.errors import Diagnostic, ExportError
+from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
+from kinforge.exporters.capabilities import blocking, log_findings, preflight
 from kinforge.model.body import Body, Geometry
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
-
-logger = logging.getLogger(__name__)
 
 # Constants for configurable defaults
 DEFAULT_FRAME_MASS = 0.001
@@ -48,6 +46,7 @@ def export_sdf(
 
 def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
     _validate_model(model)
+    log_findings(preflight(model, "sdf"))
     instances = list(model.instances.values())
 
     sdf = Element("sdf", version="1.8")
@@ -80,14 +79,9 @@ def _validate_model(model: CompiledModel) -> None:  # noqa: C901
     if not model.bodies:
         raise ExportError("CompiledModel has no bodies")
 
-    if not model.instances:
-        issue = Diagnostic(
-            "/instances",
-            "KF401",
-            "CompiledModel has no instances for SDF",
-            remedy="Declare an assembly and instance or use URDF for an implicit tree.",
-        )
-        raise ExportError(diagnostics=(issue,))
+    findings = blocking(model, "sdf")
+    if findings:
+        raise ExportError(diagnostics=tuple(findings))
 
     try:
         model.validate()
@@ -263,14 +257,8 @@ def _emit_inertial(link: Element, body: Body) -> None:
     """Emit inertial properties for a link."""
     inertial = SubElement(link, "inertial")
 
-    if body.mass is not None:
-        mass = body.mass
-    else:
-        # Default mass - log a warning
-        mass = 1.0
-        logger.warning(
-            f"Body {body.name!r} has no mass specified, defaulting to {mass} kg"
-        )
+    # A missing mass is reported by capabilities.preflight, not here.
+    mass = body.mass if body.mass is not None else 1.0
 
     SubElement(inertial, "mass").text = number_str(mass)
 

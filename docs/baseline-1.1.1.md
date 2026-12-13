@@ -11,7 +11,7 @@ alone does not establish physical correctness.
 
 ## Revision and environment
 
-- Branch `work`, clean at [`ad68a308cf179fb67de5a96d86c975c5a12030d3`](https://github.com/kinforge-dev/kinforge/commit/ad68a308cf179fb67de5a96d86c975c5a12030d3).
+- Branch `work`, clean at [`095860279b4ce743fe00090adbd4eb5c2a3b8a00`](https://github.com/kinforge-dev/kinforge/commit/095860279b4ce743fe00090adbd4eb5c2a3b8a00).
   Both `origin/main` and the remote main ref matched. Local tags were empty.
   The only remote tag was `v1.0` (peeled commit `90ea250`). No 1.1.1 tag
   establishes release provenance.
@@ -134,7 +134,7 @@ For `{"version":"9.9"}`, the loader raised `kinforge.errors.SchemaValidationErro
 | Compilation | [v1](../kinforge/compiler/compiler_v1.py) delegates to [v0](../kinforge/compiler/compiler_v0.py) and restores initial joints on [compiled instances](../kinforge/compiler/compiled.py). Calling `graph()` triggers [graph validation](../kinforge/model/graph.py). |
 | Output | [CLI](../kinforge/cli.py) selects [SDF](../kinforge/exporters/sdf.py) or [URDF](../kinforge/exporters/urdf.py) and writes state sidecars. |
 | Fixtures | [Examples](../examples/README.md), [CLI tests](../tests/test_cli.py), [compiler tests](../tests/test_compiler.py), [exporter tests](../tests/test_exporters.py), [URDF tests](../tests/test_urdf.py) and [SDF goldens](../tests/test_golden_sdf.py). |
-| Automation | [CI](../.github/workflows/ci.yml), [coverage](../.github/workflows/coverage.yml), [quality](../.github/workflows/code-quality.yml), [security](../.github/workflows/security.yml) and [release](../.github/workflows/release.yml). |
+| Automation | [CI](../.github/workflows/ci.yml), [coverage](https://github.com/kinforge-dev/kinforge/tree/095860279b4ce743fe00090adbd4eb5c2a3b8a00/.github/workflows), [quality](https://github.com/kinforge-dev/kinforge/tree/095860279b4ce743fe00090adbd4eb5c2a3b8a00/.github/workflows), [security](https://github.com/kinforge-dev/kinforge/tree/095860279b4ce743fe00090adbd4eb5c2a3b8a00/.github/workflows) and [release](../.github/workflows/release.yml). |
 
 ## Downstream evidence
 
@@ -147,9 +147,9 @@ defines the proposed work. No downstream issue is marked complete here.
 
 | KF | Status | Evidence at the baseline |
 | --- | --- | --- |
-| 002 | Verified locally, broken in CI | Three [golden tests](../tests/test_golden_sdf.py) verified locally. [CI](../.github/workflows/ci.yml#L37-L42) and [coverage](../.github/workflows/coverage.yml#L33-L38) overwrite expected files before testing. |
+| 002 | Verified locally, broken in CI | Three [golden tests](../tests/test_golden_sdf.py) verified locally. [CI](../.github/workflows/ci.yml#L37-L42) and [coverage](https://github.com/kinforge-dev/kinforge/tree/095860279b4ce743fe00090adbd4eb5c2a3b8a00/.github/workflows) overwrite expected files before testing. |
 | 003 | Verified installs, broken packaging | Both [wheel installs](#wheel-comparison) work on 3.12 but omit schema resources. Standalone sdist installation remains unknown. |
-| 004 | Broken | [Matrix](../.github/workflows/ci.yml#L20) omits 3.9. [Type checking](../.github/workflows/code-quality.yml#L33) ignores failure. Hosted jobs were not run. |
+| 004 | Broken | [Matrix](../.github/workflows/ci.yml#L20) omits 3.9. [Type checking](https://github.com/kinforge-dev/kinforge/tree/095860279b4ce743fe00090adbd4eb5c2a3b8a00/.github/workflows) ignores failure. Hosted jobs were not run. |
 | 005 | Missing | [Exception classes](../kinforge/errors.py) carry no structured codes or input paths. See [stdout](#command-outcomes). |
 | 006 | Broken | [v0 schema](../kinforge/schema/v0.json) permits a box without size. The [runtime model](../kinforge/parser/models_v0.py) requires size. |
 | 007 | Broken | [Repeating arm1](baseline-commands.md#regression-probes) leaves just one instance without an error. |
@@ -182,7 +182,7 @@ defines the proposed work. No downstream issue is marked complete here.
 | 052 | Unknown | Internal imports work in [probes](baseline-commands.md#regression-probes). No public API compatibility assessment. |
 | 053–055 | Unknown | [Existing suite](../tests) passed. Generated stress cases, scaling and resource limits were not assessed. |
 | 056 | Missing | [Help](#installed-help) offers no migration command. |
-| 057 | Unknown | [Coverage workflow](../.github/workflows/coverage.yml) exists. Branch coverage and release thresholds were not evaluated. |
+| 057 | Unknown | [Coverage workflow](https://github.com/kinforge-dev/kinforge/tree/095860279b4ce743fe00090adbd4eb5c2a3b8a00/.github/workflows) exists. Branch coverage and release thresholds were not evaluated. |
 | 058 | Missing | No separate dry run in the [release workflow](../.github/workflows/release.yml). [Rebuild](#wheel-comparison) changed archive bytes. No publication attempted. |
 | 059–060 | Unknown | No adoption study or scoring review in this [technical audit](#compatibility-matrix). |
 | 061–064 | Unknown | Conditional [roadmap experiments](https://github.com/kinforge-dev/kinforge/issues/6) were not evaluated. |
