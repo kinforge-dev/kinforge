@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Licence file:** `LICENSE` now holds the full, unmodified Apache License 2.0 text (it previously held only the short notice under the name `License`), so GitHub and package tools recognise the licence. A new `NOTICE` file carries the copyright line (Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors). Wheels and source distributions ship both.
+
 ### Added
 
 - **URDF reader reads inertials (#31):** a complete `<inertial>` (mass, `<origin>`, `<inertia>`) is read into `Body.inertial` and `Body.mass`; an invalid tensor is a `KF103` error, and an `<inertial>` without `<inertia>` keeps the mass with a `KF104` warning. `<inertial><origin>` and `<inertia>` are no longer reported as unsupported, so Kinforge's own URDF output reads back with its tensors.

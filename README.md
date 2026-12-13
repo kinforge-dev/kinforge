@@ -7,7 +7,7 @@
 [![CI](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml/badge.svg)](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/kinforge)](https://pypi.org/project/kinforge/)
 [![Python 3.10–3.15](https://img.shields.io/badge/python-3.10--3.15-blue)](https://github.com/kinforge-dev/kinforge/blob/master/pyproject.toml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/License)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE)
 
 </div>
 
@@ -119,6 +119,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
+| `kinforge diff` | `BASE HEAD [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on` |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
 | `kinforge view` | `INPUT [--port N] [--html OUT]` | Show the model in 3D in a browser with a slider per joint, or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
@@ -134,6 +135,16 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | 1 | Invalid model, export failure, or `migrate --check` found changes (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+| 4 | `diff` found changes that match `--fail-on` (default `any`) |
+
+`diff` lists direct authored edits first, then the bodies and frames they move,
+grouped by instance. A malformed `BASE` or `HEAD` exits 1 with the diagnostics
+labelled `base` or `head` on stderr and prints no report. Text and Markdown stop
+at `--limit` rows (default 50) and say how many were left out; `--format json`
+always holds every record, in metres and radians. Color is used only on a
+terminal with `NO_COLOR` unset.
+
+`kinforge lint` also exits 1 when an error-severity finding remains (with `--warnings-as-errors`, any finding). Then the report is on stdout; an invalid model or configuration exits 1 with an empty stdout and the diagnostic on stderr.
 
 ### Target capabilities
 
@@ -165,4 +176,4 @@ including when the model is invalid.
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/License).
+Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors. Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE); see also [NOTICE](https://github.com/kinforge-dev/kinforge/blob/master/NOTICE).

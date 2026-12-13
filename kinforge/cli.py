@@ -10,7 +10,7 @@ Adding a subcommand takes two edits in this module:
 
 Handlers return the exit status. ``main`` owns logging, error mapping and the
 exit-code table (0 ok, 1 invalid model or export failure, 2 usage error,
-3 internal error).
+3 internal error, 4 diff found changes).
 """
 
 import argparse
@@ -41,8 +41,14 @@ from kinforge.exporters.capabilities import FEATURES, preflight, violations
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import _in_scope as urdf_in_scope
 from kinforge.exporters.urdf import render_urdf, select_robot
+from kinforge.lint import load_config as load_lint_config
+from kinforge.lint import run_rules
 from kinforge.parser.loader import load_document
+from kinforge.review.diff import DiffResult, Tolerance, compare
+from kinforge.review.impact import ImpactResult, analyze
 from kinforge.review.query import inspect_model, render_text
+from kinforge.review.report import DEFAULT_LIMIT, render_json, render_markdown
+from kinforge.review.report import render_text as render_diff_text
 
 logger = getLogger(__name__)
 
@@ -50,6 +56,7 @@ EXIT_OK = 0
 EXIT_INVALID = 1
 EXIT_USAGE = 2  # raised by argparse itself
 EXIT_INTERNAL = 3
+EXIT_CHANGES = 4  # diff found changes matching --fail-on
 
 
 class UsageError(Exception):
@@ -293,6 +300,78 @@ def _run_init(args) -> int:
     return EXIT_OK
 
 
+# --- diff ------------------------------------------------------------------
+
+
+def _non_negative(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not value >= 0:  # also rejects nan
+        raise argparse.ArgumentTypeError(f"expected a number >= 0, got {text!r}")
+    return value
+
+
+def _add_diff(sub) -> None:
+    d = sub.add_parser(
+        "diff",
+        help="Compare two models and report direct edits and derived motion",
+        parents=[_common()],
+    )
+    d.add_argument("base", metavar="BASE", help="Base JSON file")
+    d.add_argument("head", metavar="HEAD", help="Head (candidate) JSON file")
+    d.add_argument("--format", choices=["text", "markdown", "json"], default="text")
+    d.add_argument(
+        "--units",
+        choices=["m", "mm"],
+        default="m",
+        help="Length unit for text and markdown (json is always m and rad)",
+    )
+    defaults = Tolerance()
+    d.add_argument(
+        "--length-tol", type=_non_negative, default=defaults.length, metavar="M"
+    )
+    d.add_argument(
+        "--angle-tol", type=_non_negative, default=defaults.angle, metavar="RAD"
+    )
+    d.add_argument(
+        "--fail-on",
+        choices=["direct", "derived", "any"],
+        default="any",
+        help="Exit 4 when direct edits, derived motion or either is found",
+    )
+    d.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_LIMIT,
+        metavar="N",
+        help="Rows shown in text and markdown (json always has every record)",
+    )
+    d.set_defaults(func=_run_diff)
+
+
+def _fails(fail_on: str, diff: DiffResult, impact: ImpactResult) -> bool:
+    direct, derived = bool(diff.changes), bool(impact.impacts)
+    return {"direct": direct, "derived": derived, "any": direct or derived}[fail_on]
+
+
+def _run_diff(args) -> int:
+    diff = compare(args.base, args.head, Tolerance(args.length_tol, args.angle_tol))
+    impact = analyze(diff)
+    if args.format == "json":
+        out = render_json(diff, impact)
+    elif args.format == "markdown":
+        out = render_markdown(diff, impact, units=args.units, limit=args.limit)
+    else:
+        color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+        out = render_diff_text(
+            diff, impact, units=args.units, limit=args.limit, color=color
+        )
+    print(out, end="" if out.endswith("\n") else "\n")
+    return EXIT_CHANGES if _fails(args.fail_on, diff, impact) else EXIT_OK
+
+
 # --- view ------------------------------------------------------------------
 
 
@@ -435,6 +514,44 @@ def _run_migrate(args) -> int:
     return EXIT_INVALID if args.check and changes else EXIT_OK
 
 
+# --- lint ------------------------------------------------------------------
+
+
+def _add_lint(sub) -> None:
+    lint = sub.add_parser(
+        "lint",
+        help="Report advisory findings on a valid model without writing files",
+        parents=[_common()],
+    )
+    lint.add_argument("input", help="Input JSON file")
+    lint.add_argument("--config", help="JSON file with lint rules and suppressions")
+    lint.add_argument("--format", choices=["text", "json"], default="text")
+    lint.add_argument(
+        "--warnings-as-errors",
+        action="store_true",
+        help="Exit 1 for warnings as well as errors",
+    )
+    lint.set_defaults(func=_run_lint)
+
+
+def _run_lint(args) -> int:
+    config = load_lint_config(args.config) if args.config else None
+    report = run_rules(_compile_file(args.input), config)
+    if args.format == "json":
+        print(report.to_json())
+    else:
+        for finding in report.findings:
+            print(render_diagnostic(finding))
+        print(
+            f"{report.rules_evaluated} rules evaluated, "
+            f"{len(report.findings)} findings"
+        )
+    failing = ("error", "warning") if args.warnings_as_errors else ("error",)
+    return (
+        EXIT_INVALID if any(f.severity in failing for f in report.findings) else EXIT_OK
+    )
+
+
 # --- plumbing --------------------------------------------------------------
 
 SUBCOMMANDS: Sequence[Callable] = (
@@ -443,9 +560,11 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_check,
     _add_inspect,
     _add_init,
+    _add_diff,
     _add_view,
     _add_completion,
     _add_migrate,
+    _add_lint,
 )
 
 
