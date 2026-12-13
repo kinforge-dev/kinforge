@@ -11,7 +11,7 @@ from referencing import Registry, Resource
 from kinforge.errors import SchemaValidationError
 from kinforge.parser.loader import load_document
 
-# Recorded from ad68a30, before the schema JSON was included in wheels.
+# Recorded from 0958602, before the schema JSON was included in wheels.
 SCHEMAS = {
     "0.1": (
         "v0.json",
