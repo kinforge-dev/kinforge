@@ -1,0 +1,226 @@
+{
+  "diff": {
+    "changes": [
+      {
+        "after": 2.25,
+        "base_pointer": "/instances/1/pose/xyz/0",
+        "before": 2.0,
+        "field": "pose/xyz/0",
+        "head_pointer": "/instances/1/pose/xyz/0",
+        "identity": "right",
+        "kind": "instance",
+        "op": "change",
+        "unit": "m"
+      }
+    ],
+    "format": "kinforge.diff/1",
+    "tolerance": {
+      "angle": 1e-09,
+      "length": 1e-09,
+      "mass": 1e-09
+    },
+    "units": {
+      "kg": "kilogram",
+      "m": "metre",
+      "rad": "radian"
+    }
+  },
+  "format": "kinforge.report/1",
+  "impact": {
+    "causes": [
+      {
+        "after": 2.25,
+        "base_pointer": "/instances/1/pose/xyz/0",
+        "before": 2.0,
+        "id": "instance/right/pose/xyz/0",
+        "label": "placement",
+        "pointer": "/instances/1/pose/xyz/0",
+        "unit": "m"
+      }
+    ],
+    "format": "kinforge.impact/1",
+    "impacts": [
+      {
+        "causes": [
+          "instance/right/pose/xyz/0"
+        ],
+        "entity": "right/arm_link",
+        "entity_kind": "body",
+        "geometry": {
+          "angle": 0.0,
+          "translation": [
+            0.25,
+            0.0,
+            0.0
+          ]
+        },
+        "instance": "right",
+        "local_after": {
+          "rpy": null,
+          "xyz": [
+            0.0,
+            0.0,
+            0.05
+          ]
+        },
+        "local_before": {
+          "rpy": null,
+          "xyz": [
+            0.0,
+            0.0,
+            0.05
+          ]
+        },
+        "state": {
+          "angle": 0.0,
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "status": "moved"
+      },
+      {
+        "causes": [
+          "instance/right/pose/xyz/0"
+        ],
+        "entity": "right/base",
+        "entity_kind": "body",
+        "geometry": {
+          "angle": 0.0,
+          "translation": [
+            0.25,
+            0.0,
+            0.0
+          ]
+        },
+        "instance": "right",
+        "local_after": {
+          "rpy": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "xyz": [
+            2.25,
+            0.0,
+            0.0
+          ]
+        },
+        "local_before": {
+          "rpy": [
+            0.0,
+            0.0,
+            1.5707963267948966
+          ],
+          "xyz": [
+            2.0,
+            0.0,
+            0.0
+          ]
+        },
+        "state": {
+          "angle": 0.0,
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "status": "moved"
+      },
+      {
+        "causes": [
+          "instance/right/pose/xyz/0"
+        ],
+        "entity": "right/marker",
+        "entity_kind": "frame",
+        "geometry": {
+          "angle": 0.0,
+          "translation": [
+            0.25,
+            0.0,
+            0.0
+          ]
+        },
+        "instance": "right",
+        "local_after": {
+          "rpy": null,
+          "xyz": [
+            0.4,
+            0.0,
+            0.0
+          ]
+        },
+        "local_before": {
+          "rpy": null,
+          "xyz": [
+            0.4,
+            0.0,
+            0.0
+          ]
+        },
+        "state": {
+          "angle": 0.0,
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "status": "moved"
+      },
+      {
+        "causes": [
+          "instance/right/pose/xyz/0"
+        ],
+        "entity": "right/tool0",
+        "entity_kind": "frame",
+        "geometry": {
+          "angle": 0.0,
+          "translation": [
+            0.25,
+            0.0,
+            0.0
+          ]
+        },
+        "instance": "right",
+        "local_after": {
+          "rpy": null,
+          "xyz": [
+            0.0,
+            0.0,
+            0.2
+          ]
+        },
+        "local_before": {
+          "rpy": null,
+          "xyz": [
+            0.0,
+            0.0,
+            0.2
+          ]
+        },
+        "state": {
+          "angle": 0.0,
+          "translation": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "status": "moved"
+      }
+    ],
+    "notes": [],
+    "tolerance": {
+      "angle": 1e-09,
+      "length": 1e-09
+    },
+    "units": {
+      "m": "metre",
+      "rad": "radian"
+    }
+  }
+}
