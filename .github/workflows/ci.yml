@@ -129,6 +129,33 @@ jobs:
       - run: bandit -r kinforge -ll
       - run: bash scripts/audit-dependencies.sh
 
+  ros-urdf:
+    name: URDF cross-check (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install urdfdom check_urdf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends liburdfdom-tools=4.0.0-0ubuntu1
+      - name: Install Pinocchio in this job only
+        run: python -m pip install -e ".[test]" -c tests/integration/ros/constraints.txt pin==4.1.0
+      - name: Compare URDF output with check_urdf and Pinocchio
+        env:
+          KINFORGE_REQUIRE_ROS: "1"
+          KINFORGE_ROS_REPORT: ros-report.md
+        run: python -m pytest tests/integration/ros -m ros -q
+      - name: Publish the comparison table
+        if: always()
+        run: |
+          test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
+
   required:
     name: Required checks
     needs: [test, quality, package, security]
