@@ -18,6 +18,7 @@ from kinforge.compiler.compiled import CompiledInstance, CompiledModel, Instance
 from kinforge.errors import Diagnostic, SchemaValidationError
 from kinforge.model.body import Body, Geometry, geometry_origin
 from kinforge.model.frame import Frame
+from kinforge.model.inertia import Inertial
 from kinforge.model.joint import Joint, JointLimits, JointType
 from kinforge.model.pose import Pose, Vec3
 
@@ -215,14 +216,42 @@ def _shape(appearance: _Node) -> Geometry | None:
     return None
 
 
-def _body(node: _Node, name: str) -> Body:
-    inertial = node.child("inertial")
-    mass = inertial.child("mass") if inertial is not None else None
+def _mass_properties(
+    node: _Node, notes: list[Diagnostic]
+) -> tuple[float | None, Inertial | None]:
+    mass_node = node.child("mass")
+    mass = _number(mass_node, "value", required=True) if mass_node else None
+    tensor = node.child("inertia")
+    if tensor is None:
+        notes.append(
+            _warning(node.path, "Missing <inertia>, so only mass was retained")
+        )
+        return mass, None
+    if mass is None:
+        raise _error(node.path, "Expected a <mass> element with <inertia>")
+    origin = node.child("origin")
+    com = Pose(_vector(origin, "xyz"), _vector(origin, "rpy")) if origin else None
+    components = {
+        name: cast(float, _number(tensor, name, required=True))
+        for name in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")
+    }
+    inertial = Inertial(mass=mass, com=com, **components)
+    try:
+        inertial.validate()
+    except ValueError as exc:
+        raise _error(tensor.path, str(exc)) from exc
+    return mass, inertial
+
+
+def _body(node: _Node, name: str, notes: list[Diagnostic]) -> Body:
+    mass_node = node.child("inertial")
+    mass, inertial = _mass_properties(mass_node, notes) if mass_node else (None, None)
     return Body(
         name,
-        _number(mass, "value", required=True) if mass is not None else None,
+        mass,
         _geometry(node, "visual"),
         _geometry(node, "collision"),
+        inertial,
     )
 
 
@@ -311,7 +340,7 @@ def _build_model(
     _check_name(root, robot_name)
     notes: list[Diagnostic] = []
     links = dict(_named_nodes(root, "link"))
-    bodies = {name: _body(node, name) for name, node in links.items()}
+    bodies = {name: _body(node, name, notes) for name, node in links.items()}
     joints = {}
     for name, node in _named_nodes(root, "joint"):
         joint = _joint(node, name, notes)
