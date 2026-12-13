@@ -3,7 +3,7 @@
 See the [observed results](baseline-1.1.1.md) for expected failures.
 Run the first four blocks in sequence in one fresh Bash shell on Linux with Python 3.12,
 Git and PyPI access. Start at the root of a clean clone at
-`ad68a308cf179fb67de5a96d86c975c5a12030d3`. The temporary directory printed
+`095860279b4ce743fe00090adbd4eb5c2a3b8a00`. The temporary directory printed
 below holds the builds, virtual environments, logs and generated files.
 The source tests run before building. No step writes to the checked-in goldens.
 
