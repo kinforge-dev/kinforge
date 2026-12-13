@@ -8,7 +8,11 @@ from gazebo_harness import HarnessTimeout, ProcessGroup
 
 
 def sleeper(tmp_path):
-    code = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); time.sleep(60)"
+    code = (
+        "import subprocess, sys, time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        "time.sleep(60)"
+    )
     return ProcessGroup([sys.executable, "-c", code], {}, tmp_path / "fake.log")
 
 
