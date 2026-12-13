@@ -1,6 +1,7 @@
 """Compare imported URDF models with source models and check reader diagnostics."""
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.errors import SchemaValidationError
 from kinforge.importers import read_urdf
 from kinforge.model.body import Geometry
+from kinforge.model.inertia import derive_uniform
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -59,7 +61,17 @@ def test_golden_round_trip(golden: Path) -> None:
     assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
-    assert model.bodies == expected.bodies
+    # A mass without a tensor is exported with a derived uniform-density tensor
+    # when the body has one primitive geometry (KF414), so its mass survives.
+    # Only a body without such geometry loses its mass.
+    assert model.bodies == {
+        key: (
+            body
+            if body.inertial is not None or derive_uniform(body) is not None
+            else replace(body, mass=None)
+        )
+        for key, body in expected.bodies.items()
+    }
     assert model.joints.keys() == expected.joints.keys()
     for name, joint in model.joints.items():
         source = expected.joints[name]
