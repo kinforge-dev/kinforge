@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from kinforge.cli import main
-from kinforge.demo import FILES
 from kinforge.compiler.compiler_v1 import compile_v1
+from kinforge.demo import FILES
 from kinforge.errors import KinforgeError
 from kinforge.parser.loader import load_document
 
@@ -54,7 +54,9 @@ def test_broken_variants_report_kf201_at_the_broken_reference(name, pointer, tmp
     path.write_bytes(packaged(name))
     with pytest.raises(KinforgeError) as caught:
         compile_v1(load_document(path))
-    assert [(d.code, d.pointer) for d in caught.value.diagnostics] == [("KF201", pointer)]
+    assert [(d.code, d.pointer) for d in caught.value.diagnostics] == [
+        ("KF201", pointer)
+    ]
 
 
 def test_demo_lists_every_packaged_file():
@@ -66,7 +68,9 @@ def test_demo_lists_every_packaged_file():
 # --- init -----------------------------------------------------------------------
 
 
-def test_init_copies_every_file_into_a_new_nested_directory_with_spaces(tmp_path, capsys):
+def test_init_copies_every_file_into_a_new_nested_directory_with_spaces(
+    tmp_path, capsys
+):
     target = tmp_path / "my demo" / "kinforge work"
     assert main(["init", str(target)]) == 0
     assert "Wrote 4 demo files" in capsys.readouterr().out
@@ -78,7 +82,10 @@ def test_init_copies_every_file_into_a_new_nested_directory_with_spaces(tmp_path
 def test_init_refuses_to_overwrite_and_writes_nothing(tmp_path, capsys, caplog):
     (tmp_path / "dual_arm_moved.json").write_text("mine")
     assert main(["init", str(tmp_path)]) == 1
-    assert "Refusing to overwrite dual_arm_moved.json" in caplog.text + capsys.readouterr().err
+    assert (
+        "Refusing to overwrite dual_arm_moved.json"
+        in caplog.text + capsys.readouterr().err
+    )
     assert sorted(p.name for p in tmp_path.iterdir()) == ["dual_arm_moved.json"]
     assert (tmp_path / "dual_arm_moved.json").read_text() == "mine"
 
@@ -103,11 +110,14 @@ def test_init_rejects_a_file_as_target(tmp_path, caplog, capsys):
 
 
 def test_init_usage_error_without_directory():
-    assert subprocess.run(  # nosec B603
-        [sys.executable, "-m", "kinforge.cli", "init"],
-        capture_output=True,
-        env={k: v for k, v in os.environ.items() if k != "KINFORGE_DEBUG"},
-    ).returncode == 2
+    assert (
+        subprocess.run(  # nosec B603
+            [sys.executable, "-m", "kinforge.cli", "init"],
+            capture_output=True,
+            env={k: v for k, v in os.environ.items() if k != "KINFORGE_DEBUG"},
+        ).returncode
+        == 2
+    )
 
 
 def test_initialised_models_validate_and_build(tmp_path):
