@@ -1,0 +1,322 @@
+"""scripts/model_review.py against temporary git repositories."""
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess  # nosec B404
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = ROOT / "tests" / "fixtures" / "model_review"
+SCRIPT = ROOT / "scripts" / "model_review.py"
+DUAL = json.loads((ROOT / "examples" / "dual_arm.json").read_text())
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("git") is None, reason="git is not installed"
+)
+
+spec = importlib.util.spec_from_file_location("model_review", SCRIPT)
+review = importlib.util.module_from_spec(spec)
+sys.modules["model_review"] = review
+spec.loader.exec_module(review)
+
+
+def git(repo, *args):
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+        "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
+    }
+    done = subprocess.run(  # nosec B603 B607
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "-c", "commit.gpgsign=false", *args],
+        cwd=repo, capture_output=True, text=True, env=env, check=True,
+    )  # fmt: skip
+    return done.stdout.strip()
+
+
+def commit(repo, files, message="change"):
+    """Write (text or dict as JSON) or delete (None) files, then commit."""
+    for name, content in files.items():
+        path = repo / name
+        if content is None:
+            path.unlink()
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content if isinstance(content, str) else json.dumps(content))
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--allow-empty", "-m", message)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    commit(root, {"README.md": "docs", "cell/dual_arm.json": DUAL}, "base")
+    git(root, "checkout", "-q", "-b", "feature")
+    return root
+
+
+def run(repo, tmp_path, *extra, base="main", head="feature"):
+    out = tmp_path / "out"
+    status = review.main([base, head, str(out), "--repo", str(repo), *extra])
+    summary = (out / "summary.md").read_text() if (out / "summary.md").exists() else ""
+    return status, summary, out
+
+
+def moved(mut):
+    data = json.loads(json.dumps(DUAL))
+    mut(data)
+    return data
+
+
+def right_moved(data):
+    data["instances"][1]["pose"]["xyz"][0] += 0.25
+
+
+# --- the acceptance cases ------------------------------------------------------------
+
+
+def test_modified_model_summary_matches_the_fixture(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    status, summary, out = run(repo, tmp_path)
+    assert status == 0
+    assert summary == (FIXTURES / "modified.md").read_text()
+    data = json.loads((out / "review.json").read_text())
+    assert data["format"] == "kinforge.model-review/1"
+    (item,) = data["files"]
+    assert (item["path"], item["status"], item["ok"]) == (
+        "cell/dual_arm.json",
+        "modified",
+        True,
+    )
+    assert item["report"]["diff"]["changes"][0]["field"] == "pose/xyz/0"
+    assert len(data["revisions"]["merge_base"]) == 40
+
+
+def test_output_is_deterministic(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    first = run(repo, tmp_path / "a")[2]
+    second = run(repo, tmp_path / "b")[2]
+    for name in ("summary.md", "review.json", "junit.xml"):
+        assert (first / name).read_bytes() == (second / name).read_bytes()
+
+
+def test_documentation_only_change_succeeds_with_no_model_files_changed(repo, tmp_path):
+    commit(repo, {"README.md": "more docs", "notes/other.json": {"version": "1.0"}})
+    status, summary, out = run(repo, tmp_path)
+    assert status == 0
+    assert "No model files changed." in summary
+    assert json.loads((out / "review.json").read_text())["files"] == []
+    assert 'failures="0"' in (out / "junit.xml").read_text()
+
+
+def test_added_removed_and_renamed_models(repo, tmp_path):
+    new = moved(lambda d: d["instances"][1].update(name="r2", namespace="r2"))
+    commit(
+        repo,
+        {
+            "cell/dual_arm.json": None,
+            "cell/renamed.json": moved(right_moved),
+            "cell/new.json": new,
+        },
+    )
+    status, summary, out = run(repo, tmp_path)
+    assert status == 0
+    files = json.loads((out / "review.json").read_text())["files"]
+    assert [(f["path"], f["old_path"], f["status"]) for f in files] == [
+        ("cell/new.json", None, "added"),
+        ("cell/renamed.json", "cell/dual_arm.json", "renamed"),
+    ]
+    assert "New model: 2 instance(s), 4 body(ies), 2 joint(s), 4 frame(s)" in summary
+    assert "(added, ok)" in summary and "(renamed, ok)" in summary
+
+
+def test_rename_with_an_edit_compares_old_and_new(repo, tmp_path):
+    git(repo, "mv", "cell/dual_arm.json", "cell/workcell.json")
+    commit(repo, {"cell/workcell.json": moved(right_moved)})
+    status, summary, out = run(repo, tmp_path)
+    assert status == 0
+    (item,) = json.loads((out / "review.json").read_text())["files"]
+    assert (item["status"], item["old_path"]) == ("renamed", "cell/dual_arm.json")
+    assert item["report"]["impact"]["impacts"]
+    assert "cell/dual\\_arm.json -> cell/workcell.json (renamed, ok)" in summary
+
+
+def test_a_removed_model_is_reported(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": None})
+    status, summary, _ = run(repo, tmp_path)
+    assert (
+        status == 0
+        and "(removed, ok)" in summary
+        and "model file was removed" in summary
+    )
+
+
+# --- failures -------------------------------------------------------------------------
+
+
+def test_an_invalid_head_model_fails_and_names_the_side(repo, tmp_path):
+    def break_it(data):
+        data["model"]["frames"][1]["attached_to"] = "missing"
+
+    commit(repo, {"cell/dual_arm.json": moved(break_it)})
+    status, summary, out = run(repo, tmp_path)
+    assert status == 1
+    assert "invalid model on the head side" in summary and "KF201" in summary
+    assert "(modified, FAILED)" in summary
+    assert 'failures="1"' in (out / "junit.xml").read_text()
+    data = json.loads((out / "review.json").read_text())
+    assert data["files"][0]["ok"] is False and data["files"][0]["report"] is None
+
+
+def test_a_base_model_that_was_already_invalid_is_reported_as_base(repo, tmp_path):
+    git(repo, "checkout", "-q", "main")
+    commit(
+        repo,
+        {
+            "cell/dual_arm.json": moved(
+                lambda d: d["model"]["frames"][1].update(attached_to="x")
+            )
+        },
+    )
+    git(repo, "checkout", "-q", "-b", "fix")
+    commit(repo, {"cell/dual_arm.json": DUAL})
+    status, summary, _ = run(repo, tmp_path, base="main", head="fix")
+    assert status == 1 and "invalid model on the base side" in summary
+
+
+def test_a_shallow_clone_is_unavailable_never_clean(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    clone = tmp_path / "clone"
+    subprocess.run(  # nosec B603 B607
+        ["git", "clone", "-q", "--depth", "1", "--branch", "feature",
+         f"file://{repo}", str(clone)], check=True, capture_output=True,
+    )  # fmt: skip
+    out = tmp_path / "out"
+    status = review.main(["origin/feature", "HEAD", str(out), "--repo", str(clone)])
+    summary = (out / "summary.md").read_text()
+    assert status == 1
+    assert "Comparison unavailable" in summary and "shallow" in summary
+    assert "No model files changed" not in summary
+    assert 'failures="1"' in (out / "junit.xml").read_text()
+    assert json.loads((out / "review.json").read_text())["unavailable"]
+
+
+def test_an_unknown_revision_is_unavailable(repo, tmp_path):
+    status, summary, _ = run(repo, tmp_path, base="no-such-branch")
+    assert status == 1 and "Comparison unavailable" in summary
+
+
+def test_a_failing_test_that_names_a_changed_model_fails_the_review(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    junit = tmp_path / "tests.xml"
+    junit.write_text(
+        '<testsuite><testcase classname="tests.test_cell" name="test_marker">'
+        '<failure message="expected 2.0 in cell/dual_arm.json">assert</failure>'
+        '</testcase><testcase classname="tests.test_other" name="test_ok"/>'
+        '<testcase classname="tests.test_other" name="test_unrelated">'
+        '<failure message="boom"/></testcase></testsuite>'
+    )
+    status, summary, out = run(repo, tmp_path, "--tests-junit", str(junit))
+    assert status == 1
+    assert "failing test: tests.test\\_cell::test\\_marker" in summary
+    assert "unrelated" not in summary
+    (item,) = json.loads((out / "review.json").read_text())["files"]
+    assert (
+        item["failing_tests"] == ["tests.test_cell::test_marker"]
+        and item["ok"] is False
+    )
+
+
+def test_a_failing_test_that_names_no_changed_model_is_not_this_jobs_business(
+    repo, tmp_path
+):
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    junit = tmp_path / "tests.xml"
+    junit.write_text(
+        '<testsuite><testcase classname="a" name="b"><failure message="x"/></testcase></testsuite>'
+    )
+    assert run(repo, tmp_path, "--tests-junit", str(junit))[0] == 0
+
+
+# --- hostile names and archive members ---------------------------------------------------
+
+
+def test_hostile_paths_and_model_names_are_escaped(repo, tmp_path):
+    name = "cell/a|<b>`c*d_[e].json"
+
+    def hostile(data):
+        data["model"]["bodies"][0]["name"] = "x|<y>"
+        data["assemblies"][0]["bodies"][0] = "x|<y>"
+        data["assemblies"][0]["root"] = "x|<y>"
+        data["model"]["joints"][0]["parent"] = "x|<y>"
+        data["model"]["frames"][1]["attached_to"] = "x|<y>"
+
+    commit(repo, {name: moved(hostile)})
+    commit(
+        repo,
+        {name: moved(lambda d: (hostile(d), d["model"]["bodies"][0].update(mass=9.0)))},
+    )
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 0
+    escaped = "cell/a\\|\\<b\\>\\`c\\*d\\_\\[e\\].json"
+    assert escaped in summary
+    for line in summary.splitlines():
+        if line.startswith("|"):
+            # every pipe that is not escaped is a column separator
+            assert line.replace("\\|", "").count("|") in (3, 4, 5, 6, 7), line
+    assert "a|<b>" not in summary
+
+
+def test_links_in_an_archive_directory_are_not_extracted(repo, tmp_path):
+    (repo / "cell" / "link.json").symlink_to("/etc/hosts")
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    status, summary, out = run(repo, tmp_path)
+    assert status == 0 and "Unavailable" not in summary
+    files = [f["path"] for f in json.loads((out / "review.json").read_text())["files"]]
+    assert files == ["cell/dual_arm.json"]
+
+
+def test_a_model_in_the_repository_root_is_read_alone(repo, tmp_path):
+    commit(repo, {"top.json": DUAL})
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--ff-only", "feature")
+    git(repo, "checkout", "-q", "-b", "edit")
+    commit(repo, {"top.json": moved(right_moved)})
+    status, summary, _ = run(repo, tmp_path, base="main", head="edit")
+    assert status == 0 and "top.json (modified, ok)" in summary
+
+
+# --- the command line ------------------------------------------------------------------------
+
+
+def test_the_script_runs_as_a_command(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    out = tmp_path / "cli-out"
+    done = subprocess.run(  # nosec B603
+        [sys.executable, str(SCRIPT), "main", "feature", str(out), "--repo", str(repo)],
+        capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT)},
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in out.iterdir()) == [
+        "junit.xml",
+        "review.json",
+        "summary.md",
+    ]
+
+
+def test_the_summary_is_capped_below_the_step_summary_limit(
+    repo, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(review, "MAX_SUMMARY_BYTES", 600)
+    commit(repo, {"cell/dual_arm.json": moved(right_moved)})
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 0 and "summary truncated" in summary and len(summary) < 800
