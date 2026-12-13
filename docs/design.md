@@ -57,6 +57,8 @@ Rules:
 
 - offsets are never duplicated
 
+- geometry origin is one rule for SDF and URDF: boxes, spheres and meshes are centred on the link origin, and a cylinder starts at the link origin and extends along +Z (centre at `length / 2`). No rule depends on a link's name
+
 /
 ## Why Frames Are Exported as Fixed Links?
 
