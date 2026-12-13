@@ -80,7 +80,7 @@ class JointLimitsV11(JointLimits):
 
 
 class JointV11(Joint):
-    limits: Optional[JointLimitsV11] = None  # type: ignore[assignment]
+    limits: Optional[JointLimitsV11] = None
 
 
 class ModelDefV11(ModelDef):

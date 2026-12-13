@@ -72,8 +72,8 @@ def _lower_v11(compiled: CompiledModel, doc: DocumentV11) -> None:
     if not compiled.instances:  # an implicit model keeps the local names
         for local, inertial in inertials.items():
             compiled.bodies[local] = replace(compiled.bodies[local], inertial=inertial)
-        for local in doc.model.joints:
-            add_dynamics(local.name, local.name)
+        for joint in doc.model.joints:
+            add_dynamics(joint.name, joint.name)
         return
     for inst in doc.instances:
         compiled.instances[inst.name] = replace(

@@ -71,7 +71,7 @@ def test_older_versions_still_reject_the_new_fields(version):
     data = dual_arm_11(effort=1.0)
     data["version"] = version
     if version == "0.1":
-        data.pop("instances"), data.pop("assemblies")
+        del data["instances"], data["assemblies"]
     with pytest.raises(KinforgeError) as caught:
         parse_object(data)
     assert caught.value.diagnostics[0].code == "KF103"
