@@ -10,6 +10,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from kinforge.assertions import AssertionDocument, evaluate_assertions, load_assertions
+from kinforge.assertions.document import json_schema
 from kinforge.assertions.evaluate import PoseValue, Range
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import SchemaValidationError
@@ -306,6 +307,18 @@ def test_malformed_files(tmp_path, data, location):
     assert [(item.code, item.pointer) for item in exc.value.diagnostics] == [
         ("KF103", location)
     ]
+
+
+def test_checked_in_schema_matches_generator():
+    """Detect drift between the validation model and the packaged schema."""
+    path = ROOT / "kinforge/schema/test-v1.json"
+    expected = (json.dumps(json_schema(), indent=2, sort_keys=True) + "\n").encode(
+        "utf-8"
+    )
+    assert path.read_bytes() == expected, (
+        "Regenerate from the repository root with "
+        "`python -m kinforge.assertions.generate_schema`."
+    )
 
 
 def test_schema_and_file_round_trip(tmp_path):
