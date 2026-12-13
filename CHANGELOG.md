@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Anchored articulated placements in SDF (#34):** a schema 1.1 instance with `"static": true` and a movable joint no longer becomes a `<static>true</static>` model, which froze its joints. It is written as `<static>false</static>` with a fixed joint from `world` to its root link (`<root>__fixed`). Placements with only fixed joints are unchanged. Adds a rotation-only and a pedestal fixture, world-level tests, and libsdformat conformance cases for whole worlds and for anchoring.
 - **Licence file:** `LICENSE` now holds the full, unmodified Apache License 2.0 text (it previously held only the short notice under the name `License`), so GitHub and package tools recognise the licence. A new `NOTICE` file carries the copyright line (Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors). Wheels and source distributions ship both.
 
 ### Added

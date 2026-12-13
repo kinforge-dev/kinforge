@@ -114,7 +114,16 @@ def _export_instance_model(
     inst: CompiledInstance,
 ) -> None:
     sdf_model = SubElement(parent, "model", name=inst.name)
-    SubElement(sdf_model, "static").text = "true" if inst.static else "false"
+    members = model.members_for(inst.name)
+    # A static model cannot move at all, which would freeze its articulated
+    # links. A static placement with a movable joint is anchored by a fixed
+    # joint from the world to its root link instead, so the children stay free.
+    anchored = inst.static and any(
+        model.joints[key].type != "fixed" for key in members.joints.values()
+    )
+    SubElement(sdf_model, "static").text = (
+        "true" if inst.static and not anchored else "false"
+    )
 
     if inst.pose:
         SubElement(sdf_model, "pose").text = (
@@ -123,7 +132,6 @@ def _export_instance_model(
     else:
         SubElement(sdf_model, "pose").text = "0 0 0 0 0 0"
 
-    members = model.members_for(inst.name)
     links = {
         key: ns_join(inst.namespace, local)
         for local, key in sorted(members.bodies.items())
@@ -140,6 +148,17 @@ def _export_instance_model(
 
     for local, key in sorted(members.joints.items()):
         _emit_joint(sdf_model, ns_join(inst.namespace, local), model.joints[key], links)
+
+    if anchored:
+        # The root link keeps its model-frame pose, so the joint needs none.
+        anchor = SubElement(
+            sdf_model,
+            "joint",
+            name=frame_joint_name(links[inst.root_body]),
+            type="fixed",
+        )
+        SubElement(anchor, "parent").text = "world"
+        SubElement(anchor, "child").text = links[inst.root_body]
 
 
 # ============================================================
