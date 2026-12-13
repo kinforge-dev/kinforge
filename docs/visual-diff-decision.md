@@ -1,5 +1,14 @@
 # KF-063 offline visual diff decision
 
+> **Update: the "defer a maintained viewer" conclusion below is superseded.**
+> Kinforge now ships a maintained 3D viewer, `kinforge view` (#139; see
+> [the viewer guide](viewer.md)), which draws a model or a URDF robot with a
+> slider per joint and can write a self-contained page. What this decision still
+> says is limited to the *comparison of two revisions*: `kinforge view` shows one
+> model, not a before and after, so the SVG prototype, its limits and the pending
+> paired reviewer trial below are unchanged, and a maintained two-revision visual
+> diff remains deferred until reviewer demand is shown.
+
 **Defer a maintained viewer.** The prototype shows that an offline SVG can
 locate a known placement change. The #66 assessment issue records reviewer
 demand as unassessed. This branch has no reviewer timing data or clearance

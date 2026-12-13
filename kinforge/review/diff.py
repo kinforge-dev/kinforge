@@ -184,6 +184,8 @@ def _entities(doc: DocumentAny) -> Entities:
     for kind, prefix, items in groups:
         for i, item in enumerate(items):
             found[(kind, item.name)] = ((*prefix, i), item)
+    for j, ref in enumerate(getattr(doc, "components", ())):  # schema 1.1
+        found[("component", f"{ref.name}@{ref.version}")] = (("components", j), ref)
     return found
 
 
@@ -342,8 +344,51 @@ def _joint_types(doc: DocumentAny) -> dict[str, str]:
     return {j.name: j.type for j in doc.model.joints}
 
 
+def _digest(doc: DocumentAny, name: str, version: str) -> Optional[str]:
+    loaded = getattr(doc, "loaded_components", {}).get((name, version))
+    return loaded.sha256 if loaded is not None else None
+
+
+def _compare_component(c: _Compare, b: Any, h: Any) -> None:
+    """Pinned component references: the declared path and the bytes of the file."""
+    assert c.base is not None and c.head is not None
+    c.value(("path",), b.path, h.path)
+    c.value(
+        ("sha256",),
+        _digest(c.base[0], b.name, b.version),
+        _digest(c.head[0], h.name, h.version),
+    )
+
+
+def _parameter_kind(doc: DocumentAny, inst: Any, name: str) -> Optional[str]:
+    if getattr(inst, "component", None) is None:
+        return None
+    ref, _, version = inst.component.partition("@")
+    loaded = getattr(doc, "loaded_components", {}).get((ref, version))
+    spec = loaded.definition.parameters.get(name) if loaded is not None else None
+    return spec.type if spec is not None else None
+
+
+def _compare_parameters(c: _Compare, b: Any, h: Any) -> None:
+    assert c.base is not None and c.head is not None
+    before, after = dict(getattr(b, "parameters", {})), dict(
+        getattr(h, "parameters", {})
+    )
+    for name in sorted(before.keys() | after.keys()):
+        kind = _parameter_kind(c.head[0], h, name) or _parameter_kind(
+            c.base[0], b, name
+        )
+        unit = {"length": "m", "angle": "rad"}.get(str(kind))
+        tol = {"length": c.tol.length, "angle": c.tol.angle}.get(str(kind), 0.0)
+        c.value(("parameters", name), before.get(name), after.get(name), unit, tol)
+
+
 def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.value(("assembly",), b.assembly, h.assembly)
+    c.value(
+        ("component",), getattr(b, "component", None), getattr(h, "component", None)
+    )
+    _compare_parameters(c, b, h)
     c.value(("namespace",), b.namespace, h.namespace)
     c.pose(("pose",), b.pose, h.pose)
     before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
@@ -368,6 +413,7 @@ _COMPARERS = {
     "frame": _compare_frame,
     "assembly": _compare_assembly,
     "instance": _compare_instance,
+    "component": _compare_component,
 }
 
 

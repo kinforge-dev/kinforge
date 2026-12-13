@@ -1,0 +1,372 @@
+"""Bind component parameters and lower each placement to ordinary templates.
+
+Pipeline per placement: bind (override, else default, else error), substitute
+numbers into the component's model, validate the result as a model, then build
+body, joint and frame templates plus one assembly. The templates belong to the
+placement, so two placements of one component with different parameters never
+share names. See docs/design/components.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Mapping
+
+from pydantic import ValidationError
+
+from kinforge.compiler.assemblies import resolve_assemblies
+from kinforge.errors import CompileError, Diagnostic, pointer
+from kinforge.model.assembly import Assembly
+from kinforge.model.body import Body
+from kinforge.model.frame import Frame
+from kinforge.model.inertia import Inertial
+from kinforge.model.joint import Joint
+from kinforge.model.numeric import check_state
+from kinforge.parser import models_v0
+from kinforge.parser.components import LoadedComponent, ParameterDef, file_pointer
+from kinforge.parser.components import substitute as substitute_model
+from kinforge.parser.components import type_matches, walk_references, within
+from kinforge.parser.diagnostics import validation_diagnostics
+from kinforge.parser.models_v0 import DocumentV0
+from kinforge.parser.models_v1_1 import DocumentV11, InstanceV11, ModelDefV11
+
+Value = float | int | bool
+
+
+@dataclass(frozen=True)
+class Binding:
+    """The effective value of one parameter and where it came from."""
+
+    name: str
+    value: Value
+    source: str  # "override" or "default"
+    pointer: str  # the override in the document, or the default in the file
+    declared: str  # the parameter declaration in the component file
+
+
+@dataclass(frozen=True)
+class BoundComponent:
+    instance: str
+    index: int
+    component: LoadedComponent
+    bindings: Mapping[str, Binding]
+
+    @property
+    def values(self) -> dict[str, Value]:
+        return {name: b.value for name, b in self.bindings.items()}
+
+
+@dataclass
+class LoweredComponent:
+    """One placement's templates, ready for the assembly instantiation."""
+
+    key: str  # "name@version"
+    assembly: Assembly
+    bodies: Dict[str, Body]
+    joints: Dict[str, Joint]
+    frames: Dict[str, Frame]
+    inertials: Dict[str, Inertial]
+    sources: Dict[str, str]
+    values: Dict[str, Value]
+    ports: Dict[str, str]
+
+
+def _declaration(component: LoadedComponent, name: str) -> str:
+    return file_pointer(component.relpath, pointer("parameters", name))
+
+
+def _find(doc: DocumentV11, key: str) -> LoadedComponent:
+    name, _, version = key.partition("@")
+    try:
+        return doc.loaded_components[(name, version)]
+    except KeyError:
+        raise CompileError(
+            diagnostics=(
+                Diagnostic(
+                    pointer("components"),
+                    "KF210",
+                    f"component {key} was not loaded; load the document with "
+                    "load_document(path)",
+                ),
+            )
+        ) from None
+
+
+def bind_parameters(doc: DocumentV11) -> dict[str, BoundComponent]:
+    """Bind every component placement; raise all binding errors together."""
+    bound: dict[str, BoundComponent] = {}
+    issues: list[Diagnostic] = []
+    for index, inst in enumerate(doc.instances):
+        if inst.component is None:
+            continue
+        component = _find(doc, inst.component)
+        found, problems = _bind_one(inst, index, component)
+        issues.extend(problems)
+        if not problems:
+            bound[inst.name] = BoundComponent(inst.name, index, component, found)
+    if issues:
+        raise CompileError(diagnostics=tuple(issues))
+    return bound
+
+
+def _bind_one(
+    inst: InstanceV11, index: int, component: LoadedComponent
+) -> tuple[dict[str, Binding], list[Diagnostic]]:
+    declared = component.definition.parameters
+    issues: list[Diagnostic] = []
+    for name in inst.parameters:
+        if name not in declared:
+            issues.append(
+                Diagnostic(
+                    pointer("instances", index, "parameters", name),
+                    "KF212",
+                    f"instance {inst.name!r} sets unknown parameter {name!r} "
+                    f"of {component.key}",
+                    related=(file_pointer(component.relpath, pointer("parameters")),),
+                    remedy=f"Declared: {', '.join(sorted(declared)) or '(none)'}.",
+                )
+            )
+    found: dict[str, Binding] = {}
+    for name, spec in declared.items():
+        decl = _declaration(component, name)
+        if name in inst.parameters:
+            value = inst.parameters[name]
+            where = pointer("instances", index, "parameters", name)
+            if not type_matches(spec.type, value):
+                issues.append(
+                    Diagnostic(
+                        where,
+                        "KF213",
+                        f"parameter {name!r} expects {_expected(spec)}, "
+                        f"got {value!r}",
+                        related=(decl + "/type",),
+                    )
+                )
+            elif spec.type != "boolean" and not within(spec, value):
+                issues.append(_range_issue(name, spec, value, where, decl))
+            else:
+                found[name] = Binding(name, value, "override", where, decl)
+        elif spec.has_default:
+            found[name] = Binding(
+                name,
+                spec.default,  # type: ignore[arg-type]  # a typed default, checked at load
+                "default",
+                decl + "/default",
+                decl,
+            )
+        else:
+            issues.append(
+                Diagnostic(
+                    (
+                        pointer("instances", index, "parameters")
+                        if inst.parameters
+                        else pointer("instances", index)
+                    ),
+                    "KF215",
+                    f"instance {inst.name!r} does not set required parameter "
+                    f"{name!r} of {component.key}",
+                    related=(decl,),
+                )
+            )
+    return found, issues
+
+
+def _expected(spec: ParameterDef) -> str:
+    return {
+        "length": "a number (m)",
+        "angle": "a number (rad)",
+        "integer": "an integer",
+        "boolean": "true or false",
+    }[spec.type]
+
+
+def _range_issue(
+    name: str, spec: ParameterDef, value: Value, where: str, decl: str
+) -> Diagnostic:
+    return Diagnostic(
+        where,
+        "KF214",
+        f"parameter {name!r} value {value} is outside "
+        f"[{spec.minimum if 'minimum' in spec.model_fields_set else '-inf'}, "
+        f"{spec.maximum if 'maximum' in spec.model_fields_set else 'inf'}]",
+        related=(decl,),
+    )
+
+
+# --- lowering --------------------------------------------------------------------
+
+
+def lower_component(
+    bound: BoundComponent, initial_joints: Mapping[str, float]
+) -> LoweredComponent:
+    from kinforge.compiler.compiler_v0 import (
+        _build_body_templates,
+        _build_frame_templates,
+        _build_joint_templates,
+    )
+
+    comp = bound.component
+    definition = comp.definition
+    relpath = comp.relpath
+    values = bound.values
+    raw_model = definition.model.model_dump()
+    refs = {pointer("model", *path): node for path, node in walk_references(raw_model)}
+
+    def map_pointer(ptr: str) -> str:
+        if ptr.startswith("/assemblies/0"):
+            ptr = "/assembly" + ptr[len("/assemblies/0") :]
+        return file_pointer(relpath, ptr)
+
+    def related_for(ptr: str) -> tuple[str, ...]:
+        for ref_ptr, node in refs.items():
+            if ptr == ref_ptr or ptr.startswith(ref_ptr + "/"):
+                return (bound.bindings[node["param"]].pointer,)
+        return ()
+
+    def mapped(items: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+        return tuple(
+            replace(
+                item,
+                related=(
+                    *(map_pointer(r) for r in item.related),
+                    *related_for(item.pointer),
+                ),
+                pointer=map_pointer(item.pointer),
+            )
+            for item in items
+        )
+
+    substituted = substitute_model(raw_model, values)
+    try:
+        model = ModelDefV11.model_validate(substituted)
+    except ValidationError as exc:
+        issues = validation_diagnostics(exc)
+        raise CompileError(
+            diagnostics=mapped(
+                tuple(replace(d, pointer="/model" + d.pointer) for d in issues)
+            )
+        ) from exc
+
+    body_names = [b.name for b in model.bodies]
+    joint_names = [j.name for j in model.joints]
+    assembly_spec = definition.assembly
+    v0_model = model.model_dump()
+    for body in v0_model["bodies"]:
+        body.pop("inertial", None)
+    mini_data: dict[str, Any] = {
+        "version": "0.1",
+        "model": v0_model,
+        "assemblies": [],
+        "instances": [],
+    }
+    try:
+        mini = DocumentV0.model_validate(mini_data)  # names and references
+        declared = models_v0.Assembly(
+            name=comp.name,
+            root=assembly_spec.root,
+            bodies=(
+                assembly_spec.bodies if assembly_spec.bodies is not None else body_names
+            ),
+            joints=(
+                assembly_spec.joints
+                if assembly_spec.joints is not None
+                else joint_names
+            ),
+        )
+        # The assembly is checked by the ordinary resolver, which locates each
+        # problem; the copy skips the unlocated model-level validator.
+        checked = mini.model_copy(update={"assemblies": [declared]})
+        assembly = resolve_assemblies(checked)[comp.name]
+    except ValidationError as exc:
+        raise CompileError(diagnostics=mapped(validation_diagnostics(exc))) from exc
+    except CompileError as exc:
+        raise CompileError(diagnostics=mapped(exc.diagnostics)) from exc
+
+    _check_initial_joints(bound, model, assembly, initial_joints)
+    inertials = {
+        b.name: b.inertial.to_model() for b in model.bodies if b.inertial is not None
+    }
+    sources = {
+        f"{kind}/{item.name}": file_pointer(relpath, pointer("model", kind, i))
+        for kind in ("bodies", "joints", "frames")
+        for i, item in enumerate(getattr(model, kind))
+    }
+    return LoweredComponent(
+        comp.key,
+        assembly,
+        _build_body_templates(mini.model.bodies),
+        _build_joint_templates(mini.model.joints),
+        _build_frame_templates(mini.model.frames),
+        inertials,
+        sources,
+        values,
+        dict(definition.ports),
+    )
+
+
+def _check_initial_joints(
+    bound: BoundComponent,
+    model: ModelDefV11,
+    assembly: Assembly,
+    initial: Mapping[str, float],
+) -> None:
+    joints = {j.name: j for j in model.joints}
+    issues: list[Diagnostic] = []
+    for name, value in initial.items():
+        where = pointer("instances", bound.index, "initial_joints", name)
+        joint = joints.get(name)
+        if joint is None or name not in assembly.joints:
+            issues.append(
+                Diagnostic(
+                    where,
+                    "KF203",
+                    f"instance {bound.instance!r} initial_joints names unknown "
+                    f"joint {name!r} of {bound.component.key}",
+                    related=(
+                        file_pointer(
+                            bound.component.relpath, pointer("model", "joints")
+                        ),
+                    ),
+                )
+            )
+            continue
+        limits = joint.limits
+        try:
+            check_state(
+                value,
+                joint.type,
+                limits.lower if limits else None,
+                limits.upper if limits else None,
+            )
+        except ValueError as exc:
+            issues.append(Diagnostic(where, "KF103", str(exc)))
+    if issues:
+        raise CompileError(diagnostics=tuple(issues))
+
+
+def lower_placements(doc: DocumentV11) -> dict[str, LoweredComponent]:
+    """Lower every component placement, keyed by its synthetic assembly name."""
+    bound = bind_parameters(doc)
+    lowered: dict[str, LoweredComponent] = {}
+    for inst in doc.instances:
+        if inst.component is None:
+            continue
+        item = lower_component(bound[inst.name], inst.initial_joints)
+        lowered[synthetic_key(inst)] = item
+    return lowered
+
+
+def synthetic_key(inst: InstanceV11) -> str:
+    """A unique assembly name for one component placement."""
+    return f"{inst.component}#{inst.name}"
+
+
+__all__ = [
+    "Binding",
+    "BoundComponent",
+    "LoweredComponent",
+    "bind_parameters",
+    "lower_component",
+    "lower_placements",
+    "synthetic_key",
+]
