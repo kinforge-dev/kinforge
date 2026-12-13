@@ -16,12 +16,10 @@ sdformat = pytest.importorskip(
     reason="libsdformat Python bindings (python3-sdformat14) are not installed",
 )
 
-from kinforge.compiler.compiler_v0 import compile_v0  # noqa: E402
-from kinforge.compiler.compiler_v1 import compile_v1  # noqa: E402
+from kinforge import api  # noqa: E402
 from kinforge.compiler.kinematics import forward_kinematics  # noqa: E402
 from kinforge.exporters.sdf import render_sdf  # noqa: E402
 from kinforge.model.pose import Pose, Transform  # noqa: E402
-from kinforge.parser.loader import load_document  # noqa: E402
 from kinforge.utils.names import ns_join  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +33,8 @@ SOURCES = [
     "examples/warehouse_world.json",
     "tests/fixtures/two_arms.json",
     "tests/fixtures/dual_arm_moved.json",
+    "tests/fixtures/dual_arm_rotated.json",
+    "tests/fixtures/pedestal_arm.json",
 ]
 
 
@@ -48,8 +48,7 @@ def to_transform(pose3d):
 
 
 def compile_file(path):
-    doc = load_document(path)
-    return compile_v1(doc) if doc.version == "1.0" else compile_v0(doc)
+    return api.compile(api.load(path))
 
 
 def load_models(xml):
