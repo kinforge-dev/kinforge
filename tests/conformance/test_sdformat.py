@@ -81,7 +81,9 @@ def check(compiled):
                 if model.link_name_exists(name)
                 else model.frame_by_name(name)
             )
-            got = model_world.compose(to_transform(element.semantic_pose().resolve(MODEL_FRAME)))
+            got = model_world.compose(
+                to_transform(element.semantic_pose().resolve(MODEL_FRAME))
+            )
             assert_same(got, fk.world[key], key)
             checked += 1
         for local, key in members.joints.items():
