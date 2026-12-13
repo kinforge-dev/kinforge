@@ -39,6 +39,8 @@ Kinforge lets you describe **what the robot is**, not **how SDF is written**.
 
 ## Installation
 
+Kinforge requires Python 3.10 or newer. Building models needs no simulator.
+
 ```bash
 pip install kinforge
 ```
@@ -57,27 +59,21 @@ Kinforge supports shell tab completion via `argcomplete`.
 
 ### Bash
 ```bash
-pip install argcomplete
+pip install "kinforge[completion]"
 activate-global-python-argcomplete
 ```
 
 ## Quick start
 
-```bash
-kinforge build examples/kuka_like_arm_v1.json --out arm.sdf
-
-# Output
-arm.sdf
-kinforge build examples/kuka_like_arm_v1.json --out arm.sdf
-
-
-```
-
-If you have Gazebo (Fortress or above) installed, you can view the model:
+From the repository root, build the [industrial arm](examples/industrial_arm.json).
 
 ```bash
-gz sdf -p simple_arm.sdf
+kinforge build examples/industrial_arm.json --out arm.sdf
 ```
+
+This writes `arm.sdf` and the initial joint positions in
+`arm.arm1.joint_states.json`. Use `--out arm.urdf` for URDF instead.
+With Gazebo installed, inspect the generated SDF using `gz sdf -p arm.sdf`.
 
 ## Philosophy
 
