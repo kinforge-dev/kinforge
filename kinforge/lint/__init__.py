@@ -7,7 +7,7 @@ KFL5xx codes identify lint findings. Pass already parsed settings to
 import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from math import hypot, isclose, isfinite
 from os import PathLike
 from pathlib import Path
@@ -32,7 +32,7 @@ class Rule:
     summary: str
     fix: str
     check: Check
-    options: Mapping[str, float] = MappingProxyType({})
+    options: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclass(frozen=True)
