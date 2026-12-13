@@ -64,6 +64,19 @@ warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
 
+`KF101` covers pre-schema input and JSON decoding failures at `<root>`:
+missing or unreadable files, inputs larger than 16 MiB (`MAX_INPUT_BYTES`,
+checked before parsing), non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32
+byte-order marks (save as UTF-8 without BOM), malformed JSON syntax, container
+nesting deeper than 64 levels (`MAX_JSON_DEPTH`), and integer literals over
+4,300 digits (`MAX_INT_DIGITS`).
+
+`KF103` covers structural and field-level failures: non-object root values
+(`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
+the object that repeats the key and naming the key), and schema or field
+constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
+`1e400`).
+
 ## CLI exit statuses
 
 | Status | Meaning |
