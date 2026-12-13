@@ -94,31 +94,22 @@ def _validate_model(model: CompiledModel) -> None:  # noqa: C901
     if not model.instances:
         raise ExportError("CompiledModel has no instances")
 
+    try:
+        model.validate_values()
+    except ValueError as exc:
+        raise ExportError(str(exc)) from exc
+
     # Validate instance names
     for inst_name, inst in model.instances.items():
         validate_sdf_name(inst_name, "instance name")
         if inst.namespace is not None and inst.namespace != "":
             validate_sdf_name(inst.namespace, f"namespace for instance {inst_name!r}")
 
-    # Validate body names
-    for body_name, body in model.bodies.items():
+    for body_name in model.bodies:
         validate_sdf_name(body_name, "body name")
-        # Validate body itself
-        try:
-            body.validate()
-        except ValueError as e:
-            raise ExportError(f"Invalid body {body_name!r}: {e}") from e
-
-    # Validate joint names and structure
-    for joint_name, joint in model.joints.items():
+    for joint_name in model.joints:
         validate_sdf_name(joint_name, "joint name")
-        try:
-            joint.validate()
-        except ValueError as e:
-            raise ExportError(f"Invalid joint {joint_name!r}: {e}") from e
-
-    # Validate frame names
-    for frame_name, _frame in model.frames.items():
+    for frame_name in model.frames:
         validate_sdf_name(frame_name, "frame name")
 
 

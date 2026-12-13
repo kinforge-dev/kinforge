@@ -216,6 +216,15 @@ def compile_v0(doc: DocumentV0) -> CompiledModel:
     """
     Compile a v0 input document into a flattened canonical model.
     """
+    model = _expand(doc)
+    try:
+        model.validate_values()
+    except ValueError as exc:
+        raise CompileError(str(exc)) from exc
+    return model
+
+
+def _expand(doc: DocumentV0) -> CompiledModel:
     # Callers can modify the validated lists before invoking the public compiler.
     issues = declaration_issues(doc.model, doc.assemblies)
     if issues:
