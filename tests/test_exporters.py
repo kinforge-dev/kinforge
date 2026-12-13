@@ -274,7 +274,7 @@ class TestExportSdfFeatures:
         export_sdf(model, str(out_path))
         content = out_path.read_text()
         assert '<link name="tool0">' in content
-        assert "::frame_fixed" in content  # Check for frame joint naming
+        assert "__fixed" in content  # Check for frame joint naming
 
     def test_joint_with_limits(self, tmp_path):
         """Test that joint limits are exported."""
