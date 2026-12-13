@@ -53,6 +53,19 @@ def _download(url: str, target: Path) -> str:
     return digest.hexdigest()
 
 
+def _extract(tar: tarfile.TarFile, destination: Path) -> None:
+    """Unpack ``tar``, refusing members that would leave ``destination``."""
+    if hasattr(tarfile, "data_filter"):  # Python 3.10.12, 3.11.4 and later
+        tar.extractall(destination, filter="data")  # nosec B202
+        return
+    root = destination.resolve()
+    for member in tar.getmembers():
+        target = (destination / member.name).resolve()
+        if not target.is_relative_to(root) or not (member.isfile() or member.isdir()):
+            raise Ur5eUnavailable(f"unsafe archive member {member.name!r}")
+    tar.extractall(destination)  # nosec B202 - every member was checked above
+
+
 def fetch(cache: Path) -> Path:
     """Download, verify and unpack the description; return its directory."""
     source = cache / "ur_description"
@@ -69,7 +82,7 @@ def fetch(cache: Path) -> Path:
     staging = cache / "unpack"
     shutil.rmtree(staging, ignore_errors=True)
     with tarfile.open(archive) as tar:
-        tar.extractall(staging, filter="data")  # rejects paths that escape staging
+        _extract(tar, staging)
     (root,) = [p for p in staging.iterdir() if p.is_dir()]
     shutil.rmtree(source, ignore_errors=True)
     root.rename(source)

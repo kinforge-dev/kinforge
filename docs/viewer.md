@@ -37,6 +37,14 @@ kinematics. Pass `--package NAME=DIR` once per ROS package to resolve
 - URDF content outside Kinforge's analysis subset (for example `<dynamics>`)
   is not drawn; the command reports how many items were skipped.
 
+### Untrusted URDF files
+
+Viewing a URDF loads every mesh it names. Meshes are parsed by trimesh, and
+Collada files by pycollada, with no size limit, so a hostile file can use a lot
+of memory or time. The viewer only opens files under the model directory and the
+`--package` directories (see above), but view URDFs and meshes you do not trust
+only in a disposable environment.
+
 ## What is drawn
 
 Poses come from `forward_kinematics`, so the viewer shows the same placements
@@ -104,18 +112,17 @@ python -m playwright install chromium
 python tools/render_media.py --only ur5e        # docs/assets/ur5e.gif and ur5e.png
 ```
 
-GitHub does not promise byte-stable archives. If the recorded checksum stops
+`fetch` reuses a cache directory that already holds the unpacked description
+without hashing it again, so point `--cache` at a directory you trust. GitHub
+does not promise byte-stable archives. If the recorded checksum stops
 matching, the tool refuses the download; check the new archive before updating
 the constant.
 
 The UR5e description is the `ur_description` package of the Universal Robots
-ROS 2 description repository, by Universal Robots A/S and its contributors (the
-authors are listed in the package's `package.xml`), released under the
-BSD 3-Clause licence (<https://github.com/UniversalRobots/Universal_Robots_ROS2_Description>).
-The rendered images are derived from its meshes. Its licence requires keeping
-the copyright notice, the conditions and the disclaimer with copies, and forbids
-using the copyright holder's name to endorse derived products. This project
-is not endorsed by Universal Robots.
+ROS 2 description repository, released under the BSD 3-Clause licence. The
+copyright holders and the full licence text are in
+[third-party-notices.md](third-party-notices.md), as the licence requires for
+the rendered images. This project is not endorsed by Universal Robots.
 
 ### Round trip
 
