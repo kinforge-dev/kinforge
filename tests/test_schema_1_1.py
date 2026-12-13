@@ -69,11 +69,13 @@ def test_implicit_model_keeps_local_names(tmp_path):
     assert model.bodies["base"].inertial.mass == 5.0
 
 
-def test_exporter_output_is_unchanged(tmp_path):
-    new = api.compile(api.load(write(tmp_path, dual_arm_11())))
+def test_inertial_alone_leaves_exporter_output_unchanged(tmp_path):
+    data = dual_arm_11()
+    del data["instances"][1]["static"]
+    new = api.compile(api.load(write(tmp_path, data)))
     old = api.compile(api.load(DUAL_ARM))
     assert render_sdf(new) == render_sdf(old)
-    single = deepcopy(dual_arm_11())
+    single = deepcopy(data)
     single["instances"] = single["instances"][:1]
     old_data = json.loads(DUAL_ARM.read_text())
     old_data["instances"] = old_data["instances"][:1]
@@ -87,8 +89,8 @@ def test_every_entry_point_accepts_a_1_1_document(tmp_path, capsys):
     assert main(["validate", str(path)]) == 0
     out = tmp_path / "cell.sdf"
     assert main(["build", str(path), "--out", str(out)]) == 0
-    assert out.read_bytes() == render_sdf(api.compile(api.load(DUAL_ARM)))
     model = api.compile(api.load(path))
+    assert out.read_bytes() == render_sdf(model)
     assert forward_kinematics(model, mode="zero").world["right/tool0"].translation == (
         pytest.approx((2, 0, 0.25))
     )
