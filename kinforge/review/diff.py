@@ -356,7 +356,10 @@ _COMPARERS = {
 }
 
 
-def _walk(base: DocumentAny, head: DocumentAny, tol: Tolerance) -> list[Change]:
+def compare_documents(
+    base: DocumentAny, head: DocumentAny, tolerance: Tolerance = DEFAULT_TOLERANCE
+) -> tuple[Change, ...]:
+    """Compare authored fields of two already validated documents."""
     out: list[Change] = []
     if base.version != head.version:
         out.append(
@@ -383,9 +386,9 @@ def _walk(base: DocumentAny, head: DocumentAny, tol: Tolerance) -> list[Change]:
             out.append(Change(kind, name, "add", head_pointer=_pointer(head, parts)))
         else:
             (bparts, bobj), (hparts, hobj) = old[key], new[key]
-            cmp = _Compare(kind, name, (base, bparts), (head, hparts), tol, out)
+            cmp = _Compare(kind, name, (base, bparts), (head, hparts), tolerance, out)
             _COMPARERS[kind](cmp, bobj, hobj)
-    return sorted(out, key=Change.sort_key)
+    return tuple(sorted(out, key=Change.sort_key))
 
 
 def compare(
@@ -400,7 +403,7 @@ def compare(
     """
     base, base_model = _load(base_path, "base")
     head, head_model = _load(head_path, "head")
-    changes = tuple(_walk(base, head, tolerance))
+    changes = compare_documents(base, head, tolerance)
     return DiffResult(changes, tolerance, base_model, head_model)
 
 
@@ -410,4 +413,5 @@ __all__ = [
     "DiffResult",
     "Tolerance",
     "compare",
+    "compare_documents",
 ]
