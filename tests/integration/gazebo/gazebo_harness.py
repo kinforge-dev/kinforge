@@ -156,7 +156,17 @@ class GazeboSession:
     def wait_ready(self, timeout: float = READY_TIMEOUT) -> float:
         """Seconds until the world's control service is discoverable."""
         service = f"/world/{self.world_name}/control"
-        return self._wait(lambda: service in self.node.service_list(), timeout, service)
+        seconds = self._wait(
+            lambda: service in self.node.service_list(), timeout, service
+        )
+        log = self.group.log.read_text(errors="replace")
+        if "Failed to load system plugin" in log:
+            raise HarnessTimeout(
+                "a Gazebo system plugin could not be loaded; install "
+                "libgz-sim8-plugins and libgz-physics7-dartsim\n"
+                + log_tail(self.group.log)
+            )
+        return seconds
 
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> float:
         try:
