@@ -84,17 +84,32 @@ def select_robot(
 def _in_scope(
     findings: list[Diagnostic], model: CompiledModel, selection: RobotSelection
 ) -> list[Diagnostic]:
-    """Drop preflight findings that the robot selection has already resolved."""
+    """Keep only preflight findings about the robot that is being exported."""
     if selection.instance is None:
         return findings
     own_pose = pointer("instances", selection.instance, "pose")
     resolved = {feature_code("several-instances"), feature_code("several-roots")}
+    members = {
+        "bodies": selection.bodies,
+        "joints": selection.joints,
+        "frames": selection.frames,
+    }
     return [
         f
         for f in findings
         if f.code not in resolved
         and (f.code != feature_code("instance-pose") or f.pointer == own_pose)
+        and _owned(f.pointer, members)
     ]
+
+
+def _owned(pointer_text: str, members: dict[str, frozenset[str]]) -> bool:
+    """Whether a finding about a body, joint or frame belongs to the selection."""
+    parts = pointer_text.split("/")
+    if len(parts) < 3 or parts[1] not in members:
+        return True  # not about one element: instances, whole model
+    key = parts[2].replace("~1", "/").replace("~0", "~")
+    return key in members[parts[1]]
 
 
 _LIMITED = ("revolute", "prismatic")

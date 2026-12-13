@@ -468,3 +468,13 @@ def test_implicit_model_still_exports_whole_tree(tmp_path):
         == 0
     )
     assert len(roots(out.read_bytes())) == 1
+
+
+def test_findings_for_unselected_instances_are_not_logged(tmp_path, caplog):
+    out = tmp_path / "arm1.urdf"
+    with caplog.at_level("WARNING", logger="kinforge.exporters.capabilities"):
+        assert (
+            main(["build", str(TWO_ARMS), "--out", str(out), "--instance", "arm1"]) == 0
+        )
+    assert "arm1/" in caplog.text
+    assert "arm2/" not in caplog.text
