@@ -29,6 +29,7 @@ pointers in tooling because human messages and remedies can change.
 | KF101 | Input file or JSON decoding failed |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
+| KF105 | Unsupported migration target or unexpected change to model semantics during migration |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
