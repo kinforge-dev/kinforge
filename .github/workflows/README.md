@@ -25,8 +25,8 @@ Download the per-interpreter reports from the Actions run for 14 days.
 JUnit records failures. Coverage JSON, XML and HTML show missing lines and
 branches. Expected fixtures are [reviewed separately](../../tests/fixtures/README.md).
 
-At the KF-004 baseline, 150 tests covered 797 of 845 statements and 250 of
-304 branches on Python 3.12 with completion installed. Minimums are 94% and
+At the KF-004 baseline, 150 tests covered 803 of 851 statements and 252 of
+306 branches on Python 3.12 with completion installed. Minimums are 94% and
 82% respectively, checked before rounding. Most uncovered paths are in the
 v0 parser, v0 compiler and SDF exporter.
 
