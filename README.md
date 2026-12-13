@@ -84,6 +84,8 @@ eval "$(register-python-argcomplete kinforge)"
 ```bash
 kinforge build FILE --out OUT.sdf|OUT.urdf [--format sdf|urdf]
 kinforge validate FILE [--format text|json]   # compiles, writes nothing
+kinforge diff BASE HEAD [--format text|markdown|json] [--units m|mm]
+    [--length-tol M] [--angle-tol RAD] [--fail-on direct|derived|any] [--limit N]
 kinforge completion [--shell bash|zsh]
 ```
 
@@ -96,6 +98,14 @@ prints only the diagnostics array (`[]` when valid). Exit statuses:
 | 1 | Invalid model or export failure |
 | 2 | Usage error (bad arguments) |
 | 3 | Internal error: one line on stderr; `--debug` or `KINFORGE_DEBUG=1` adds the traceback |
+| 4 | `diff` found changes that match `--fail-on` (default `any`) |
+
+`diff` lists direct authored edits first, then the bodies and frames they move,
+grouped by instance. A malformed `BASE` or `HEAD` exits 1 with the diagnostics
+labelled `base` or `head` on stderr and prints no report. Text and Markdown stop
+at `--limit` rows (default 50) and say how many were left out; `--format json`
+always holds every record, in metres and radians. Color is used only on a
+terminal with `NO_COLOR` unset.
 
 ## Quick start
 
