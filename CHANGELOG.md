@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **SDF frame joints no longer contain `::` (#33):** generated fixed joints are named `<frame>__fixed`, as in URDF. libsdformat rejects `::` in element names from SDF 1.8, so earlier SDF output with attached frames could not be loaded. The suffix `__fixed` is now reserved: a body, frame or joint name ending in it is rejected as `KF204` at load time, and both exporters fail with `KF204` if a hand-built model would produce a duplicate name.
+- **SDF frame joints no longer contain `::` (#33):** generated fixed joints are named `<frame>__fixed`, as in URDF. libsdformat rejects `::` in element names from SDF 1.8, so earlier SDF output with attached frames could not be loaded. The suffix `__fixed` is now reserved: body, frame and joint names ending in `__fixed` are rejected as `KF204` at load time even when no frame of that name exists, so inputs that were accepted before can now fail (rename the element). Both exporters also fail with `KF204` if a hand-built model would produce a duplicate name.
 - **`kinforge completion` subcommand (#93):** splitting CLI dispatch into per-subcommand handlers fixes the `AttributeError` on `kinforge completion --shell bash` and `--shell zsh`, and prints an install hint for `kinforge[completion]` when `argcomplete` is absent.
 - **Source distribution test fixtures (#99):** `sdist` archives now bundle `examples/`, `tests/fixtures/`, and `tests/golden/` so `pytest tests` passes from an unpacked source archive, and the release workflow verifies built distributions before publishing.
 
