@@ -179,7 +179,7 @@ def _assert_xml(model: CompiledModel) -> None:
         members = model.members_for(node.attrib["name"])
         links = set(members.bodies.values()) | set(members.frames.values())
         joints = set(members.joints.values()) | {
-            f"{key}::frame_fixed" for key in members.frames.values()
+            f"{key}__fixed" for key in members.frames.values()
         }
         assert Counter(link.attrib["name"] for link in node.findall("link")) == Counter(
             links
