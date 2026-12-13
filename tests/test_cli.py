@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from kinforge.cli import main
+from kinforge.lint import RULES
 
 
 class TestCLI:
@@ -359,6 +360,7 @@ class TestCLI:
 
 REPO = Path(__file__).resolve().parent.parent
 DUAL_ARM = REPO / "examples" / "dual_arm.json"
+DEFAULT_RULES = sum(rule.default_enabled for rule in RULES.values())
 
 
 def run_cli(*args, env=None, cwd=None):
@@ -545,14 +547,14 @@ class TestLintSubprocess:
     def test_clean_model_exits_zero(self):
         r = run_cli("lint", str(DUAL_ARM))
         assert (r.returncode, r.stderr) == (0, "")
-        assert r.stdout == "10 rules evaluated, 0 findings\n"
+        assert r.stdout == f"{DEFAULT_RULES} rules evaluated, 0 findings\n"
 
     def test_clean_model_json(self):
         r = run_cli("lint", str(DUAL_ARM), "--format", "json")
         assert (r.returncode, r.stderr) == (0, "")
         assert json.loads(r.stdout) == {
             "version": 1,
-            "rules_evaluated": 10,
+            "rules_evaluated": DEFAULT_RULES,
             "findings": [],
         }
 
@@ -560,7 +562,7 @@ class TestLintSubprocess:
         r = run_cli("lint", str(IMPLICIT))
         assert r.returncode == 0 and r.stderr == ""
         assert "warning KFL504 /bodies/base" in r.stdout
-        assert r.stdout.endswith("10 rules evaluated, 1 findings\n")
+        assert r.stdout.endswith(f"{DEFAULT_RULES} rules evaluated, 1 findings\n")
 
     def test_warnings_as_errors_exit_one(self):
         r = run_cli("lint", str(IMPLICIT), "--warnings-as-errors")

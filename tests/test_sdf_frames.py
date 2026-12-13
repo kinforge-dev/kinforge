@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from defusedxml.ElementTree import fromstring
 
+from kinforge import api
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import forward_kinematics
@@ -33,6 +34,8 @@ EXAMPLES = [
     "examples/warehouse_world.json",
     "tests/fixtures/two_arms.json",
     "tests/fixtures/dual_arm_moved.json",
+    "tests/fixtures/dual_arm_rotated.json",
+    "tests/fixtures/pedestal_arm.json",
 ]
 
 
@@ -72,8 +75,7 @@ def _models(sdf):
 
 
 def _compiled(path):
-    doc = load_document(ROOT / path)
-    return compile_v1(doc) if doc.version == "1.0" else compile_v0(doc)
+    return api.compile(api.load(ROOT / path))
 
 
 def _check(compiled):
