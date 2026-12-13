@@ -15,12 +15,10 @@ from math import atan2, hypot
 from pathlib import Path
 from typing import Any
 
+from kinforge import api
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.compiler.compiler_v0 import compile_v0
-from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
 from kinforge.exporters.urdf import render_urdf
-from kinforge.parser.loader import load_document
 
 TOL_LENGTH = 1e-9
 TOL_ANGLE = 1e-9
@@ -52,8 +50,7 @@ class Parsed:
 
 
 def compile_file(path: Path) -> CompiledModel:
-    doc = load_document(path)
-    return compile_v1(doc) if doc.version == "1.0" else compile_v0(doc)  # type: ignore[arg-type]
+    return api.compile(api.load(path))
 
 
 def members(
@@ -193,3 +190,51 @@ def table(rows: list[Row]) -> str:
         for (f, s), (t, a, n) in sorted(worst.items())
     ]
     return "\n".join(lines)
+
+
+def authored_inertias(model: CompiledModel, instance: str | None) -> dict[str, Any]:
+    """Expected (mass, centre of mass, tensor in the link axes) for checkable links.
+
+    Pinocchio folds a fixed joint's child into its parent joint, so only bodies
+    reached through a movable joint, with no massive body welded below them, are
+    returned. The root is left out: Pinocchio attaches it to the universe.
+    """
+    import numpy as np
+
+    from kinforge.model.pose import Pose, Transform
+
+    root, links, _ = members(model, instance)
+    incoming = {j.child: j for j in model.joints.values() if j.child in links}
+    welded = {
+        j.parent
+        for j in model.joints.values()
+        if j.type == "fixed" and j.child in links
+    }
+    expected = {}
+    for name in sorted(links):
+        body = model.bodies.get(name)
+        joint = incoming.get(name)
+        if body is None or body.inertial is None or joint is None:
+            continue
+        if joint.type == "fixed" or name in welded:
+            continue
+        spec = body.inertial
+        com = spec.com or Pose()
+        rotation = np.array(Transform.from_pose(Pose(rpy=com.rpy)).rotation)
+        tensor = rotation @ np.array(spec.tensor()) @ rotation.T
+        expected[name] = (spec.mass, np.array(com.xyz or (0.0, 0.0, 0.0)), tensor)
+    return expected
+
+
+def pinocchio_inertias(pin: Any, urdf: Path, links: list[str]) -> dict[str, Any]:
+    """Mass, lever and rotational inertia at the centre of mass per link joint."""
+    model = pin.buildModelFromUrdf(str(urdf))
+    found = {}
+    for name in links:
+        frame = model.frames[model.getFrameId(name, pin.FrameType.BODY)]
+        inertia = model.inertias[frame.parentJoint]
+        placement = frame.placement
+        lever = placement.rotation.T @ (inertia.lever - placement.translation)
+        tensor = placement.rotation.T @ inertia.inertia @ placement.rotation
+        found[name] = (inertia.mass, lever, tensor)
+    return found
