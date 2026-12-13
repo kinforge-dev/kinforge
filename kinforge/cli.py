@@ -35,8 +35,9 @@ from kinforge.demo import FILES as DEMO_FILES
 from kinforge.errors import KinforgeError
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.sdf import render_sdf
-from kinforge.exporters.urdf import render_urdf
+from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.parser.loader import load_document
+from kinforge.review.query import inspect_model, render_text
 
 logger = getLogger(__name__)
 
@@ -45,13 +46,18 @@ EXIT_INVALID = 1
 EXIT_USAGE = 2  # raised by argparse itself
 EXIT_INTERNAL = 3
 
+
+class UsageError(Exception):
+    """An invalid combination of arguments found after parsing."""
+
+
 _SHELLS = ("bash", "zsh")
 
 
 def _compile_file(path: str) -> CompiledModel:
     """Load and compile a document; shared by every command that needs a model."""
     doc = load_document(path)
-    if getattr(doc, "version", None) == "1.0":
+    if getattr(doc, "version", None) in ("1.0", "1.1"):
         logger.debug("Compiling v1 document")
         return compile_v1(doc)  # type: ignore[arg-type]
     logger.debug("Compiling v0 document")
@@ -66,6 +72,11 @@ def _add_build(sub) -> None:
     b.add_argument("input", help="Input JSON file")
     b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
     b.add_argument("--format", choices=["sdf", "urdf"], default=None)
+    b.add_argument(
+        "--instance",
+        default=None,
+        help="Instance to export as the URDF robot (required for several instances)",
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -74,15 +85,21 @@ def _run_build(args) -> int:
 
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
+    selection = None
     if fmt == "sdf":
+        if args.instance is not None:
+            raise UsageError("--instance applies only to URDF output")
         xml = render_sdf(compiled)
     elif fmt == "urdf":
-        xml = render_urdf(compiled, robot_name=out.stem)
+        selection = select_robot(compiled, args.instance)
+        xml = render_urdf(compiled, robot_name=out.stem, instance=selection.instance)
     else:
         raise KinforgeError(f"Unknown output format {fmt!r}")
 
     files = {}
     for name, inst in sorted(compiled.instances.items()):
+        if selection is not None and name != selection.instance:
+            continue
         if inst.initial_joints:
             sidecar = out.with_suffix(f".{name}.joint_states.json")
             files[sidecar] = state_bytes(inst.initial_joints)
@@ -123,6 +140,61 @@ def _run_validate(args) -> int:
         print("[]")
     else:
         print(f"✔ {args.input} is valid")
+    return EXIT_OK
+
+
+# --- inspect ---------------------------------------------------------------
+
+
+def _joint_assignment(text: str) -> tuple[str, float]:
+    name, sep, value = text.partition("=")
+    try:
+        if not sep or not name:
+            raise ValueError(text)
+        return name, float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected JOINT=VALUE with a number, got {text!r}"
+        ) from None
+
+
+def _add_inspect(sub) -> None:
+    i = sub.add_parser(
+        "inspect",
+        help="Report ownership, joint state and poses without writing files",
+        parents=[_common()],
+    )
+    i.add_argument("input", help="Input JSON file")
+    i.add_argument("--frame", help="Only report this body or frame")
+    i.add_argument("--relative-to", help="Express poses in this body or frame")
+    i.add_argument("--state", choices=["default", "zero"], default="default")
+    i.add_argument(
+        "--set",
+        dest="overrides",
+        action="append",
+        default=[],
+        type=_joint_assignment,
+        metavar="JOINT=VALUE",
+        help="Override a joint position (m or rad); repeatable",
+    )
+    i.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="json prints only the report on stdout",
+    )
+    i.set_defaults(func=_run_inspect)
+
+
+def _run_inspect(args) -> int:
+    report = inspect_model(
+        _compile_file(args.input),
+        frame=args.frame,
+        relative_to=args.relative_to,
+        mode=args.state,
+        overrides=dict(args.overrides),
+    )
+    print(report.to_json() if args.format == "json" else render_text(report))
     return EXIT_OK
 
 
@@ -192,13 +264,86 @@ def _run_completion(args) -> int:
     return EXIT_OK
 
 
+# --- migrate ----------------------------------------------------------------
+
+
+def _add_migrate(sub) -> None:
+    m = sub.add_parser(
+        "migrate", help="Migrate a JSON model to schema 1.0", parents=[_common()]
+    )
+    m.add_argument("input", metavar="FILE", help="Input JSON file")
+    m.add_argument("--to", default="1.0", help="Target schema version (default: 1.0)")
+    destination = m.add_mutually_exclusive_group()
+    destination.add_argument("--out", metavar="OUT", help="Write to a separate file")
+    destination.add_argument(
+        "--in-place", action="store_true", help="Replace the input file"
+    )
+    m.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 if migration is needed, without writing",
+    )
+    m.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Format of the migration report on stderr",
+    )
+    m.set_defaults(func=_run_migrate)
+
+
+def _run_migrate(args) -> int:
+    import json
+    from dataclasses import asdict
+
+    from kinforge.migrate import migrate
+    from kinforge.parser.loader import read_object
+
+    source = Path(args.input)
+    try:
+        document, changes = migrate(read_object(source), args.to)
+        if not args.check:
+            payload = json.dumps(document, indent=2, allow_nan=False) + "\n"
+            if args.in_place:
+                if changes:
+                    write_artifacts({source: payload.encode("utf-8")})
+            elif args.out is not None:
+                write_artifacts(
+                    {Path(args.out): payload.encode("utf-8")}, source=source
+                )
+            else:
+                sys.stdout.write(payload)
+    except KinforgeError as exc:
+        if args.format != "json":
+            raise
+        report = (
+            exc.to_json() if exc.diagnostics else json.dumps([{"message": str(exc)}])
+        )
+        print(report, file=sys.stderr)
+        return EXIT_INVALID
+
+    if args.format == "json":
+        print(json.dumps([asdict(change) for change in changes]), file=sys.stderr)
+    elif changes:
+        for change in changes:
+            print(
+                f"{change.pointer}: {change.before!r} → {change.after!r}",
+                file=sys.stderr,
+            )
+    else:
+        print("No migration needed.", file=sys.stderr)
+    return EXIT_INVALID if args.check and changes else EXIT_OK
+
+
 # --- plumbing --------------------------------------------------------------
 
 SUBCOMMANDS: Sequence[Callable] = (
     _add_build,
     _add_validate,
+    _add_inspect,
     _add_init,
     _add_completion,
+    _add_migrate,
 )
 
 
@@ -239,6 +384,9 @@ def main(argv=None) -> int:
     logger.setLevel(logging.INFO)
     try:
         return args.func(args)
+    except UsageError as e:
+        logger.error(f"kinforge: error: {e}")
+        return EXIT_USAGE
     except KinforgeError as e:
         # The compiler wraps user-input ValueErrors, so a bare one is a bug.
         logger.error(f"❌ {e}")

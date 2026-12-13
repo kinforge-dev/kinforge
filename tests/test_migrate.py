@@ -64,7 +64,9 @@ def test_fixture_migration(source: Path, tmp_path: Path) -> None:
     destination.write_text(json.dumps(migrated), encoding="utf-8")
     after = compile_file(destination)
     assert after.version == "1.0"
-    assert render_urdf(after) == render_urdf(before)
+    # URDF holds one robot, so compare each instance (or the implicit model).
+    for name in sorted(before.instances) or [None]:
+        assert render_urdf(after, instance=name) == render_urdf(before, instance=name)
     if not before.instances:
         # Implicit models produce the same SDF diagnostic in either version.
         for model in (before, after):

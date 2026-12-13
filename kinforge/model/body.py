@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Literal, Optional, Tuple
 
+from kinforge.model.inertia import Inertial
 from kinforge.model.numeric import check_vector
 
 Vec3 = Tuple[float, float, float]
@@ -67,6 +68,10 @@ class Body:
     visual: Optional[Geometry] = None
     collision: Optional[Geometry] = None
 
+    # Schema 1.1. Mass properties about the centre of mass; ``mass`` above is
+    # kept as authored and, when both are given, must equal ``inertial.mass``.
+    inertial: Optional[Inertial] = None
+
     def validate(self) -> None:
         if self.mass is not None and (not isfinite(self.mass) or self.mass < 0):
             raise ValueError(
@@ -76,3 +81,10 @@ class Body:
             self.visual.validate()
         if self.collision is not None:
             self.collision.validate()
+        if self.inertial is not None:
+            self.inertial.validate()
+            if self.mass is not None and self.mass != self.inertial.mass:
+                raise ValueError(
+                    f"Body {self.name!r} mass {self.mass} differs from "
+                    f"inertial mass {self.inertial.mass}"
+                )

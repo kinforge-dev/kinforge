@@ -9,6 +9,7 @@ from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError
 from kinforge.parser.loader import DocumentAny, parse_object
+from kinforge.parser.models_v0 import DocumentV0
 from kinforge.review.diff import compare_documents
 
 __all__ = ["MigrationChange", "migrate"]
@@ -23,13 +24,20 @@ class MigrationChange:
     after: str
 
 
-_FORWARD_STEPS = {("0.1", "1.0"): MigrationChange("/version", "0.1", "1.0")}
+# Every supported step changes only the version string; 1.1 adds optional
+# fields, so a document that is valid in the older version stays valid.
+_FORWARD_STEPS = {
+    ("0.1", "1.0"): MigrationChange("/version", "0.1", "1.0"),
+    ("1.0", "1.1"): MigrationChange("/version", "1.0", "1.1"),
+    ("0.1", "1.1"): MigrationChange("/version", "0.1", "1.1"),
+}
+_TARGETS = ("1.0", "1.1")
 
 
 def _compile(document: DocumentAny) -> CompiledModel:
-    if document.version == "1.0":
-        return compile_v1(document)
-    return compile_v0(document)
+    if isinstance(document, DocumentV0):
+        return compile_v0(document)
+    return compile_v1(document)
 
 
 def _normalize(model: CompiledModel) -> CompiledModel:
@@ -49,14 +57,16 @@ def migrate(
 ) -> tuple[dict[str, Any], list[MigrationChange]]:
     """Return a migrated copy and its field changes, or raise a Kinforge error."""
     source = parse_object(document_dict)
-    if target != "1.0":
+    if target not in _TARGETS or (
+        source.version != target and (source.version, target) not in _FORWARD_STEPS
+    ):
         raise KinforgeError(
             diagnostics=(
                 Diagnostic(
                     "/version",
                     "KF105",
                     f"Unsupported migration from {source.version!r} to {target!r}",
-                    remedy="Use '1.0' as the migration target.",
+                    remedy="Use '1.0' or '1.1' as the target; versions only move forward.",
                 ),
             )
         )
