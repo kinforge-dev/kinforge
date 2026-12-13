@@ -172,6 +172,8 @@ kinforge/
 
 See the [workflow guide](.github/workflows/README.md) for the exact test,
 coverage, lint, type, package and security commands.
+See the [project assessment](docs/assessment.md) for evidence status across roadmap claims.
+See the [adoption study protocol](docs/adoption-study.md) for external workflow evaluation rules.
 
 ## Common Tasks
 
