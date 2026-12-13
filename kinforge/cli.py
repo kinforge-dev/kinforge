@@ -244,7 +244,7 @@ def _add_inspect(sub) -> None:
         help="Report ownership, joint state and poses without writing files",
         parents=[_common()],
     )
-    i.add_argument("input", help="Input JSON file")
+    i.add_argument("input", help="Input JSON file, or a pre-expanded .urdf file")
     i.add_argument("--frame", help="Only report this body or frame")
     i.add_argument("--relative-to", help="Express poses in this body or frame")
     i.add_argument("--state", choices=["default", "zero"], default="default")
@@ -263,12 +263,32 @@ def _add_inspect(sub) -> None:
         default="text",
         help="json prints only the report on stdout",
     )
+    i.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="For a .urdf input: import joints outside the subset with a warning",
+    )
     i.set_defaults(func=_run_inspect)
+
+
+def _load_model(path: str, allow_partial: bool = False) -> CompiledModel:
+    """Compile a Kinforge JSON document, or read a pre-expanded ``.urdf`` file.
+
+    The reader's coverage warnings go to the log (stderr), never to stdout.
+    """
+    if Path(path).suffix.lower() != ".urdf":
+        return _compile_file(path)
+    from kinforge.importers.urdf import read_urdf
+
+    imported = read_urdf(path, allow_partial=allow_partial)
+    for item in imported.diagnostics:
+        logger.warning("%s", render_diagnostic(item))
+    return imported.model
 
 
 def _run_inspect(args) -> int:
     report = inspect_model(
-        _compile_file(args.input),
+        _load_model(args.input, args.allow_partial),
         frame=args.frame,
         relative_to=args.relative_to,
         mode=args.state,
