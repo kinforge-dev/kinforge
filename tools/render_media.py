@@ -16,7 +16,8 @@ Run from the repository root:
 
 Writes industrial_arm.gif (joints moving to their initial_joints),
 industrial_arm.png and dual_arm.png. With --html it also writes
-industrial_arm.html, a self-contained page of about 830 KB that is not committed. Chromium is forced onto its software renderer (SwiftShader) on
+industrial_arm.html, a self-contained page of about 830 KB that is not
+committed. Chromium is forced onto its software renderer (SwiftShader) on
 every platform. Identical output across machines is not verified, so
 regenerate on one platform.
 """
