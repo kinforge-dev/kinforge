@@ -72,18 +72,19 @@ def test_golden_warehouse_world(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "source, filename",
+    "source, filename, extra",
     [
-        ("tests/fixtures/implicit.json", "implicit.urdf"),
-        ("examples/simple_arm.json", "simple_arm.urdf"),
-        ("tests/fixtures/two_arms.json", "two_arms.urdf"),
-        ("tests/fixtures/two_arms.json", "two_arms.sdf"),
-        ("examples/industrial_arm.json", "industrial_arm.urdf"),
+        ("tests/fixtures/implicit.json", "implicit.urdf", []),
+        ("examples/simple_arm.json", "simple_arm.urdf", []),
+        ("tests/fixtures/two_arms.json", "two_arms.arm1.urdf", ["--instance", "arm1"]),
+        ("tests/fixtures/two_arms.json", "two_arms.arm2.urdf", ["--instance", "arm2"]),
+        ("tests/fixtures/two_arms.json", "two_arms.sdf", []),
+        ("examples/industrial_arm.json", "industrial_arm.urdf", []),
     ],
 )
-def test_additional_exports(source, filename, tmp_path):
+def test_additional_exports(source, filename, extra, tmp_path):
     out = tmp_path / filename
-    assert main(["build", str(ROOT / source), "--out", str(out)]) == 0
+    assert main(["build", str(ROOT / source), "--out", str(out), *extra]) == 0
     _compare_xml(out, ROOT / "tests/golden" / filename)
 
 

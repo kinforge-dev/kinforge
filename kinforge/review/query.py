@@ -86,6 +86,7 @@ class InstanceReport:
     root_body: str
     placement: PoseReport
     source: str | None
+    static: bool = False
 
 
 @dataclass(frozen=True)
@@ -229,6 +230,7 @@ def inspect_model(
             root_body=i.root_body,
             placement=PoseReport.of(Transform.from_pose(i.pose)),
             source=(i.sources or {}).get("instance"),
+            static=i.static,
         )
         for _, i in sorted(model.instances.items())
     )
@@ -272,7 +274,8 @@ def render_text(report: InspectReport) -> str:
         lines.append("Instances:")
         lines += [
             f"  {i.name}: assembly={i.assembly or '-'} namespace={i.namespace or '-'}"
-            f" root={i.root_body} {_pose(i.placement)} source={i.source or '-'}"
+            f" root={i.root_body} static={'true' if i.static else 'false'}"
+            f" {_pose(i.placement)} source={i.source or '-'}"
             for i in report.instances
         ]
     lines.append("Joints:")

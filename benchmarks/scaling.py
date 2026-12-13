@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
+from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
@@ -31,6 +32,11 @@ class Row:
     compile_s: float
     render_sdf_s: float
     render_urdf_s: float
+
+
+def _render_first_urdf(compiled: CompiledModel) -> bytes:
+    """URDF holds one robot per file, so render the first instance."""
+    return render_urdf(compiled, instance=next(iter(compiled.instances)))
 
 
 def build_simple_arm_document(
@@ -83,7 +89,7 @@ def run_benchmark(sizes: Sequence[int] = DEFAULT_SIZES, repeat: int = 3) -> list
         doc = build_simple_arm_document(n, template=template)
         compile_s, compiled = best_of(repeat, functools.partial(compile_v0, doc))
         sdf_s, _ = best_of(repeat, functools.partial(render_sdf, compiled))
-        urdf_s, _ = best_of(repeat, functools.partial(render_urdf, compiled))
+        urdf_s, _ = best_of(repeat, functools.partial(_render_first_urdf, compiled))
         rows.append(
             Row(
                 placements=n,

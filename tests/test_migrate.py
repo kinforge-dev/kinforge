@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from kinforge import api
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import (
     CompileError,
@@ -30,10 +30,7 @@ CORPUS = sorted(
 
 
 def compile_file(path: Path) -> CompiledModel:
-    document = load_document(path)
-    if document.version == "1.0":
-        return compile_v1(document)
-    return compile_v0(document)
+    return api.compile(api.load(path))
 
 
 @pytest.mark.parametrize("source", CORPUS, ids=lambda path: path.stem)
@@ -51,20 +48,23 @@ def test_fixture_migration(source: Path, tmp_path: Path) -> None:
         return
 
     before = compile_file(source)
-    migrated, report = migrate(raw)
+    target = "1.1" if raw["version"] == "1.1" else "1.0"
+    migrated, report = migrate(raw, target)
     assert raw == original
-    assert migrated == dict(original, version="1.0")
-    if raw["version"] == "0.1":
-        assert report == [MigrationChange("/version", "0.1", "1.0")]
+    assert migrated == dict(original, version=target)
+    if raw["version"] != target:
+        assert report == [MigrationChange("/version", raw["version"], target)]
     else:
         assert report == []
-    assert migrate(migrated) == (migrated, [])
+    assert migrate(migrated, target) == (migrated, [])
 
     destination = tmp_path / source.name
     destination.write_text(json.dumps(migrated), encoding="utf-8")
     after = compile_file(destination)
-    assert after.version == "1.0"
-    assert render_urdf(after) == render_urdf(before)
+    assert after.version == target
+    # URDF holds one robot, so compare each instance (or the implicit model).
+    for name in sorted(before.instances) or [None]:
+        assert render_urdf(after, instance=name) == render_urdf(before, instance=name)
     if not before.instances:
         # Implicit models produce the same SDF diagnostic in either version.
         for model in (before, after):

@@ -62,6 +62,13 @@ Demonstrates:
 This example intentionally avoids controllers or kinematics.
 Kinforge models **structure only**.
 
+## [Warehouse world with static scenery](warehouse_world_static.json)
+
+The schema 1.1 variant sets `"static": true` on the floor and both shelves.
+Run `kinforge build examples/warehouse_world_static.json --out warehouse.sdf`
+to see `<static>true</static>` on those three SDF models. Both carts keep the
+default `<static>false</static>`.
+
 ## [Dual-arm workcell](dual_arm.json)
 
 Build the version 1.0 example with `kinforge build examples/dual_arm.json --out cell.sdf`.
