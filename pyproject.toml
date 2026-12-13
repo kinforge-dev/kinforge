@@ -31,7 +31,7 @@ Issues = "https://github.com/kinforge-dev/kinforge/issues"
 include = ["kinforge", "kinforge.*"]
 
 [tool.setuptools.package-data]
-"kinforge.schema" = ["v0.json", "v1.json"]
+"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json"]
 "kinforge.demo" = ["*.json"]
 
 [tool.mypy]

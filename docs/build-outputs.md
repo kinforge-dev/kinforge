@@ -54,3 +54,28 @@ The workflow makes no crash-durability guarantee.
 
 [Fault-injection tests](../tests/test_artifacts.py) cover serialization,
 partial writes, failed replacements, rollback and recovery.
+
+## URDF robots and conversion losses
+
+URDF describes one connected tree and has no world link, so Kinforge never
+merges several instances into one file. A model with several instances
+requires `kinforge build FILE --out robot.urdf --instance NAME` (diagnostic
+KF402 lists the names otherwise; an unknown name is KF412). `render_urdf` and `export_urdf` behave the same way: they accept `instance=` and raise `ExportError` for several instances without one, where they used to write a multi-root forest. A model with one instance, or with no
+instances and a single root, needs no selection. Only the selected instance's
+`joint_states.json` is written. `--instance` with SDF output is a usage error (exit status 2).
+
+The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply and `KF403` is reported only for the selected instance.
+
+| Kinforge | URDF | Loss |
+| --- | --- | --- |
+| Body key (namespaced, for example `arm2/arm_base`) | `<link name>` | none |
+| Joint key, type, parent, child | `<joint name type>` with `<parent>`, `<child>` | none |
+| Joint origin | `<origin xyz rpy>` in the parent link frame | none |
+| Joint axis | `<axis xyz>` in the joint frame | none |
+| Limits lower and upper | `<limit lower upper>` | none; a joint without limits gets no `<limit>` (KF410) |
+| Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
+| Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
+| Body mass | `<inertial><mass>` | No `<inertia>` yet, which some URDF parsers reject |
+| Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
+| Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
+| Geometry origin | no shift | SDF shifts some primitives (#33) |

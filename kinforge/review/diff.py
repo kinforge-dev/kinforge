@@ -17,7 +17,7 @@ from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError, pointer
 from kinforge.model.pose import ZERO, Matrix3, Pose, Transform, Vec3
 from kinforge.parser.loader import DocumentAny, load_document
-from kinforge.parser.models_v1 import DocumentV1
+from kinforge.parser.models_v0 import DocumentV0
 
 FORMAT = "kinforge.diff/1"
 UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
@@ -117,10 +117,10 @@ def _change_json(change: Change) -> dict[str, Value]:
 def _load(path: str | Path, side: Side) -> tuple[DocumentAny, CompiledModel]:
     try:
         doc = load_document(path)
-        if isinstance(doc, DocumentV1):
-            model = compile_v1(doc)
-        else:
+        if isinstance(doc, DocumentV0):
             model = compile_v0(doc)
+        else:
+            model = compile_v1(doc)
     except KinforgeError as exc:
         raise ComparisonInputError(side, exc.diagnostics, str(exc)) from exc
     return doc, model
