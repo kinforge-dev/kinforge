@@ -221,7 +221,7 @@ def test_the_importer_keeps_origins_and_the_rule_stays_implicit(tmp_path: Path) 
     assert a.collision.origin == Pose(xyz=(0.0, 0.0, 0.0))  # a URDF cylinder is centred
     assert b.visual.origin == Pose(None, (pi / 2, 0.0, 0.0))
     assert b.collision.origin is None  # equal to the cylinder rule, so implicit
-    assert result.coverage == ()
+    assert not [d for d in result.coverage if "origin" in d.pointer]
 
 
 def test_a_urdf_survives_a_kinforge_round_trip(tmp_path: Path) -> None:
@@ -248,3 +248,37 @@ def test_the_diff_reports_a_moved_geometry(tmp_path: Path) -> None:
     head = write(tmp_path, moved, "b.json")
     pointers = {c.base_pointer or c.head_pointer for c in compare(base, head).changes}
     assert "/model/bodies/1/visual/origin/xyz/2" in pointers
+
+
+def test_a_component_body_keeps_its_geometry_origin(tmp_path: Path) -> None:
+    component = {
+        "format": "kinforge.component/1",
+        "name": "part",
+        "version": "1",
+        "model": {
+            "bodies": [
+                {
+                    "name": "frame",
+                    "mass": 1.0,
+                    "visual": {"type": "sphere", "radius": 0.1, "origin": ORIGIN},
+                    "collision": {"type": "sphere", "radius": 0.1},
+                }
+            ]
+        },
+        "assembly": {"root": "frame"},
+    }
+    (tmp_path / "part.component.json").write_text(json.dumps(component))
+    doc = {
+        "version": "1.1",
+        "components": [{"name": "part", "version": "1", "path": "part.component.json"}],
+        "model": {"bodies": []},
+        "instances": [
+            {"name": "a", "component": "part@1"},
+            {"name": "b", "component": "part@1", "namespace": "b"},
+        ],
+    }
+    model = api.compile(api.load(write(tmp_path, doc)))
+    assert len(model.bodies) == 2
+    for body in model.bodies.values():
+        assert body.visual.origin == Pose(xyz=(0.1, 0.2, 0.3), rpy=(0.0, 0.0, pi / 2))
+        assert body.collision.origin is None

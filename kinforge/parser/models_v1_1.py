@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     FiniteFloat,
+    PrivateAttr,
     StrictBool,
     model_validator,
 )
@@ -19,6 +22,11 @@ from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
 from kinforge.parser.models_v0 import Assembly, Body, Geometry, ModelDef, Pose
 from kinforge.parser.models_v1 import InstanceV1, reference_issues
+
+if TYPE_CHECKING:
+    from kinforge.parser.components import LoadedComponent
+
+_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)@([0-9]+(?:\.[0-9]+)*)$")
 
 
 class InertialV11(BaseModel):
@@ -79,22 +87,52 @@ class ModelDefV11(ModelDef):
     bodies: List[BodyV11]  # type: ignore[assignment]
 
 
+class ComponentRef(BaseModel):
+    """A component the document depends on: a pinned name, version and local path."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    version: str
+    path: str
+
+
 class InstanceV11(InstanceV1):
     # The instance never moves in simulation.
     static: StrictBool = False
+    # A placement names an assembly or a component, never both.
+    assembly: Optional[str] = None  # type: ignore[assignment]
+    component: Optional[str] = None
+    parameters: Dict[str, Any] = Field(default_factory=dict)
 
 
 class DocumentV11(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version: Literal["1.1"]
+    components: List[ComponentRef] = Field(default_factory=list)
     model: ModelDefV11
     assemblies: list[Assembly] = Field(default_factory=list)
     instances: list[InstanceV11] = Field(default_factory=list)
 
+    _loaded: Dict[tuple[str, str], "LoadedComponent"] = PrivateAttr(
+        default_factory=dict
+    )
+
+    @property
+    def loaded_components(self) -> Dict[tuple[str, str], "LoadedComponent"]:
+        """Component files read when the document was loaded, by (name, version)."""
+        return self._loaded
+
+    def attach_components(self, base_dir: Path | None) -> None:
+        from kinforge.parser.components import load_components
+
+        self._loaded = load_components(self.components, base_dir)
+
     @model_validator(mode="after")
     def _basic_checks(self) -> "DocumentV11":
         issues = reference_issues(self.model, self.assemblies, self.instances)
+        issues.extend(self._component_issues())
         for i, body in enumerate(self.model.bodies):
             if (
                 body.inertial is not None
@@ -114,3 +152,55 @@ class DocumentV11(BaseModel):
         if issues:
             raise ReferenceIssues(issues)
         return self
+
+    def _component_issues(self) -> list[Diagnostic]:
+        issues: list[Diagnostic] = []
+        declared: dict[tuple[str, str], int] = {}
+        for j, ref in enumerate(self.components):
+            key = (ref.name, ref.version)
+            if key in declared:
+                issues.append(
+                    Diagnostic(
+                        pointer("components", j),
+                        "KF209",
+                        f"component {ref.name}@{ref.version} is declared twice",
+                        related=(pointer("components", declared[key]),),
+                    )
+                )
+            declared.setdefault(key, j)
+        for i, inst in enumerate(self.instances):
+            here = pointer("instances", i)
+            if (inst.assembly is None) == (inst.component is None):
+                issues.append(
+                    Diagnostic(
+                        here,
+                        "KF209",
+                        f"instance {inst.name!r} needs exactly one of "
+                        "'assembly' and 'component'",
+                    )
+                )
+                continue
+            if inst.component is None:
+                if inst.parameters:
+                    issues.append(
+                        Diagnostic(
+                            pointer("instances", i, "parameters"),
+                            "KF209",
+                            f"instance {inst.name!r} gives parameters but "
+                            "places an assembly",
+                            remedy="Parameters belong to component placements.",
+                        )
+                    )
+                continue
+            match = _REFERENCE.match(inst.component)
+            if match is None or (match[1], match[2]) not in declared:
+                issues.append(
+                    Diagnostic(
+                        pointer("instances", i, "component"),
+                        "KF209",
+                        f"component {inst.component!r} is not declared; "
+                        "expected 'name@version' of an entry in 'components'",
+                        related=(pointer("components"),),
+                    )
+                )
+        return issues

@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 completion = ["argcomplete>=3"]
-viewer = ["viser>=1.1.1,<1.2"]
+viewer = ["viser>=1.1.1,<1.2", "pycollada>=0.8,<1"]
 test = ["pytest>=7", "pytest-cov>=7", "jsonschema>=4.18,<5"]
 
 [project.scripts]
@@ -31,15 +31,15 @@ Issues = "https://github.com/kinforge-dev/kinforge/issues"
 include = ["kinforge", "kinforge.*"]
 
 [tool.setuptools.package-data]
-"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json", "test-v1.json"]
+"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json", "test-v1.json", "test-report-v1.json", "component-v1.json"]
 "kinforge.demo" = ["*.json"]
 
 [tool.mypy]
-files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer"]
+files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer", "kinforge/assets.py"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["viser", "viser.*"]
+module = ["viser", "viser.*", "trimesh", "trimesh.*", "numpy", "numpy.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

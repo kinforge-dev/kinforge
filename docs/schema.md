@@ -16,7 +16,7 @@ Kinforge uses explicit schema versions.
 |------|------------|
 | `0.1` | Structural robot models (bodies, joints, frames, assemblies) |
 | `1.0` | Adds default joint states (`initial_joints`) |
-| `1.1` | Adds optional body `inertial`, geometry `origin` and instance `static`; every `1.0` document stays valid |
+| `1.1` | Adds optional body `inertial`, geometry `origin`, instance `static` and local components with typed parameters; every `1.0` document stays valid |
 
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
@@ -421,7 +421,41 @@ without an `inertial` exports as before in SDF. In URDF it gets an approximate
 uniform-density `<inertial>` derived from its single primitive geometry, or none
 when it has no such geometry (see KF414).
 
+### Components
+
+A `1.1` document can place a reusable, versioned, parameterized template that lives
+in its own local JSON file instead of an assembly of its own `model`:
+
+```json
+{
+  "version": "1.1",
+  "components": [{ "name": "conveyor", "version": "1", "path": "parts/conveyor.component.json" }],
+  "model": { "bodies": [] },
+  "instances": [
+    { "name": "belt_a", "component": "conveyor@1", "parameters": { "length": 5.0, "rollers": 12 } }
+  ]
+}
+```
+
+`components` pins each file by name and version; a placement uses `component`
+(`name@version`) instead of `assembly`, never both, and `parameters` holds only design
+values. `initial_joints` stays placement state and names joints local to the
+component. Paths are relative to the document and cannot leave its directory. The
+component file (`format` `kinforge.component/1`, schema
+[component-v1.json](../kinforge/schema/component-v1.json)) declares typed parameters
+(`length` in m, `angle` in rad, `integer`, `boolean`, each with an optional default
+and inclusive bounds), a `model`, one `assembly` and named `ports`. Numbers in the
+model may be `{"param": name, "scale": s, "offset": o}`, replaced by `value * s + o`
+and checked against the kind of the position (length or angle). Binding precedence is
+a placement's value, then the declared default, then an error; every binding records
+its source and pointer. Values are strictly typed: `true` is never a number and `5.0`
+is not an integer. Compiled instances carry `component` and `parameters`, and members
+are named `<namespace>/<local>` as for assemblies. See
+[the design record](design/components.md) and diagnostics KF209 to KF216.
+`kinforge.migrate.migrate` takes `base_dir` for documents that declare components.
+
 ### Not covered yet
 
 `kinforge diff` does not yet compare `inertial` or `static`, so a change to
-either is invisible to it until a follow-up adds them.
+either is invisible to it until a follow-up adds them. It does compare component
+pins, the SHA-256 of component files and parameter values.

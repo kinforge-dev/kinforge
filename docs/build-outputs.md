@@ -62,6 +62,15 @@ instances are written as separate models under one `<world>`. A schema 1.1
 instance with `"static": true` writes `<static>true</static>` on its model.
 The default is `<static>false</static>`.
 
+A static model cannot move at all, which would freeze an articulated one. When
+a static placement has a movable joint (a robot on a pedestal), the exporter
+writes `<static>false</static>` and a fixed joint `<root>__fixed` from `world` to
+the root link instead. The root link keeps its model-frame pose, the other
+links are placed exactly as without the flag, and every movable joint stays
+movable. A static placement with only fixed joints is a plain static model.
+The same rules apply to a single instance written as a bare `<model>`. A
+second build of the same input writes identical bytes.
+
 ## URDF robots and conversion losses
 
 URDF describes one connected tree and has no world link, so Kinforge never

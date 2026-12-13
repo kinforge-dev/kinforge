@@ -227,11 +227,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[test,viewer]"
+      - run: python -m pip install -e ".[test,viewer]" yourdfpy xacro
       - name: Run viewer tests, including the serve and export smoke tests
         # The main coverage floors omit viser_app.py; this run measures it.
         run: >
-          python -m pytest tests/test_viewer_scene.py -q -rs
+          python -m pytest tests/test_viewer_scene.py tests/test_viewer_urdf.py
+          tests/test_viewer_roundtrip.py -q -rs
           --cov=kinforge.viewer --cov-config=.github/coveragerc-viewer
           --cov-report=term-missing --cov-fail-under=90
 
@@ -261,6 +262,51 @@ jobs:
         if: always()
         run: |
           test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  model-review:
+    # Advisory: not listed in the required job's needs. Read-only, posts nothing.
+    name: Model review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Summarize model changes with the base branch's tool
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          # The tool is the base branch's, never the pull request's: the head's
+          # files are read as data and no code from the head runs.
+          trusted="$RUNNER_TEMP/trusted"
+          git worktree add --detach "$trusted" "origin/$BASE_REF"
+          if [ ! -f "$trusted/scripts/model_review.py" ]; then
+            echo "The base branch has no model review yet; nothing to compare." > "$RUNNER_TEMP/note.md"
+            mkdir -p "$RUNNER_TEMP/review" && cp "$RUNNER_TEMP/note.md" "$RUNNER_TEMP/review/summary.md"
+            exit 0
+          fi
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q "$trusted"
+          "$RUNNER_TEMP/venv/bin/python" "$trusted/scripts/model_review.py" \
+            "origin/$BASE_REF" HEAD "$RUNNER_TEMP/review"
+      - name: Publish the summary
+        if: always()
+        run: |
+          test -f "$RUNNER_TEMP/review/summary.md" && cat "$RUNNER_TEMP/review/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload the review files
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-review
+          path: ${{ runner.temp }}/review
+          retention-days: 14
+          if-no-files-found: warn
 
   required:
     name: Required checks
