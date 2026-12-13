@@ -56,17 +56,18 @@ pointers in tooling because human messages and remedies can change.
 | KF405 | Initial joint positions are written only to a sidecar file |
 | KF406 | A frame is lowered to a link and a fixed joint |
 | KF407 | A body without mass gets a target default |
-| KF408 | SDF shifts a cylinder or base box by half its extent |
+| KF408 | Retired: both exporters now place geometry by the same rule, so nothing reports it. The code is not reused |
 | KF409 | URDF writes effort and velocity defaults the source lacks |
 | KF410 | URDF has no limit element for a joint without limits |
 | KF411 | A mesh URI uses a scheme the target does not resolve |
 | KF412 | The instance selected for URDF export is unknown |
 | KF413 | URDF drops a static instance's static flag (warning) |
+| KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
 
-KF402 to KF411 and KF413 come from `kinforge.exporters.capabilities.preflight`. They are
+KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
