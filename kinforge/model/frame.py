@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional
 
-Vec3 = Tuple[float, float, float]
+from kinforge.model.pose import Pose as Pose
+from kinforge.model.pose import Vec3 as Vec3
 
-
-@dataclass(frozen=True)
-class Pose:
-    xyz: Optional[Vec3] = None
-    rpy: Optional[Vec3] = None
+__all__ = ["Frame", "Pose", "Vec3"]
 
 
 @dataclass(frozen=True)

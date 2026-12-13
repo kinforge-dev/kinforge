@@ -9,11 +9,9 @@ from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
-from kinforge.model.frame import Pose as FramePose
 from kinforge.model.instance import Instance
-from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
-from kinforge.model.joint import Pose as JointPose
+from kinforge.model.pose import Pose
 from kinforge.parser import models_v0
 from kinforge.parser.diagnostics import ReferenceIssues
 from kinforge.parser.identities import declaration_issues, invalid_segment
@@ -46,7 +44,7 @@ def _build_joint_templates(joints: List[models_v0.Joint]) -> Dict[str, Joint]:
             type=j.type,
             parent=j.parent,
             child=j.child,
-            origin=_joint_pose_from_input(j.origin) if j.origin else None,
+            origin=_pose_from_input(j.origin) if j.origin else None,
             axis=_vec3(j.axis),
             limits=_limits_from_input(j.limits) if j.limits else None,
         )
@@ -59,7 +57,7 @@ def _build_frame_templates(frames: List[models_v0.Frame]) -> Dict[str, Frame]:
         frame_templates[f.name] = Frame(
             name=f.name,
             attached_to=f.attached_to,
-            pose=_frame_pose_from_input(f.pose) if f.pose else None,
+            pose=_pose_from_input(f.pose) if f.pose else None,
         )
     return frame_templates
 
@@ -130,7 +128,7 @@ def _build_instances(
             name=inst.name,
             assembly=inst.assembly,
             namespace=inst.namespace,
-            pose=_instance_pose_from_input(inst.pose) if inst.pose else None,
+            pose=_pose_from_input(inst.pose) if inst.pose else None,
         )
     return instances
 
@@ -288,25 +286,8 @@ def _geom_from_input(g: models_v0.Geometry) -> Geometry:
     )
 
 
-def _joint_pose_from_input(p: models_v0.Pose) -> JointPose:
-    return JointPose(
-        xyz=_vec3(p.xyz),
-        rpy=_vec3(p.rpy),
-    )
-
-
-def _frame_pose_from_input(p: models_v0.Pose) -> FramePose:
-    return FramePose(
-        xyz=_vec3(p.xyz),
-        rpy=_vec3(p.rpy),
-    )
-
-
-def _instance_pose_from_input(p: models_v0.Pose) -> InstancePose:
-    return InstancePose(
-        xyz=_vec3(p.xyz),
-        rpy=_vec3(p.rpy),
-    )
+def _pose_from_input(p: models_v0.Pose) -> Pose:
+    return Pose(xyz=_vec3(p.xyz), rpy=_vec3(p.rpy))
 
 
 def _limits_from_input(limits: Optional[InputJointLimits]) -> Optional[JointLimits]:
