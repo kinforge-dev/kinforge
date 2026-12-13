@@ -26,6 +26,7 @@ from kinforge.utils.names import ns_join  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 TOL = 1e-9
+MODEL_FRAME = "__model__"
 
 SOURCES = [
     "examples/simple_arm.json",
@@ -80,20 +81,25 @@ def check(compiled):
                 if model.link_name_exists(name)
                 else model.frame_by_name(name)
             )
-            got = model_world.compose(to_transform(element.semantic_pose().resolve()))
+            got = model_world.compose(to_transform(element.semantic_pose().resolve(MODEL_FRAME)))
             assert_same(got, fk.world[key], key)
             checked += 1
         for local, key in members.joints.items():
             joint = compiled.joints[key]
             sdf_joint = model.joint_by_name(ns_join(inst.namespace, local))
-            axis = sdf_joint.axis(0)
-            assert axis.xyz_expressed_in() == ""  # joint frame, as Kinforge defines
-            pivot = model_world.compose(to_transform(sdf_joint.semantic_pose().resolve()))
+            pose = sdf_joint.semantic_pose().resolve(MODEL_FRAME)
+            pivot = model_world.compose(to_transform(pose))
             want = fk.world[joint.parent].compose(Transform.from_pose(joint.origin))
+            assert_same(pivot, want, key)
+            checked += 1
+            axis = sdf_joint.axis(0)
+            if axis is None:
+                assert joint.axis is None or joint.type == "fixed", key
+                continue
+            assert axis.xyz_expressed_in() == ""  # joint frame, as Kinforge defines
             xyz = axis.xyz()
             got_axis = pivot.apply_direction((xyz.x(), xyz.y(), xyz.z()))
             assert got_axis == pytest.approx(want.apply_direction(joint.axis), abs=TOL)
-            assert_same(pivot, want, key)
             checked += 1
     return checked
 
