@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
+from kinforge.model.graph import KinematicGraph
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Transform
 
@@ -107,16 +108,13 @@ def forward_kinematics(
         (root,) = model.graph().roots()
         world[root] = Transform()
 
-    children: dict[str, list[tuple[str, Joint]]] = {}
-    for key, joint in model.joints.items():
-        children.setdefault(joint.parent, []).append((key, joint))
-    pending = list(world)
-    while pending:
-        parent = pending.pop()
-        for key, joint in children.get(parent, []):
-            pivot = world[parent].compose(Transform.from_pose(joint.origin))
-            world[joint.child] = pivot.compose(_motion(joint, positions.get(key, 0.0)))
-            pending.append(joint.child)
+    graph = KinematicGraph(model.bodies, model.joints)
+    incoming = {joint.child: (key, joint) for key, joint in model.joints.items()}
+    for root in list(world):
+        for body in graph.descendants(root):
+            key, joint = incoming[body]
+            pivot = world[joint.parent].compose(Transform.from_pose(joint.origin))
+            world[body] = pivot.compose(_motion(joint, positions.get(key, 0.0)))
     if len(world) != len(model.bodies):
         raise ValueError("Every body needs a reachable root placement")
     for name, frame in model.frames.items():

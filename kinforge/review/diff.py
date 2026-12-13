@@ -146,7 +146,7 @@ def _pointer(root: Any, parts: Sequence[str | int]) -> str:
     return pointer(*found)
 
 
-def _rotation_angle(a: Matrix3, b: Matrix3) -> float:
+def rotation_angle(a: Matrix3, b: Matrix3) -> float:
     """Angle of the relative rotation a^T b, stable near zero and pi."""
     r = Transform(a).inverse().compose(Transform(b)).rotation
     vee = (r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
@@ -262,7 +262,7 @@ class _Compare:
         axyz = after.xyz if after is not None else None
         self.vector((*path, "xyz"), bxyz, axyz, "m", self.tol.length, True)
         brpy, arpy = _rpy(before), _rpy(after)
-        angle = _rotation_angle(
+        angle = rotation_angle(
             Transform.from_pose(Pose(rpy=brpy)).rotation,
             Transform.from_pose(Pose(rpy=arpy)).rotation,
         )
@@ -410,4 +410,5 @@ __all__ = [
     "DiffResult",
     "Tolerance",
     "compare",
+    "rotation_angle",
 ]
