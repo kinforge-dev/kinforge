@@ -1,12 +1,14 @@
+from pathlib import Path
 from typing import cast
-from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
+from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledModel
+from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
 from kinforge.utils.ordering import sorted_items
-from kinforge.utils.transforms import rpy_str, xyz_str
+from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
 
 def _emit_link(robot: Element, name: str, body: Body) -> None:
@@ -14,7 +16,7 @@ def _emit_link(robot: Element, name: str, body: Body) -> None:
 
     if body.mass is not None:
         inertial = SubElement(link, "inertial")
-        SubElement(inertial, "mass", value=str(body.mass))
+        SubElement(inertial, "mass", value=number_str(body.mass))
 
     if body.visual:
         vis = SubElement(link, "visual")
@@ -46,9 +48,9 @@ def _emit_joint(robot: Element, name: str, joint: Joint) -> None:
     if joint.limits and joint.type in ("revolute", "prismatic"):
         attrs = {}
         if joint.limits.lower is not None:
-            attrs["lower"] = str(joint.limits.lower)
+            attrs["lower"] = number_str(joint.limits.lower)
         if joint.limits.upper is not None:
-            attrs["upper"] = str(joint.limits.upper)
+            attrs["upper"] = number_str(joint.limits.upper)
         attrs.setdefault("effort", "1.0")
         attrs.setdefault("velocity", "1.0")
         SubElement(j, "limit", **attrs)
@@ -64,6 +66,11 @@ def _emit_frame(robot: Element, fname: str, fr: Frame) -> None:
 
 
 def export_urdf(model: CompiledModel, out_path: str, robot_name: str = "robot") -> None:
+    write_artifacts({Path(out_path): render_urdf(model, robot_name)})
+
+
+def render_urdf(model: CompiledModel, robot_name: str = "robot") -> bytes:
+    model.validate()
     robot = Element("robot", name=robot_name)
 
     for name, body in sorted_items(dict(model.bodies)):
@@ -75,16 +82,21 @@ def export_urdf(model: CompiledModel, out_path: str, robot_name: str = "robot") 
     for fname, fr in sorted_items(dict(model.frames)):
         _emit_frame(robot, fname, cast(Frame, fr))
 
-    ElementTree(robot).write(out_path, encoding="utf-8", xml_declaration=True)
+    return xml_bytes(robot)
 
 
 def _emit_urdf_geometry(parent: Element, geom: Geometry):
     if geom.type == "box":
         SubElement(parent, "box", size=xyz_str(geom.size))
     elif geom.type == "sphere":
-        SubElement(parent, "sphere", radius=str(geom.radius))
+        SubElement(parent, "sphere", radius=number_str(geom.radius))
     elif geom.type == "cylinder":
-        SubElement(parent, "cylinder", radius=str(geom.radius), length=str(geom.length))
+        SubElement(
+            parent,
+            "cylinder",
+            radius=number_str(geom.radius),
+            length=number_str(geom.length),
+        )
     elif geom.type == "mesh":
         if geom.uri is None:
             raise ValueError("Mesh geometry requires uri")

@@ -1,6 +1,5 @@
 # PYTHON_ARGCOMPLETE_OK
 import argparse
-import json
 import logging
 import sys
 from logging import getLogger
@@ -14,8 +13,9 @@ except ImportError:
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import KinforgeError
-from kinforge.exporters.sdf import export_sdf
-from kinforge.exporters.urdf import export_urdf
+from kinforge.exporters.artifacts import state_bytes, write_artifacts
+from kinforge.exporters.sdf import render_sdf
+from kinforge.exporters.urdf import render_urdf
 from kinforge.parser.loader import load_document
 
 logger = getLogger(__name__)
@@ -58,25 +58,24 @@ def main(argv=None) -> int:
         out = Path(args.out)
         fmt = args.format or out.suffix.lstrip(".").lower()
         if fmt == "sdf":
-            export_sdf(compiled, str(out))
-            logger.debug("sdf exported")
+            xml = render_sdf(compiled)
         elif fmt == "urdf":
-            export_urdf(compiled, str(out), robot_name=out.stem)
-            logger.debug("URDF exported")
+            xml = render_urdf(compiled, robot_name=out.stem)
         else:
             raise KinforgeError(f"Unknown output format {fmt!r}")
 
-        # v1: emit initial joint state sidecar, if present
-        if compiled.instances:
-            for inst in compiled.instances.values():
-                if inst.initial_joints:
-                    sidecar = out.with_suffix(f".{inst.name}.joint_states.json")
-                    sidecar.write_text(json.dumps(inst.initial_joints, indent=2))
+        files = {}
+        for name, inst in sorted(compiled.instances.items()):
+            if inst.initial_joints:
+                sidecar = out.with_suffix(f".{name}.joint_states.json")
+                files[sidecar] = state_bytes(inst.initial_joints)
+        files[out] = xml
+        write_artifacts(files, source=Path(args.input))
 
         logger.info(f"✔ Wrote {out}")
         return 0
 
-    except KinforgeError as e:
+    except (KinforgeError, ValueError) as e:
         logger.error(f"❌ {e}")
         return 1
 

@@ -1,20 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional, Tuple
+from typing import Literal, Optional
 
-Vec3 = Tuple[float, float, float]
+from kinforge.model.numeric import check_axis, check_limits, check_state, check_vector
+from kinforge.model.pose import Pose as Pose
+from kinforge.model.pose import Vec3 as Vec3
+
 JointType = Literal["fixed", "revolute", "prismatic"]
-
-
-@dataclass(frozen=True)
-class Pose:
-    """
-    Minimal pose representation for v0.
-    """
-
-    xyz: Optional[Vec3] = None
-    rpy: Optional[Vec3] = None
 
 
 @dataclass(frozen=True)
@@ -47,10 +40,14 @@ class Joint:
         if self.type in ("revolute", "prismatic") and self.axis is None:
             raise ValueError(f"Joint {self.name!r} of type {self.type!r} requires axis")
 
+        if self.axis is not None:
+            check_axis(self.axis)
+        if self.origin is not None:
+            check_vector(self.origin.xyz, "origin.xyz")
+            check_vector(self.origin.rpy, "origin.rpy")
         if self.limits is not None:
-            lo = self.limits.lower
-            hi = self.limits.upper
-            if lo is not None and hi is not None and lo > hi:
-                raise ValueError(
-                    f"Joint {self.name!r} limits invalid: lower {lo!r} > upper {hi!r}"
-                )
+            check_limits(self.limits.lower, self.limits.upper)
+
+    def validate_state(self, value: float) -> None:
+        limits = self.limits or JointLimits()
+        check_state(value, self.type, limits.lower, limits.upper)

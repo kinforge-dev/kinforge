@@ -243,3 +243,59 @@ These values:
 - Right-handed coordinate system
 - Cylinders extends along +Z axis
 - Joint frames are at the parent-child interface
+
+## Identity rules
+
+Template names are case sensitive. Bodies and frames share a name scope
+because both become links. Joints and assemblies each have their own scope.
+Each assembly can list a given body or joint once. Reuse the same assembly
+by declaring placements with distinct names.
+
+Local names cannot be empty, start or end with whitespace, or contain
+`/` or `::`. A namespace can contain slash-separated local names such as
+`robots/cart_1`. Omitted, null and empty namespaces retain the existing
+fallback to the instance name. Two placements cannot produce the same
+qualified body or joint name. These checks run before expansion and apply
+to both versions even if a legacy editor schema accepts the document.
+
+For example, placing `simple_arm` twice with instance names `arm1` and
+`arm2` and no explicit namespace produces distinct roots `arm1/arm_base`
+and `arm2/arm_base`. Giving the second placement namespace `arm1` produces
+[KF303](diagnostics.md) at `/instances/1/namespace` with a related pointer
+to `/instances/0/name`.
+
+## Assembly scope
+
+Compilation checks every declared assembly, including unused ones, before
+expanding instances. Each selected joint must connect two bodies in that
+assembly. The declared root must belong to it, have no incoming joint and
+reach all of its bodies by following parent-to-child edges. A reference
+elsewhere in the document cannot satisfy a missing local member.
+
+Each placement keeps its own root. Reusing an assembly or composing multiple
+assemblies does not impose one root across the world. With no placements,
+Kinforge still validates declared assemblies and compiles the implicit
+model without adding a namespace or instance. The SDF exporter requires an
+explicit instance.
+
+## Numeric rules for the legacy profile
+
+The runtime applies this profile to both `0.1` and `1.0`. The released JSON
+schemas are unchanged. All supplied numbers must be finite, including pose
+components, scales, bounds and initial values.
+
+- Box dimensions, radii and cylinder lengths must be positive. Mesh scales
+  retain their signs.
+- Use positive mass in kilograms for dynamic bodies. Both versions allow
+  zero for compatibility with static models. Zero does not set a simulator
+  static flag. With mass omitted, SDF uses 1 kg and URDF omits the inertial
+  element.
+- Revolute and prismatic joints require an axis. Fixed joints can omit it.
+  Every supplied axis must have a finite Euclidean norm greater than
+  `1e-12`. Kinforge preserves the supplied components without normalizing
+  them. Supply a unit vector for targets that require one.
+- Limits are inclusive. Equal limits lock the position. An omitted bound
+  leaves that side unconstrained, while zero is a real bound.
+- Version `1.0` initial positions use local movable joint names from the
+  selected assembly. Positions must respect both supplied bounds. Omission
+  leaves the position unspecified. Fixed joints have no position to set.

@@ -3,16 +3,16 @@
 import logging
 from pathlib import Path
 from typing import Optional, cast
-from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
+from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
-from kinforge.compiler.compiled import CompiledInstance, CompiledModel
-from kinforge.errors import ExportError
+from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
+from kinforge.errors import Diagnostic, ExportError
+from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.model.body import Body, Geometry
-from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
-from kinforge.utils.ordering import sorted_items, stable_sort
-from kinforge.utils.transforms import rpy_str, xyz_str
+from kinforge.utils.ordering import stable_sort
+from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
 logger = logging.getLogger(__name__)
 
@@ -42,20 +42,12 @@ def export_sdf(
     Raises:
         ExportError: If the model is invalid or export fails
     """
-    # Validate output path
-    out_path_obj = Path(out_path)
-    if out_path_obj.exists() and not out_path_obj.is_file():
-        raise ExportError(f"Output path exists but is not a file: {out_path}")
+    write_artifacts({Path(out_path): render_sdf(model, world_name)})
 
-    # Ensure parent directory exists
-    out_path_obj.parent.mkdir(parents=True, exist_ok=True)
 
-    # Validate model
+def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
     _validate_model(model)
-
     instances = list(model.instances.values())
-    if not instances:
-        raise ExportError("CompiledModel has no instances to export")
 
     sdf = Element("sdf", version="1.8")
 
@@ -74,11 +66,7 @@ def export_sdf(
         for inst in sorted_instances:
             _export_instance_model(world, model, cast(CompiledInstance, inst))
 
-    # Write with error handling
-    try:
-        ElementTree(sdf).write(out_path, encoding="utf-8", xml_declaration=True)
-    except OSError as e:
-        raise ExportError(f"Failed to write SDF to {out_path}: {e}") from e
+    return xml_bytes(sdf)
 
 
 # ============================================================
@@ -92,7 +80,18 @@ def _validate_model(model: CompiledModel) -> None:  # noqa: C901
         raise ExportError("CompiledModel has no bodies")
 
     if not model.instances:
-        raise ExportError("CompiledModel has no instances")
+        issue = Diagnostic(
+            "/instances",
+            "KF401",
+            "CompiledModel has no instances for SDF",
+            remedy="Declare an assembly and instance or use URDF for an implicit tree.",
+        )
+        raise ExportError(diagnostics=(issue,))
+
+    try:
+        model.validate()
+    except ValueError as exc:
+        raise ExportError(str(exc)) from exc
 
     # Validate instance names
     for inst_name, inst in model.instances.items():
@@ -100,25 +99,11 @@ def _validate_model(model: CompiledModel) -> None:  # noqa: C901
         if inst.namespace is not None and inst.namespace != "":
             validate_sdf_name(inst.namespace, f"namespace for instance {inst_name!r}")
 
-    # Validate body names
-    for body_name, body in model.bodies.items():
+    for body_name in model.bodies:
         validate_sdf_name(body_name, "body name")
-        # Validate body itself
-        try:
-            body.validate()
-        except ValueError as e:
-            raise ExportError(f"Invalid body {body_name!r}: {e}") from e
-
-    # Validate joint names and structure
-    for joint_name, joint in model.joints.items():
+    for joint_name in model.joints:
         validate_sdf_name(joint_name, "joint name")
-        try:
-            joint.validate()
-        except ValueError as e:
-            raise ExportError(f"Invalid joint {joint_name!r}: {e}") from e
-
-    # Validate frame names
-    for frame_name, _frame in model.frames.items():
+    for frame_name in model.frames:
         validate_sdf_name(frame_name, "frame name")
 
 
@@ -142,28 +127,18 @@ def _export_instance_model(
     else:
         SubElement(sdf_model, "pose").text = "0 0 0 0 0 0"
 
-    # ----------------
-    # Links (bodies)
-    # ----------------
-    for body_name, body in sorted_items(dict(model.bodies)):
-        link_name = ns_join(inst.namespace, body_name)
-        _emit_link(sdf_model, link_name, cast(Body, body))
+    members = model.members_for(inst.name)
+    links = {
+        key: ns_join(inst.namespace, local)
+        for local, key in sorted(members.bodies.items())
+    }
+    for key, target in links.items():
+        _emit_link(sdf_model, target, model.bodies[key])
 
-    # ----------------
-    # Frames (as fixed links)
-    # ----------------
-    _emit_frames_as_links(sdf_model, model, inst)
+    _emit_frames_as_links(sdf_model, model, inst, members, links)
 
-    # ----------------
-    # Joints
-    # ----------------
-    for joint_name, joint in sorted_items(dict(model.joints)):
-        _emit_joint(
-            sdf_model,
-            ns_join(inst.namespace, joint_name),
-            cast(Joint, joint),
-            inst,
-        )
+    for local, key in sorted(members.joints.items()):
+        _emit_joint(sdf_model, ns_join(inst.namespace, local), model.joints[key], links)
 
 
 # ============================================================
@@ -192,13 +167,13 @@ def _emit_joint(
     sdf_model: Element,
     name: str,
     joint: Joint,
-    inst: CompiledInstance,
+    links: dict[str, str],
 ) -> None:
     """Emit a joint element."""
     j = SubElement(sdf_model, "joint", name=name, type=joint.type)
 
-    SubElement(j, "parent").text = ns_join(inst.namespace, joint.parent)
-    SubElement(j, "child").text = ns_join(inst.namespace, joint.child)
+    SubElement(j, "parent").text = links[joint.parent]
+    SubElement(j, "child").text = links[joint.child]
 
     if joint.origin:
         SubElement(j, "pose").text = (
@@ -214,9 +189,9 @@ def _emit_joint(
             if joint.limits.lower is not None or joint.limits.upper is not None:
                 lim = SubElement(axis, "limit")
                 if joint.limits.lower is not None:
-                    SubElement(lim, "lower").text = str(joint.limits.lower)
+                    SubElement(lim, "lower").text = number_str(joint.limits.lower)
                 if joint.limits.upper is not None:
-                    SubElement(lim, "upper").text = str(joint.limits.upper)
+                    SubElement(lim, "upper").text = number_str(joint.limits.upper)
 
 
 # ============================================================
@@ -228,15 +203,17 @@ def _emit_frames_as_links(
     sdf_model: Element,
     model: CompiledModel,
     inst: CompiledInstance,
+    members: InstanceMembers,
+    links: dict[str, str],
 ) -> None:
-    """Emit frames as zero-mass links with fixed joints."""
-    for frame_name, frame in sorted_items(dict(model.frames)):
-        fname = ns_join(inst.namespace, frame_name)
+    """Emit this instance's frames as links with fixed joints."""
+    for local, key in sorted(members.frames.items()):
+        frame = model.frames[key]
+        fname = ns_join(inst.namespace, local)
 
-        # Create a zero-mass link for the frame
         link = SubElement(sdf_model, "link", name=fname)
         inertial = SubElement(link, "inertial")
-        SubElement(inertial, "mass").text = str(DEFAULT_FRAME_MASS)
+        SubElement(inertial, "mass").text = number_str(DEFAULT_FRAME_MASS)
 
         # Create a fixed joint to attach the frame
         # Use unique separator to avoid collision with user names
@@ -246,12 +223,9 @@ def _emit_frames_as_links(
             name=f"{fname}::frame_fixed",
             type="fixed",
         )
-        SubElement(j, "parent").text = ns_join(
-            inst.namespace, cast(Frame, frame).attached_to
-        )
+        SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
 
-        frame = cast(Frame, frame)
         if frame.pose is not None:
             SubElement(j, "pose").text = (
                 f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
@@ -276,7 +250,7 @@ def _emit_inertial(link: Element, body: Body) -> None:
             f"Body {body.name!r} has no mass specified, defaulting to {mass} kg"
         )
 
-    SubElement(inertial, "mass").text = str(mass)
+    SubElement(inertial, "mass").text = number_str(mass)
 
 
 # ============================================================
@@ -341,14 +315,14 @@ def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> N
                 f"Cylinder geometry for body {body_name!r} missing radius or length"
             )
         cyl = SubElement(geometry_el, "cylinder")
-        SubElement(cyl, "radius").text = str(geom.radius)
-        SubElement(cyl, "length").text = str(geom.length)
+        SubElement(cyl, "radius").text = number_str(geom.radius)
+        SubElement(cyl, "length").text = number_str(geom.length)
 
     elif geom.type == "sphere":
         if geom.radius is None:
             raise ExportError(f"Sphere geometry for body {body_name!r} missing radius")
         sph = SubElement(geometry_el, "sphere")
-        SubElement(sph, "radius").text = str(geom.radius)
+        SubElement(sph, "radius").text = number_str(geom.radius)
 
     elif geom.type == "mesh":
         if not geom.uri:

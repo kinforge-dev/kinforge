@@ -17,11 +17,12 @@ frames to fixed joints and links. The industrial arm's nonzero defaults live
 in the sidecar keyed by instance name, independent of the XML namespace.
 Changing shoulder pitch from 0.7 to 0.25 changes only that JSON value.
 
-## Known 1.1.1 behavior
+## Compatibility notes
 
 - Implicit models have no SDF instance. The CLI rejects them.
-- SDF repeats prefixes (`arm1/arm1/arm_base`) and includes both arms in
-  each model. Each model should own only its own two bodies and tool (#18).
+- SDF now uses a single namespace and exports only each placement's own
+  members (#18). [Ownership tests](../test_ownership.py) check counts and
+  endpoints against source assemblies independently of the saved XML.
 - The dual-arm URDF records two roots in one robot (#36). It is a regression
   sample, unsuitable for a consumer that requires one connected tree.
 
