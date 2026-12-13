@@ -5,13 +5,12 @@ from pathlib import Path
 from typing import Optional, cast
 from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
 
-from kinforge.compiler.compiled import CompiledInstance, CompiledModel
+from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
 from kinforge.errors import Diagnostic, ExportError
 from kinforge.model.body import Body, Geometry
-from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
-from kinforge.utils.ordering import sorted_items, stable_sort
+from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import rpy_str, xyz_str
 
 logger = logging.getLogger(__name__)
@@ -133,28 +132,18 @@ def _export_instance_model(
     else:
         SubElement(sdf_model, "pose").text = "0 0 0 0 0 0"
 
-    # ----------------
-    # Links (bodies)
-    # ----------------
-    for body_name, body in sorted_items(dict(model.bodies)):
-        link_name = ns_join(inst.namespace, body_name)
-        _emit_link(sdf_model, link_name, cast(Body, body))
+    members = model.members_for(inst.name)
+    links = {
+        key: ns_join(inst.namespace, local)
+        for local, key in sorted(members.bodies.items())
+    }
+    for key, target in links.items():
+        _emit_link(sdf_model, target, model.bodies[key])
 
-    # ----------------
-    # Frames (as fixed links)
-    # ----------------
-    _emit_frames_as_links(sdf_model, model, inst)
+    _emit_frames_as_links(sdf_model, model, inst, members, links)
 
-    # ----------------
-    # Joints
-    # ----------------
-    for joint_name, joint in sorted_items(dict(model.joints)):
-        _emit_joint(
-            sdf_model,
-            ns_join(inst.namespace, joint_name),
-            cast(Joint, joint),
-            inst,
-        )
+    for local, key in sorted(members.joints.items()):
+        _emit_joint(sdf_model, ns_join(inst.namespace, local), model.joints[key], links)
 
 
 # ============================================================
@@ -183,13 +172,13 @@ def _emit_joint(
     sdf_model: Element,
     name: str,
     joint: Joint,
-    inst: CompiledInstance,
+    links: dict[str, str],
 ) -> None:
     """Emit a joint element."""
     j = SubElement(sdf_model, "joint", name=name, type=joint.type)
 
-    SubElement(j, "parent").text = ns_join(inst.namespace, joint.parent)
-    SubElement(j, "child").text = ns_join(inst.namespace, joint.child)
+    SubElement(j, "parent").text = links[joint.parent]
+    SubElement(j, "child").text = links[joint.child]
 
     if joint.origin:
         SubElement(j, "pose").text = (
@@ -219,12 +208,14 @@ def _emit_frames_as_links(
     sdf_model: Element,
     model: CompiledModel,
     inst: CompiledInstance,
+    members: InstanceMembers,
+    links: dict[str, str],
 ) -> None:
-    """Emit frames as zero-mass links with fixed joints."""
-    for frame_name, frame in sorted_items(dict(model.frames)):
-        fname = ns_join(inst.namespace, frame_name)
+    """Emit this instance's frames as links with fixed joints."""
+    for local, key in sorted(members.frames.items()):
+        frame = model.frames[key]
+        fname = ns_join(inst.namespace, local)
 
-        # Create a zero-mass link for the frame
         link = SubElement(sdf_model, "link", name=fname)
         inertial = SubElement(link, "inertial")
         SubElement(inertial, "mass").text = str(DEFAULT_FRAME_MASS)
@@ -237,12 +228,9 @@ def _emit_frames_as_links(
             name=f"{fname}::frame_fixed",
             type="fixed",
         )
-        SubElement(j, "parent").text = ns_join(
-            inst.namespace, cast(Frame, frame).attached_to
-        )
+        SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
 
-        frame = cast(Frame, frame)
         if frame.pose is not None:
             SubElement(j, "pose").text = (
                 f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
