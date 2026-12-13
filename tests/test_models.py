@@ -332,7 +332,7 @@ class TestKinematicGraph:
             graph.validate()
 
     def test_cycle_detection(self):
-        """Test that cycles may be detected depending on traversal."""
+        """Reject rootless cycles and report the actual joint path."""
         bodies = {
             "base": Body(name="base", mass=10.0),
             "link1": Body(name="link1", mass=5.0),
@@ -344,20 +344,11 @@ class TestKinematicGraph:
             "j3": Joint(name="j3", type="fixed", parent="link2", child="base"),  # Cycle
         }
         graph = KinematicGraph(bodies=bodies, joints=joints)
-        # Cycle detection only works when there's a root to traverse from
-        # In this case, there's no root (all bodies have incoming edges)
-        # so validation passes but this is an invalid graph structure
-        try:
+        with pytest.raises(ValueError, match="Cycle detected") as exc:
             graph.validate()
-        except ValueError:
-            pass  # Cycle may or may not be detected depending on implementation
+        assert "base -[j1]-> link1 -[j2]-> link2 -[j3]-> base" in str(exc.value)
 
     def test_multiple_parents(self):
-        """Test graph with multiple parents (tree structure)."""
-        # This is actually valid - a child can only have one parent via joints
-        # but multiple bodies can have the same child in theory if we consider
-        # it a multi-parent scenario. However, kinematically this would be a closed loop.
-        # Since validation doesn't explicitly check for this, we test that it doesn't crash
         bodies = {
             "base": Body(name="base", mass=10.0),
             "link1": Body(name="link1", mass=5.0),
@@ -368,12 +359,8 @@ class TestKinematicGraph:
             "j2": Joint(name="j2", type="fixed", parent="link1", child="link2"),
         }
         graph = KinematicGraph(bodies=bodies, joints=joints)
-        # This may or may not raise - depends on implementation
-        # Just test it doesn't crash badly
-        try:
+        with pytest.raises(ValueError, match="Multiple parents.*link2.*j1.*j2"):
             graph.validate()
-        except ValueError:
-            pass  # Acceptable
 
     def test_require_single_root(self):
         """Test the require_single_root method."""
