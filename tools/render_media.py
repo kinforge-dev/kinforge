@@ -26,8 +26,10 @@ from __future__ import annotations
 
 import argparse
 import io
+import math
 import socket
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -52,6 +54,7 @@ GIF_COLORS = 64
 GIF_FRAME_MS = 60
 MARGIN = 24
 EXAMPLES = {"industrial": "industrial_arm", "dual": "dual_arm"}
+DEMOS = [*EXAMPLES, "ur5e"]
 
 
 def _free_port() -> int:
@@ -99,9 +102,10 @@ def _grab(client, camera) -> Image.Image:
     return page.convert("RGB")
 
 
-def _capture(name: str, out: Path, playwright, gif: bool) -> None:
-    model = _compile_file(str(ROOT / "examples" / f"{name}.json"))
-    viewer = Viewer(model, port=_free_port())
+def _frames(
+    viewer: Viewer, camera, poses: list[dict[str, float]], playwright
+) -> list[Image.Image]:
+    """Render ``poses`` (qualified joint positions) in headless Chromium."""
     browser = playwright.chromium.launch(args=BROWSER_ARGS)
     try:
         page = browser.new_page(viewport={"width": 800, "height": 600})
@@ -111,24 +115,31 @@ def _capture(name: str, out: Path, playwright, gif: bool) -> None:
                 break
             time.sleep(0.2)
         client = next(iter(viewer.server.get_clients().values()))
-        camera = camera_for(build_scene(model))
-        target = initial_state(model)
-        ramp = [i / STEPS for i in range(STEPS + 1)] if (gif and target) else [1.0]
-        frames = []
         # The first renders can come back before lights and meshes settle.
         for _ in range(3):
             _grab(client, camera)
-        for s in ramp:
-            viewer.apply({k: s * v for k, v in target.items()})
+        frames = []
+        for pose in poses:
+            viewer.apply(pose)
             frames.append(_grab(client, camera))
-        if not target:
-            viewer.apply({})
+        return frames
     finally:
         browser.close()
-        viewer.close()
+
+
+def _write(
+    name: str,
+    frames: list[Image.Image],
+    out: Path,
+    still: int,
+    width: int | None = None,
+) -> None:
     box = _crop_box(frames)
     frames = [f.crop(box) for f in frames]
-    frames[-1].save(out / f"{name}.png", optimize=True)
+    if width is not None and frames[0].width > width:
+        height = round(frames[0].height * width / frames[0].width)
+        frames = [f.resize((width, height), Image.Resampling.LANCZOS) for f in frames]
+    frames[still].save(out / f"{name}.png", optimize=True)
     if len(frames) > 1:
         loop = frames + frames[-2:0:-1]
         palette = frames[len(frames) // 2].quantize(
@@ -151,10 +162,75 @@ def _capture(name: str, out: Path, playwright, gif: bool) -> None:
     print(f"wrote {name}: {', '.join(p.name for p in sorted(out.glob(name + '.*')))}")
 
 
+def _capture(name: str, out: Path, playwright, gif: bool) -> None:
+    model = _compile_file(str(ROOT / "examples" / f"{name}.json"))
+    viewer = Viewer(model, port=_free_port())
+    try:
+        target = initial_state(model)
+        ramp = [i / STEPS for i in range(STEPS + 1)] if (gif and target) else [1.0]
+        poses = [{k: s * v for k, v in target.items()} for s in ramp]
+        frames = _frames(viewer, camera_for(build_scene(model)), poses, playwright)
+    finally:
+        viewer.close()
+    _write(name, frames, out, still=-1)
+
+
+# A smooth loop through the UR5e's range: (low, high, phase in turns).
+UR5E_MOTION = {
+    "shoulder_pan_joint": (-0.9, 0.9, 0.0),
+    "shoulder_lift_joint": (-1.9, -1.0, 0.25),
+    "elbow_joint": (0.8, 2.0, 0.5),
+    "wrist_1_joint": (-2.1, -1.0, 0.75),
+    "wrist_2_joint": (-1.9, -1.2, 0.1),
+    "wrist_3_joint": (-1.2, 1.2, 0.4),
+}
+UR5E_FRAMES = 40
+UR5E_WIDTH = 560
+
+
+def _ur5e(out: Path, playwright, cache: Path | None) -> None:
+    sys.path.insert(0, str(ROOT / "tools"))
+    import ur5e
+
+    from kinforge.viewer.inputs import load_urdf
+
+    with tempfile.TemporaryDirectory() as scratch:
+        urdf, packages = ur5e.prepare(cache or Path(scratch))
+        view = load_urdf(urdf, packages)
+        viewer = Viewer(
+            view.model, port=_free_port(), origins=view.origins, resolver=view.resolver
+        )
+        try:
+            poses = []
+            for i in range(UR5E_FRAMES):
+                turn = i / UR5E_FRAMES
+                poses.append(
+                    {
+                        joint: low
+                        + (high - low)
+                        * (0.5 + 0.5 * math.sin(2 * math.pi * (turn + phase)))
+                        for joint, (low, high, phase) in UR5E_MOTION.items()
+                    }
+                )
+            camera = camera_for(build_scene(view.model, origins=view.origins))
+            frames = _frames(viewer, camera, poses, playwright)
+        finally:
+            viewer.close()
+    _write("ur5e", frames, out, still=UR5E_FRAMES // 4, width=UR5E_WIDTH)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "docs" / "assets")
-    parser.add_argument("--only", choices=list(EXAMPLES), default=None)
+    parser.add_argument("--only", choices=DEMOS, default=None)
+    parser.add_argument(
+        "--ur5e",
+        action="store_true",
+        help="also render the UR5e (downloads the description; needs xacro)",
+    )
+    parser.add_argument(
+        "--cache", type=Path, default=None, help="where to keep the UR5e download"
+    )
     parser.add_argument(
         "--html", action="store_true", help="also write industrial_arm.html"
     )
@@ -167,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
             _capture("industrial_arm", args.out, playwright, gif=True)
         if args.only in (None, "dual"):
             _capture("dual_arm", args.out, playwright, gif=False)
+        if args.only == "ur5e" or (args.only is None and args.ur5e):
+            _ur5e(args.out, playwright, args.cache)
     if args.html:
         model = _compile_file(str(ROOT / "examples" / "industrial_arm.json"))
         export_html(model, args.out / "industrial_arm.html")

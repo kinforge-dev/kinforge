@@ -302,8 +302,15 @@ def _add_view(sub) -> None:
         help="Show a model in 3D in a browser (needs kinforge[viewer])",
         parents=[_common()],
     )
-    v.add_argument("input", help="Input JSON file")
+    v.add_argument("input", help="Input JSON file, or a pre-expanded .urdf file")
     v.add_argument("--port", type=int, default=8080, help="Viewer port (default 8080)")
+    v.add_argument(
+        "--package",
+        action="append",
+        default=[],
+        metavar="NAME=DIR",
+        help="Directory for package://NAME/ mesh URIs (repeatable)",
+    )
     v.add_argument(
         "--html",
         metavar="OUT",
@@ -314,15 +321,35 @@ def _add_view(sub) -> None:
 
 
 def _run_view(args) -> int:
-    from kinforge.viewer import viser_app
+    from kinforge.viewer import inputs, viser_app
+    from kinforge.viewer.meshes import parse_packages
 
-    compiled = _compile_file(args.input)
+    try:
+        packages = parse_packages(args.package)
+    except ValueError as exc:
+        print(f"kinforge view: error: --package {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if Path(args.input).suffix.lower() == ".urdf":
+        view = inputs.load_urdf(args.input, packages)
+        if view.skipped:
+            logger.info(
+                f"{view.skipped} URDF items outside Kinforge's subset were skipped"
+            )
+    else:
+        source = Path(args.input)
+        view = inputs.ViewInput(
+            _compile_file(args.input), None, inputs.mesh_resolver(source, packages)
+        )
     try:
         if args.html:
-            viser_app.export_html(compiled, args.html)
+            viser_app.export_html(
+                view.model, args.html, origins=view.origins, resolver=view.resolver
+            )
             print(f"Wrote {args.html}")
         else:
-            viser_app.serve(compiled, port=args.port)
+            viser_app.serve(
+                view.model, port=args.port, origins=view.origins, resolver=view.resolver
+            )
     except viser_app.ViewerUnavailable as exc:
         print(exc, file=sys.stderr)
         return EXIT_USAGE
