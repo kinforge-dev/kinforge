@@ -1,117 +1,74 @@
-# GitHub Actions Workflows
+# Kinforge checks
 
-This directory contains GitHub Actions workflows for CI/CD automation.
+[CI](ci.yml) runs on pull requests and pushes to main or master, and every
+Monday at 06:00 UTC with freshly resolved dependencies. Jobs use read-only
+repository access, no saved checkout credentials and no publishing secrets.
+New pushes cancel obsolete PR checks. The matrix keeps running after failures.
 
-## Workflows
+## Reproduce locally
 
-### 1. **CI (`ci.yml`)**
-**Triggers:** Pull requests and pushes to main/master
-
-**Jobs:**
-- **Test**: Runs pytest on Python 3.10, 3.11, 3.12
-  - Executes full test suite
-  - Generates coverage report
-  - Uploads to Codecov (Python 3.11 only)
-
-- **Lint**: Runs pre-commit hooks
-  - black (code formatting)
-  - isort (import sorting)
-  - flake8 (linting)
-  - bandit (security)
-  - autoflake (unused imports)
-
-- **Build**: Builds the package
-  - Creates wheel and sdist
-  - Validates with twine
-
-- **Integration**: Tests CLI and examples
-  - Verifies all example files can be exported
-  - Tests kinforge CLI commands
-
-### 2. **Coverage (`coverage.yml`)**
-**Triggers:** Pull requests and pushes to main/master
-
-**Jobs:**
-- Generates comprehensive coverage reports
-- Creates HTML, XML, and JSON coverage reports
-- Posts coverage comment on PRs
-- Uploads to Codecov
-- Minimum coverage thresholds:
-  - Green: 75%
-  - Orange: 60%
-
-### 3. **Security (`security.yml`)**
-**Triggers:** Pull requests, pushes to main/master, weekly schedule
-
-**Jobs:**
-- **Bandit**: Security vulnerability scanning
-- **Dependency Review**: Checks dependency changes in PRs
-- **Safety**: Checks for known security vulnerabilities in dependencies
-
-### 4. **Code Quality (`code-quality.yml`)**
-**Triggers:** Pull requests and pushes to main/master
-
-**Jobs:**
-- **Type Check**: Runs mypy for type checking
-- **Complexity**: Analyzes code complexity with radon
-  - Cyclomatic complexity
-  - Maintainability index
-- **Line Count**: Reports code metrics
-- **Documentation**: Checks docstrings with pydocstyle
-
-### 5. **Release (`release.yml`)**
-**Triggers:** Version tags (v*.*.*)
-
-**Jobs:**
-- Runs full test suite before release
-- Builds package
-- Publishes to Test PyPI (optional)
-- Publishes to PyPI
-- Creates GitHub release with artifacts
-
-## Setup Requirements
-
-### Secrets
-Add these secrets in GitHub repository settings:
-
-- `PYPI_API_TOKEN`: PyPI API token for publishing
-- `TEST_PYPI_API_TOKEN`: Test PyPI API token (optional)
-- `CODECOV_TOKEN`: Codecov token (optional, for private repos)
-
-### Branch Protection
-Recommended settings for main/master:
-- Require status checks to pass before merging
-- Required checks:
-  - `Test Python 3.11`
-  - `Lint and Format Check`
-  - `Build Package`
-  - `Integration Tests`
-- Require branches to be up to date
-
-## Local Testing
-
-Run the same checks locally before pushing:
+Start in the repository root with a fresh virtual environment for each Python
+version. Run the same suite on CPython 3.10 through 3.15.
 
 ```bash
-# Run tests
-pytest tests/ --cov=kinforge --cov-report=term-missing -v
-
-# Run pre-commit
-pre-commit run --all-files
-
-# Build package
-python -m build
-
-# Test CLI
-kinforge build examples/simple_arm.json --out /tmp/test.sdf
+python -m pip install -e ".[test]"
+python -m pytest tests -q --junitxml=reports/tests.xml \
+  --cov=kinforge --cov-branch --cov-report=term-missing \
+  --cov-report=json:reports/coverage.json --cov-report=xml:reports/coverage.xml \
+  --cov-report=html:reports/html
+git diff --exit-code -- tests/golden
+test -z "$(git status --porcelain -- tests/golden)"
+python scripts/check_coverage.py reports/coverage.json
 ```
 
-## Workflow Status Badges
+Download the per-interpreter reports from the Actions run for 14 days.
+JUnit records failures. Coverage JSON, XML and HTML show missing lines and
+branches. Expected fixtures are [reviewed separately](../../tests/fixtures/README.md).
 
-Add these to your README.md:
+At the KF-004 baseline, 150 tests covered 803 of 851 statements and 252 of
+306 branches on Python 3.12 with completion installed. Minimums are 94% and
+82% respectively, checked before rounding. Most uncovered paths are in the
+v0 parser, v0 compiler and SDF exporter.
 
-```markdown
-![CI](https://github.com/kinforge-dev/kinforge/workflows/CI/badge.svg)
-![Coverage](https://codecov.io/gh/kinforge-dev/kinforge/branch/main/graph/badge.svg)
-![Security](https://github.com/kinforge-dev/kinforge/workflows/Security/badge.svg)
+Run lint, strict typing and security checks on Python 3.12.
+
+```bash
+python -m pip install -e . -r .github/quality.txt
+pre-commit run --all-files --show-diff-on-failure
+python -m mypy
+radon cc kinforge -a -s
+radon mi kinforge -s
+python -m pip install bandit==1.9.4 pip-audit==2.10.1
+bandit -r kinforge -ll
+bash scripts/audit-dependencies.sh
 ```
+
+Mypy checks the model, utilities, error classes, compiler and parser
+specified in pyproject.toml. Bandit checks production code. The dependency
+audit resolves runtime and completion packages in a separate environment.
+
+Check installed archives and the example CLI on Python 3.10 and 3.15.
+
+```bash
+python -m pip install build twine
+bash scripts/check-distributions.sh
+python -m pip install ".[completion]"
+out=$(mktemp -d)
+for input in examples/*.json; do
+  kinforge build "$input" --out "$out/$(basename "$input" .json).sdf"
+done
+```
+
+These are offline model compilation checks. They do not establish ROS,
+libsdformat or Gazebo compatibility.
+
+## Repository settings
+
+Require the **Required checks** status from GitHub Actions on the default
+branch. It checks the result of every matrix and job, including skipped and
+cancelled jobs. Require PRs, resolved conversations and up-to-date branches.
+Block force pushes and deletion. A self-review is a comment, so requiring
+an approving review also requires another contributor.
+
+[Release](release.yml) is separate. Pushing a version tag can publish packages
+using the configured PyPI credentials. Never push a tag to test CI.

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, List, Optional, Tuple, cast
+from typing import Dict, List, Optional, Tuple
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
 from kinforge.model.assembly import Assembly
@@ -12,6 +12,7 @@ from kinforge.model.instance import Instance
 from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.joint import Pose as JointPose
+from kinforge.parser import models_v0
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v0 import JointLimits as InputJointLimits
 
@@ -21,7 +22,7 @@ def _ns_name(namespace: str, name: str) -> str:
     return f"{namespace}/{name}" if namespace else name
 
 
-def _build_body_templates(bodies) -> Dict[str, Body]:
+def _build_body_templates(bodies: List[models_v0.Body]) -> Dict[str, Body]:
     body_templates: Dict[str, Body] = {}
     for b in bodies:
         body_templates[b.name] = Body(
@@ -33,7 +34,7 @@ def _build_body_templates(bodies) -> Dict[str, Body]:
     return body_templates
 
 
-def _build_joint_templates(joints) -> Dict[str, Joint]:
+def _build_joint_templates(joints: List[models_v0.Joint]) -> Dict[str, Joint]:
     joint_templates: Dict[str, Joint] = {}
     for j in joints:
         joint_templates[j.name] = Joint(
@@ -42,13 +43,13 @@ def _build_joint_templates(joints) -> Dict[str, Joint]:
             parent=j.parent,
             child=j.child,
             origin=_joint_pose_from_input(j.origin) if j.origin else None,
-            axis=cast(Tuple[float, float, float], tuple(j.axis)) if j.axis else None,
+            axis=_vec3(j.axis),
             limits=_limits_from_input(j.limits) if j.limits else None,
         )
     return joint_templates
 
 
-def _build_frame_templates(frames) -> Dict[str, Frame]:
+def _build_frame_templates(frames: List[models_v0.Frame]) -> Dict[str, Frame]:
     frame_templates: Dict[str, Frame] = {}
     for f in frames:
         frame_templates[f.name] = Frame(
@@ -59,7 +60,7 @@ def _build_frame_templates(frames) -> Dict[str, Frame]:
     return frame_templates
 
 
-def _build_assemblies(assemblies_in) -> Dict[str, Assembly]:
+def _build_assemblies(assemblies_in: List[models_v0.Assembly]) -> Dict[str, Assembly]:
     assemblies: Dict[str, Assembly] = {}
     for a in assemblies_in:
         assemblies[a.name] = Assembly(
@@ -72,7 +73,7 @@ def _build_assemblies(assemblies_in) -> Dict[str, Assembly]:
     return assemblies
 
 
-def _build_instances(instances_in) -> Dict[str, Instance]:
+def _build_instances(instances_in: List[models_v0.Instance]) -> Dict[str, Instance]:
     instances: Dict[str, Instance] = {}
     for inst in instances_in:
         instances[inst.name] = Instance(
@@ -246,36 +247,43 @@ def _compile_implicit(
 # --------------------------
 
 
-def _geom_from_input(g) -> Geometry:
+def _vec3(values: Optional[List[float]]) -> Optional[Tuple[float, float, float]]:
+    if values is None:
+        return None
+    x, y, z = values
+    return x, y, z
+
+
+def _geom_from_input(g: models_v0.Geometry) -> Geometry:
     # input Geometry is pydantic model with list vectors
     return Geometry(
         type=g.type,
-        size=tuple(g.size) if g.size else None,
+        size=_vec3(g.size),
         radius=g.radius,
         length=g.length,
         uri=g.uri,
-        scale=tuple(g.scale) if getattr(g, "scale", None) else None,
+        scale=_vec3(g.scale),
     )
 
 
-def _joint_pose_from_input(p) -> JointPose:
+def _joint_pose_from_input(p: models_v0.Pose) -> JointPose:
     return JointPose(
-        xyz=tuple(p.xyz) if p.xyz else None,
-        rpy=tuple(p.rpy) if p.rpy else None,
+        xyz=_vec3(p.xyz),
+        rpy=_vec3(p.rpy),
     )
 
 
-def _frame_pose_from_input(p) -> FramePose:
+def _frame_pose_from_input(p: models_v0.Pose) -> FramePose:
     return FramePose(
-        xyz=tuple(p.xyz) if p.xyz else None,
-        rpy=tuple(p.rpy) if p.rpy else None,
+        xyz=_vec3(p.xyz),
+        rpy=_vec3(p.rpy),
     )
 
 
-def _instance_pose_from_input(p) -> InstancePose:
+def _instance_pose_from_input(p: models_v0.Pose) -> InstancePose:
     return InstancePose(
-        xyz=tuple(p.xyz) if p.xyz else None,
-        rpy=tuple(p.rpy) if p.rpy else None,
+        xyz=_vec3(p.xyz),
+        rpy=_vec3(p.rpy),
     )
 
 

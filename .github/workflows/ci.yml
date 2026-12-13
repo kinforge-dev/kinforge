@@ -2,144 +2,135 @@ name: CI
 
 on:
   pull_request:
-    branches: ["main", "master"]
+    branches: [main, master]
   push:
-    branches: ["main", "master"]
+    branches: [main, master]
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
-  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-    name: Test Python ${{ matrix.python-version }}
+    name: Test Python ${{ matrix.python }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
-
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: "pip"
-
-      - name: Install dependencies
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[test]"
+      - name: Run core suite with branch coverage
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          pip install pytest pytest-cov
-
-      - name: Run tests with coverage
-        run: |
-          pytest tests/ --cov=kinforge --cov-report=xml --cov-report=term-missing -v
-
+          python -VV
+          python -m pytest tests -q --junitxml=reports/tests.xml \
+            --cov=kinforge --cov-branch --cov-report=term-missing \
+            --cov-report=json:reports/coverage.json --cov-report=xml:reports/coverage.xml \
+            --cov-report=html:reports/html
       - name: Verify golden files were untouched
         if: always()
-        run: git diff --exit-code -- tests/golden
-
-      - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.11'
-        uses: codecov/codecov-action@v4
+        run: |
+          git diff --exit-code -- tests/golden
+          test -z "$(git status --porcelain -- tests/golden)"
+      - name: Check coverage floors
+        run: python scripts/check_coverage.py reports/coverage.json
+      - name: Retain test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          file: ./coverage.xml
-          fail_ci_if_error: false
+          name: reports-${{ matrix.python }}
+          path: reports/
+          retention-days: 14
+          if-no-files-found: error
 
-  lint:
+  quality:
     name: Lint and Format Check
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-          cache: "pip"
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          pip install pre-commit
-
-      - name: Cache pre-commit
-        uses: actions/cache@v4
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
-          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-
-      - name: Run pre-commit
+          key: pre-commit-${{ runner.os }}-3.12-${{ hashFiles('.pre-commit-config.yaml', '.github/quality.txt') }}
+      - run: python -m pip install -e . -r .github/quality.txt
+      - run: pre-commit run --all-files --show-diff-on-failure
+      - run: python -m mypy
+      - name: Documentation and metrics
         run: |
-          pre-commit run --all-files --show-diff-on-failure
+          test -s README.md && test -s examples/README.md
+          radon cc kinforge -a -s >> "$GITHUB_STEP_SUMMARY"
+          radon mi kinforge -s >> "$GITHUB_STEP_SUMMARY"
+          git ls-files -z '*.py' | xargs -0 wc -l >> "$GITHUB_STEP_SUMMARY"
 
-  build:
-    name: Build Package
+  package:
+    name: Installed artifacts on ${{ matrix.python }}
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.15"]
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.11"
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install build twine
-
-      - name: Build package
-        run: |
-          python -m build
-
-      - name: Check package with twine
-        run: |
-          twine check dist/*
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          name: dist
-          path: dist/
-
-  integration:
-    name: Integration Tests
-    runs-on: ubuntu-latest
-    needs: [test, lint]
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install package
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install build twine
+      - run: bash scripts/check-distributions.sh
+      - name: Compile every example
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-
-      - name: Test CLI
-        run: |
-          kinforge build examples/simple_arm.json --out /tmp/simple_arm.sdf
-          test -f /tmp/simple_arm.sdf
-
-      - name: Test all examples
-        run: |
-          for example in examples/*.json; do
-            echo "Testing $example"
-            kinforge build "$example" --out "/tmp/$(basename $example .json).sdf"
+          python -m pip install ".[completion]"
+          for input in examples/*.json; do
+            output="$RUNNER_TEMP/$(basename "$input" .json).sdf"
+            kinforge build "$input" --out "$output"
+            test -s "$output"
           done
 
-      - name: Verify SDF outputs
-        run: |
-          ls -lh /tmp/*.sdf
-          echo "All examples exported successfully!"
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install bandit==1.9.4 pip-audit==2.10.1
+      - run: bandit -r kinforge -ll
+      - run: bash scripts/audit-dependencies.sh
+
+  required:
+    name: Required checks
+    needs: [test, quality, package, security]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: test "$RESULTS" = 'success,success,success,success'

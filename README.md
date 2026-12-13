@@ -1,5 +1,7 @@
 # Kinforge
 
+[![CI](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml/badge.svg)](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml)
+
 Kinforge is a compiler that generates robot and world models
 (SDF / URDF) from structured, versioned JSON specifications.
 
