@@ -63,7 +63,7 @@ def test_sdf_membership_and_endpoints(tmp_path, source, counts):
             if frame["attached_to"] in asm["bodies"]:
                 key = prefix + frame["name"]
                 links.add(key)
-                edges[key + "::frame_fixed"] = (prefix + frame["attached_to"], key)
+                edges[key + "__fixed"] = (prefix + frame["attached_to"], key)
         assert (len(model.findall("link")), len(model.findall("joint"))) == counts[
             inst["name"]
         ]
