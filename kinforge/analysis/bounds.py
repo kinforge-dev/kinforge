@@ -8,7 +8,7 @@ from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
-from kinforge.model.body import Geometry
+from kinforge.model.body import Geometry, geometry_origin
 from kinforge.model.pose import Transform, Vec3
 
 _CONVENTION = "link-centered-box-sphere-positive-z-cylinder"
@@ -110,7 +110,7 @@ def _primitive_aabb(geometry: Geometry, transform: Transform, padding: float) ->
     ):
         half_length = geometry.length / 2
         radius = geometry.radius
-        center = transform.apply_point((0, 0, half_length))
+        center = transform.apply_point(geometry_origin(geometry) or (0.0, 0.0, 0.0))
 
         def cylinder_extent(row: Vec3) -> float:
             # The disk projects along the local X and Y coefficients.

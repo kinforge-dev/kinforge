@@ -378,11 +378,11 @@ One rule applies to every exporter: a **cylinder starts at the link origin and
 extends along +Z** (from `z = 0` to `z = length`), and **boxes and spheres are
 centred** on the link origin. No geometry is shifted by the name of its link.
 
-This is the decided rule. **The exporters do not apply it yet**: the SDF exporter
-still shifts cylinders by half their length and boxes on links named `base` by
-half their height (capability row KF408), and the URDF exporter applies no shift.
-A follow-up change aligns both exporters and removes the `base` special case.
-Likewise no exporter writes `inertial` or `static` yet; `1.1` documents export
+Both exporters and the world bounds apply this rule
+(`kinforge.model.body.geometry_origin`). SDF writes the offset of a cylinder as a
+visual and collision pose, and URDF as an `<origin>`; boxes, spheres and meshes
+get none. The old SDF shift of boxes on links named `base` is gone.
+No exporter writes `inertial` or `static` yet; `1.1` documents export
 exactly like the same document without those fields.
 
 ### Not covered yet
