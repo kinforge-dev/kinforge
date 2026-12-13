@@ -61,7 +61,7 @@ Kinforge supports shell tab completion via `argcomplete`.
 
 Run `kinforge completion [--shell bash|zsh]` to print the setup lines for your
 shell (detected from `$SHELL` when omitted; bash if unknown). Without
-`argcomplete` installed it prints an install hint and exits 0.
+`argcomplete` installed it also prints an install hint (still exit 0).
 
 ### Bash
 ```bash

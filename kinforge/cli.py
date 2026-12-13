@@ -154,9 +154,7 @@ def _detect_shell() -> str:
 def _run_completion(args) -> int:
     shell = args.shell or _detect_shell()
     if argcomplete is None:
-        print('argcomplete is not installed. Run: pip install "kinforge[completion]"')
-        print("Then run `kinforge completion` again for setup instructions.")
-        return EXIT_OK
+        print('# argcomplete is not installed. Run: pip install "kinforge[completion]"')
     rc = "~/.zshrc" if shell == "zsh" else "~/.bashrc"
     print(f"# Kinforge shell completion ({shell}). Add these lines to {rc}:")
     if shell == "zsh":
