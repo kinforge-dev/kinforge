@@ -17,6 +17,7 @@ from defusedxml.ElementTree import fromstring
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import forward_kinematics
+from kinforge.errors import ExportError
 from kinforge.exporters.sdf import render_sdf
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -144,3 +145,22 @@ def test_frame_without_pose_sits_at_its_attached_link(tmp_path):
     sdf = fromstring(render_sdf(compiled))
     link = sdf.find("world/model/link[@name='right/tool0']")
     assert link.find("pose").text == "0 0 0 0 0 0"
+
+
+@pytest.mark.parametrize("path", EXAMPLES)
+def test_generated_names_have_no_scope_delimiter(path):
+    sdf = fromstring(render_sdf(_compiled(path)))
+    for el in sdf.iter():
+        assert "::" not in (el.get("name") or ""), el.get("name")
+
+
+def test_user_joint_colliding_with_frame_joint_is_rejected(tmp_path):
+    data = json.loads((ROOT / "examples/dual_arm.json").read_text())
+    data["model"]["joints"][0]["name"] = "tool0__fixed"
+    data["assemblies"][0]["joints"] = ["tool0__fixed"]
+    for inst in data["instances"]:
+        inst.pop("initial_joints", None)
+    path = tmp_path / "clash.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ExportError, match="collides"):
+        render_sdf(compile_v1(load_document(path)))

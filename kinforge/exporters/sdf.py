@@ -18,6 +18,7 @@ from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 # Constants for configurable defaults
 DEFAULT_FRAME_MASS = 0.001
 DEFAULT_WORLD_NAME = "generated"
+FRAME_JOINT_SUFFIX = "__fixed"
 
 # ============================================================
 # Public API
@@ -222,6 +223,7 @@ def _emit_frames_as_links(
     links: dict[str, str],
 ) -> None:
     """Emit this instance's frames as links with fixed joints."""
+    joint_names = {ns_join(inst.namespace, local) for local in members.joints}
     for local, key in sorted(members.frames.items()):
         frame = model.frames[key]
         fname = ns_join(inst.namespace, local)
@@ -238,12 +240,15 @@ def _emit_frames_as_links(
 
         # Create a fixed joint to attach the frame
         # Use unique separator to avoid collision with user names
-        j = SubElement(
-            sdf_model,
-            "joint",
-            name=f"{fname}::frame_fixed",
-            type="fixed",
-        )
+        # "::" is the SDF scope delimiter and libsdformat rejects it in names
+        # from SDF 1.8, so use the same suffix as the URDF exporter.
+        joint_name = f"{fname}{FRAME_JOINT_SUFFIX}"
+        if joint_name in joint_names:
+            raise ExportError(
+                f"Joint {joint_name!r} collides with the fixed joint generated "
+                f"for frame {fname!r}. Rename the joint or the frame."
+            )
+        j = SubElement(sdf_model, "joint", name=joint_name, type="fixed")
         SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
 
