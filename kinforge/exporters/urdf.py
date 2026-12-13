@@ -4,6 +4,7 @@ from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
+from kinforge.exporters.capabilities import log_findings, preflight
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
@@ -46,14 +47,14 @@ def _emit_joint(robot: Element, name: str, joint: Joint) -> None:
         SubElement(j, "axis", xyz=xyz_str(joint.axis))
 
     if joint.limits and joint.type in ("revolute", "prismatic"):
-        attrs = {}
+        attrs: dict[str, str] = {}
         if joint.limits.lower is not None:
             attrs["lower"] = number_str(joint.limits.lower)
         if joint.limits.upper is not None:
             attrs["upper"] = number_str(joint.limits.upper)
         attrs.setdefault("effort", "1.0")
         attrs.setdefault("velocity", "1.0")
-        SubElement(j, "limit", **attrs)
+        SubElement(j, "limit", attrib=attrs)
 
 
 def _emit_frame(robot: Element, fname: str, fr: Frame) -> None:
@@ -71,6 +72,7 @@ def export_urdf(model: CompiledModel, out_path: str, robot_name: str = "robot") 
 
 def render_urdf(model: CompiledModel, robot_name: str = "robot") -> bytes:
     model.validate()
+    log_findings(preflight(model, "urdf"))
     robot = Element("robot", name=robot_name)
 
     for name, body in sorted_items(dict(model.bodies)):
@@ -85,12 +87,16 @@ def render_urdf(model: CompiledModel, robot_name: str = "robot") -> bytes:
     return xml_bytes(robot)
 
 
-def _emit_urdf_geometry(parent: Element, geom: Geometry):
+def _emit_urdf_geometry(parent: Element, geom: Geometry) -> None:
     if geom.type == "box":
         SubElement(parent, "box", size=xyz_str(geom.size))
     elif geom.type == "sphere":
+        if geom.radius is None:
+            raise ValueError("Geometry(sphere) requires radius")
         SubElement(parent, "sphere", radius=number_str(geom.radius))
     elif geom.type == "cylinder":
+        if geom.radius is None or geom.length is None:
+            raise ValueError("Geometry(cylinder) requires radius and length")
         SubElement(
             parent,
             "cylinder",
