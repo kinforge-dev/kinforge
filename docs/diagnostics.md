@@ -124,14 +124,17 @@ configuration can disable, re-grade or suppress. Match both families with
 | KFL508 | Warning | A box, sphere or cylinder has a scale other than (1, 1, 1); both exporters ignore it |
 | KFL509 | Warning | A mesh scale has a zero or negative component |
 | KFL510 | Warning | Visual and collision primitives on one body differ in axis-aligned extent by more than `max_extent_ratio`, default 1.5. Meshes are skipped because their bounds are unavailable |
+| KFL511 | Warning | A box, sphere or cylinder has an extent along a link axis below `min_dimension` (default 0.001 m) or above `max_dimension` (default 50 m), for example millimetres written as metres. Meshes are skipped |
+| KFL512 | Warning | A visual or collision mesh has no measurable bounds because Kinforge does not read mesh files: the density, extent and dimension checks cannot run on it |
+| KFL513 | Warning | A body with mass has no authored `inertial` (schema 1.1). **Off by default**: most documents carry mass alone, so enable it with `{"rules": {"KFL513": {"enabled": true}}}` |
 
-All ten rules are enabled by default. Every finding states the measured value
-and the threshold it was compared with. KFL507 and KFL510 take numeric
+KFL500 to KFL512 are enabled by default; KFL513 is opt-in. Every finding states the measured value
+and the threshold it was compared with. KFL507, KFL510 and KFL511 take numeric
 `options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
 anything else in `options` is a `KF110` error. Intentional simplified proxies are
 the reason to use a scoped suppression with a `reason`. These rules measure the
-compiled model, where a primitive is centred on its link origin; they take no
-inertia and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
+compiled model, where a primitive is centred on its link origin; they read no
+mesh file and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml
