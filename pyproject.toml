@@ -35,7 +35,7 @@ include = ["kinforge", "kinforge.*"]
 "kinforge.demo" = ["*.json"]
 
 [tool.mypy]
-files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer"]
+files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer", "kinforge/assets.py"]
 strict = true
 
 [[tool.mypy.overrides]]
