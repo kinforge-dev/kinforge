@@ -37,6 +37,9 @@ pointers in tooling because human messages and remedies can change.
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
+| KF304 | Unknown assembly member or joint endpoint outside its assembly |
+| KF305 | Declared root is absent or has an incoming joint |
+| KF306 | Declared root cannot reach every assembly member |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.

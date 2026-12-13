@@ -263,3 +263,17 @@ For example, placing `simple_arm` twice with instance names `arm1` and
 and `arm2/arm_base`. Giving the second placement namespace `arm1` produces
 [KF303](diagnostics.md) at `/instances/1/namespace` with a related pointer
 to `/instances/0/name`.
+
+## Assembly scope
+
+Compilation checks every declared assembly, including unused ones, before
+expanding instances. Each selected joint must connect two bodies in that
+assembly. The declared root must belong to it, have no incoming joint and
+reach all of its bodies by following parent-to-child edges. A reference
+elsewhere in the document cannot satisfy a missing local member.
+
+Each placement keeps its own root. Reusing an assembly or composing multiple
+assemblies does not impose one root across the world. With no placements,
+Kinforge still validates declared assemblies and compiles the implicit
+model without adding a namespace or instance. The SDF exporter requires an
+explicit instance.
