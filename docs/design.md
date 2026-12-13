@@ -164,3 +164,16 @@ Kinforge intentionally does not include:
 - ROS launch files
 
 Those belong in downstream tooling. Kinforge is a compiler, not a simulator.
+
+## Kinematic graph validation
+
+`KinematicGraph.validate()` accepts a forest of directed trees. A body may
+have several children but at most one incoming joint. Parallel edges and
+distinct parents produce separate errors. Closed mechanisms are outside
+this profile. `require_single_root()` also checks that the forest has one root.
+
+Validation indexes incoming and outgoing joints in a single pass, then runs
+an iterative depth-first search starting at every unfinished body. The active
+path records each joint, so a rootless cycle produces a witness such as
+`left -[hinge]-> right -[return]-> left`. Each body finishes once and each
+outgoing edge is visited once. Time and auxiliary space are O(V + E).

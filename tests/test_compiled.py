@@ -1,5 +1,7 @@
 """Tests for compiled module."""
 
+from itertools import pairwise
+
 import pytest
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
@@ -94,3 +96,64 @@ class TestCompiledInstance:
         assert inst.root_body == "base"
         assert inst.pose == pose
         assert inst.initial_joints == {"j1": 0.5}
+
+
+def _forest(names, edges):
+    return CompiledModel(
+        bodies={name: Body(name=name) for name in names},
+        joints={
+            f"edge{i}": Joint(name=f"edge{i}", type="fixed", parent=parent, child=child)
+            for i, (parent, child) in enumerate(edges)
+        },
+        frames={},
+        instances={},
+    )
+
+
+@pytest.mark.parametrize(
+    "names,edges,witness",
+    [
+        ("AB", ["AB", "BA"], "A -[edge0]-> B -[edge1]-> A"),
+        ("ABCD", ["AB", "CD", "DC"], "C -[edge1]-> D -[edge2]-> C"),
+        ("AB", ["BB"], "B -[edge0]-> B"),
+    ],
+)
+def test_rootless_components(names, edges, witness):
+    with pytest.raises(ValueError, match="Cycle detected") as exc:
+        _forest(names, edges).graph()
+    assert witness in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "edges,reason",
+    [
+        (["AB", "AC", "BD", "CD"], "Multiple parents.*D.*edge2.*edge3"),
+        (["AB", "AB"], "Duplicate edge.*A.*B.*edge0.*edge1"),
+    ],
+)
+def test_invalid_tree_edges(edges, reason):
+    with pytest.raises(ValueError, match=reason):
+        _forest("ABCD", edges).graph()
+
+
+def test_disjoint_trees_in_reverse_declaration_order():
+    graph = _forest("DCBA", ["AB", "CD"]).graph()
+    assert graph.roots() == ["C", "A"]
+
+
+def test_deep_chain_scans_joints_once():
+    class CountingJoints(dict):
+        scanned = 0
+
+        def values(self):
+            for joint in super().values():
+                self.scanned += 1
+                yield joint
+
+    names = [str(i) for i in range(10_000)]
+    model = _forest(names, pairwise(names))
+    counted = CountingJoints(model.joints)
+    model.joints = counted
+    graph = model.graph()
+    assert counted.scanned == 9_999
+    assert graph.roots() == ["0"]
