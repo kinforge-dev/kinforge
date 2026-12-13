@@ -120,6 +120,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 - [Diagnostic codes (`KF1xx`–`KF4xx`) and JSON pointers](https://github.com/kinforge-dev/kinforge/blob/master/docs/diagnostics.md)
 - [Deterministic build outputs and atomic replacement](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md)
 - [Contributing guide](https://github.com/kinforge-dev/kinforge/blob/master/CONTRIBUTING.md)
+- [Contribution workflow and checks for agents and new contributors](https://github.com/kinforge-dev/kinforge/blob/master/AGENTS.md)
 - [Changelog](https://github.com/kinforge-dev/kinforge/blob/master/CHANGELOG.md)
 - [Security policy](https://github.com/kinforge-dev/kinforge/blob/master/SECURITY.md)
 
