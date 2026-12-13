@@ -223,7 +223,15 @@ def _assembly_seeds(change: Change, model: CompiledModel) -> set[str]:
     }
 
 
+def _component_seeds(change: Change, model: CompiledModel) -> set[str]:
+    """A changed component file or pin moves every placement of it."""
+    return {
+        i.root_body for i in model.instances.values() if i.component == change.identity
+    }
+
+
 _SEEDS = {
+    "component": _component_seeds,
     "instance": _instance_seeds,
     "joint": _joint_seeds,
     "frame": _frame_seeds,

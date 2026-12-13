@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import codecs
+import hashlib
 import json
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -37,17 +39,19 @@ def _fail_read(message: str, cause: BaseException | None = None) -> NoReturn:
     raise SchemaValidationError(diagnostics=(issue,))
 
 
-def _read_utf8_text(file_path: Path) -> str:
+def _read_bytes(file_path: Path) -> bytes:
     try:
         size = file_path.stat().st_size
         if size > MAX_INPUT_BYTES:
             _fail_read(
                 f"input size ({size} bytes) exceeds maximum ({MAX_INPUT_BYTES} bytes)"
             )
-        raw = file_path.read_bytes()
+        return file_path.read_bytes()
     except OSError as e:
         _fail_read(str(e), e)
 
+
+def _decode(raw: bytes) -> str:
     for bom, label in _BOMS:
         if raw.startswith(bom):
             _fail_read(
@@ -148,8 +152,7 @@ def _duplicate_key_issues(
     return tuple(issues)
 
 
-def read_object(path: str | Path) -> dict[str, Any]:
-    text = _read_utf8_text(Path(path))
+def _object_from_text(text: str) -> dict[str, Any]:
     _check_text_depth(text)
     tracker = _ObjectTracker()
     try:
@@ -169,12 +172,30 @@ def read_object(path: str | Path) -> dict[str, Any]:
     return data
 
 
+def read_object(path: str | Path) -> dict[str, Any]:
+    return _object_from_text(_decode(_read_bytes(Path(path))))
+
+
+def read_object_with_digest(path: str | Path) -> tuple[dict[str, Any], str]:
+    """Read a JSON object and the SHA-256 of the exact bytes that were parsed."""
+    raw = _read_bytes(Path(path))
+    return _object_from_text(_decode(raw)), hashlib.sha256(raw).hexdigest()
+
+
 def load_document(path: str | Path) -> DocumentAny:
-    return parse_object(read_object(path))
+    """Read, validate and, for schema 1.1, load the component files it declares."""
+    document = Path(path)
+    return parse_object(read_object(document), base_dir=document.resolve().parent)
 
 
-def parse_object(data: object) -> DocumentAny:
-    """Validate a decoded JSON object with the same rules as a file load."""
+def parse_object(
+    data: object, *, base_dir: str | os.PathLike[str] | None = None
+) -> DocumentAny:
+    """Validate a decoded JSON object with the same rules as a file load.
+
+    ``base_dir`` is the directory that component paths are relative to. It is
+    needed only when the document declares components.
+    """
     if not isinstance(data, dict):
         issue = Diagnostic("", "KF103", "Expected a JSON object")
         raise SchemaValidationError(diagnostics=(issue,))
@@ -185,7 +206,9 @@ def parse_object(data: object) -> DocumentAny:
         if ver == "1.0":
             return DocumentV1.model_validate(data)
         if ver == "1.1":
-            return DocumentV11.model_validate(data)
+            document = DocumentV11.model_validate(data)
+            document.attach_components(Path(base_dir) if base_dir is not None else None)
+            return document
     except ValidationError as e:
         raise SchemaValidationError(diagnostics=validation_diagnostics(e)) from e
 
