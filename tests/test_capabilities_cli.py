@@ -1,0 +1,131 @@
+"""CLI tests for capability checks: check, build --strict and --allow."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from kinforge.cli import main
+from kinforge.errors import Diagnostic
+from kinforge.exporters.capabilities import FEATURES, capabilities_markdown, violations
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "examples"
+
+
+def test_committed_target_capabilities_match_generator():
+    doc = ROOT / "docs" / "target-capabilities.md"
+    if not doc.exists():
+        pytest.skip("docs are not shipped in the source distribution")
+    assert doc.read_text(encoding="utf-8") == capabilities_markdown()
+
+
+def test_check_text_reports_without_writing(tmp_path, capsys):
+    status = main(["check", str(EXAMPLES / "dual_arm.json"), "--target", "urdf"])
+    out = capsys.readouterr().out
+    assert status == 1  # URDF cannot hold this model, so there are errors
+    assert "error KF404" in out and "error KF403 /instances/right/pose" in out
+    assert "warning KF405" in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_check_json_is_the_findings_array(capsys):
+    status = main(
+        [
+            "check",
+            str(EXAMPLES / "industrial_arm.json"),
+            "--target",
+            "sdf",
+            "--format",
+            "json",
+        ]
+    )
+    data = json.loads(capsys.readouterr().out)
+    assert status == 0  # warnings only
+    assert {d["code"] for d in data} >= {"KF405"}
+    assert all(d["severity"] == "warning" for d in data)
+    initial = next(d for d in data if d["code"] == "KF405")
+    assert len(initial["related"]) == 3
+
+
+def test_check_clean_model_and_invalid_input(tmp_path, capsys):
+    clean = tmp_path / "clean.json"
+    clean.write_text(
+        json.dumps(
+            {
+                "version": "0.1",
+                "model": {
+                    "bodies": [{"name": "base", "mass": 1.0}],
+                    "joints": [],
+                    "frames": [],
+                },
+                "assemblies": [{"name": "r", "root": "base", "bodies": ["base"]}],
+                "instances": [{"name": "r", "assembly": "r"}],
+            }
+        )
+    )
+    assert main(["check", str(clean), "--target", "urdf"]) == 0
+    assert "maps exactly to urdf" in capsys.readouterr().out
+    clean.write_text("{")
+    assert main(["check", str(clean), "--target", "urdf", "--format", "json"]) == 1
+    assert json.loads(capsys.readouterr().out) is not None
+
+
+def test_implicit_model_check_for_sdf(capsys):
+    status = main(
+        ["check", str(ROOT / "tests/fixtures/implicit.json"), "--target", "sdf"]
+    )
+    assert status == 1
+    assert "error KF401 /instances" in capsys.readouterr().out
+
+
+def test_strict_dual_arm_urdf_fails_and_leaves_existing_file(tmp_path, capsys, caplog):
+    cell = tmp_path / "cell.urdf"
+    cell.write_bytes(b"previous")
+    status = main(
+        ["build", str(EXAMPLES / "dual_arm.json"), "--out", str(cell), "--strict"]
+    )
+    assert status == 1
+    err = caplog.text + capsys.readouterr().err
+    assert "KF403 /instances/right/pose" in err
+    assert "KF404 /bodies" in err and "left~1base" in err
+    assert cell.read_bytes() == b"previous"
+    assert [p.name for p in tmp_path.iterdir()] == ["cell.urdf"]
+
+
+def test_strict_allow_covers_findings_and_matches_default_bytes(tmp_path):
+    plain = tmp_path / "plain" / "cell.urdf"
+    strict = tmp_path / "strict" / "cell.urdf"
+    src = str(EXAMPLES / "dual_arm.json")
+    assert main(["build", src, "--out", str(plain)]) == 0
+    args = ["build", src, "--out", str(strict), "--strict"]
+    for feature in FEATURES:
+        args += ["--allow", feature]
+    assert main(args) == 0
+    assert strict.read_bytes() == plain.read_bytes()
+
+
+def test_strict_allow_partial_still_fails(tmp_path):
+    out = tmp_path / "cell.urdf"
+    src = str(EXAMPLES / "dual_arm.json")
+    args = ["build", src, "--out", str(out), "--strict", "--allow", "several-roots"]
+    assert main(args) == 1
+    assert not out.exists()
+
+
+def test_strict_sdf_needs_every_finding_allowed(tmp_path):
+    out = tmp_path / "arm.sdf"
+    src = str(EXAMPLES / "simple_arm.json")
+    base = ["build", src, "--out", str(out), "--strict"]
+    assert main(base + ["--allow", "frames"]) == 1
+    assert not out.exists()
+    assert main(base + ["--allow", "frames", "--allow", "geometry-offset"]) == 0
+    assert out.exists()
+
+
+def test_unknown_allow_is_a_usage_error():
+    with pytest.raises(SystemExit) as error:
+        main(["build", "x.json", "--out", "x.sdf", "--allow", "nope"])
+    assert error.value.code == 2
+    with pytest.raises(ValueError):
+        violations([Diagnostic("/a", "KF402", "m")], ["nope"])

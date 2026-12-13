@@ -14,10 +14,12 @@ exit-code table (0 ok, 1 invalid model or export failure, 2 usage error,
 """
 
 import argparse
+import json
 import logging
 import os
 import sys
 import traceback
+from dataclasses import asdict
 from logging import getLogger
 from pathlib import Path
 from typing import Callable, Sequence
@@ -30,8 +32,9 @@ except ImportError:  # pragma: no cover - exercised in a subprocess test
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
-from kinforge.errors import KinforgeError
+from kinforge.errors import ExportError, KinforgeError, render_text
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
+from kinforge.exporters.capabilities import FEATURES, preflight, violations
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
 from kinforge.parser.loader import load_document
@@ -64,6 +67,21 @@ def _add_build(sub) -> None:
     b.add_argument("input", help="Input JSON file")
     b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
     b.add_argument("--format", choices=["sdf", "urdf"], default=None)
+    b.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail before writing on any capability finding not covered by --allow",
+    )
+    b.add_argument(
+        "--allow",
+        action="append",
+        choices=FEATURES,
+        default=[],
+        metavar="FEATURE",
+        help="With --strict, accept findings for FEATURE (repeatable; one of: "
+        + ", ".join(FEATURES)
+        + ")",
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -72,12 +90,16 @@ def _run_build(args) -> int:
 
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
+    if fmt not in ("sdf", "urdf"):
+        raise KinforgeError(f"Unknown output format {fmt!r}")
+    if args.strict:
+        blocked = violations(preflight(compiled, fmt), args.allow)
+        if blocked:
+            raise ExportError(diagnostics=tuple(blocked))
     if fmt == "sdf":
         xml = render_sdf(compiled)
-    elif fmt == "urdf":
-        xml = render_urdf(compiled, robot_name=out.stem)
     else:
-        raise KinforgeError(f"Unknown output format {fmt!r}")
+        xml = render_urdf(compiled, robot_name=out.stem)
 
     files = {}
     for name, inst in sorted(compiled.instances.items()):
@@ -124,6 +146,38 @@ def _run_validate(args) -> int:
     return EXIT_OK
 
 
+# --- check -----------------------------------------------------------------
+
+
+def _add_check(sub) -> None:
+    c = sub.add_parser(
+        "check",
+        help="Report what a target cannot represent, without writing files",
+        parents=[_common()],
+    )
+    c.add_argument("input", help="Input JSON file")
+    c.add_argument("--target", required=True, choices=["sdf", "urdf"])
+    c.add_argument("--format", choices=["text", "json"], default="text")
+    c.set_defaults(func=_run_check)
+
+
+def _run_check(args) -> int:
+    try:
+        findings = preflight(_compile_file(args.input), args.target)
+    except KinforgeError as e:
+        if args.format == "json":
+            print(e.to_json())
+        raise
+    if args.format == "json":
+        print(json.dumps([asdict(d) for d in findings], sort_keys=True))
+    elif findings:
+        for item in findings:
+            print(render_text(item))
+    else:
+        print(f"✔ {args.input} maps exactly to {args.target}")
+    return EXIT_INVALID if any(d.severity == "error" for d in findings) else EXIT_OK
+
+
 # --- completion ------------------------------------------------------------
 
 
@@ -161,7 +215,12 @@ def _run_completion(args) -> int:
 
 # --- plumbing --------------------------------------------------------------
 
-SUBCOMMANDS: Sequence[Callable] = (_add_build, _add_validate, _add_completion)
+SUBCOMMANDS: Sequence[Callable] = (
+    _add_build,
+    _add_validate,
+    _add_check,
+    _add_completion,
+)
 
 
 def _common() -> argparse.ArgumentParser:
