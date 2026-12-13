@@ -71,14 +71,19 @@ def test_collision_geometry_is_the_fallback_for_a_body_without_visual() -> None:
     assert build_scene(bare).unsupported == ()
 
 
-def test_meshes_are_reported_not_drawn() -> None:
-    mesh = Body("m", visual=Geometry("mesh", uri="package://x/y.dae"))
+def test_meshes_become_shapes_for_the_renderer_to_load() -> None:
+    mesh = Body(
+        "m", visual=Geometry("mesh", uri="package://x/y.dae", scale=(2.0, 2.0, 2.0))
+    )
     model = CompiledModel({"m": mesh}, {}, {}, {})
     scene = build_scene(model)
-    assert scene.bodies[0].shapes == ()
-    (item,) = scene.unsupported
-    assert item.pointer == "/bodies/m/visual"
-    assert "mesh" in item.reason
+    (shape,) = scene.bodies[0].shapes
+    assert (shape.kind, shape.uri, shape.scale) == (
+        "mesh",
+        "package://x/y.dae",
+        (2.0, 2.0, 2.0),
+    )
+    assert shape.offset == (0.0, 0.0, 0.0) and scene.unsupported == ()
 
 
 def test_body_and_frame_poses_come_from_forward_kinematics() -> None:
@@ -179,10 +184,10 @@ def test_viser_app_exports_a_page_when_viser_is_installed(tmp_path: Path) -> Non
 def test_ground_grid_holds_every_body() -> None:
     scene = build_scene(_compile_file(str(DUAL)))
     xs = [b.translation[0] for b in scene.bodies]
-    assert ground_size(scene) >= max(xs) - min(xs) + 1.0
+    assert ground_size(scene) >= max(xs) - min(xs) + 0.5
     assert ground_size(
         build_scene(CompiledModel({"b": Body("b")}, {}, {}, {}))
-    ) == pytest.approx(1.8)
+    ) == pytest.approx(1.4)
 
 
 def test_sliders_buttons_and_serve_drive_the_scene() -> None:

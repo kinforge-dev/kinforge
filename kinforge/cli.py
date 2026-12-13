@@ -41,6 +41,8 @@ from kinforge.exporters.capabilities import FEATURES, preflight, violations
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import _in_scope as urdf_in_scope
 from kinforge.exporters.urdf import render_urdf, select_robot
+from kinforge.lint import load_config as load_lint_config
+from kinforge.lint import run_rules
 from kinforge.parser.loader import load_document
 from kinforge.review.diff import DiffResult, Tolerance, compare
 from kinforge.review.impact import ImpactResult, analyze
@@ -379,8 +381,15 @@ def _add_view(sub) -> None:
         help="Show a model in 3D in a browser (needs kinforge[viewer])",
         parents=[_common()],
     )
-    v.add_argument("input", help="Input JSON file")
+    v.add_argument("input", help="Input JSON file, or a pre-expanded .urdf file")
     v.add_argument("--port", type=int, default=8080, help="Viewer port (default 8080)")
+    v.add_argument(
+        "--package",
+        action="append",
+        default=[],
+        metavar="NAME=DIR",
+        help="Directory for package://NAME/ mesh URIs (repeatable)",
+    )
     v.add_argument(
         "--html",
         metavar="OUT",
@@ -391,15 +400,35 @@ def _add_view(sub) -> None:
 
 
 def _run_view(args) -> int:
-    from kinforge.viewer import viser_app
+    from kinforge.viewer import inputs, viser_app
+    from kinforge.viewer.meshes import parse_packages
 
-    compiled = _compile_file(args.input)
+    try:
+        packages = parse_packages(args.package)
+    except ValueError as exc:
+        print(f"kinforge view: error: --package {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if Path(args.input).suffix.lower() == ".urdf":
+        view = inputs.load_urdf(args.input, packages)
+        if view.skipped:
+            logger.info(
+                f"{view.skipped} URDF items outside Kinforge's subset were skipped"
+            )
+    else:
+        source = Path(args.input)
+        view = inputs.ViewInput(
+            _compile_file(args.input), None, inputs.mesh_resolver(source, packages)
+        )
     try:
         if args.html:
-            viser_app.export_html(compiled, args.html)
+            viser_app.export_html(
+                view.model, args.html, origins=view.origins, resolver=view.resolver
+            )
             print(f"Wrote {args.html}")
         else:
-            viser_app.serve(compiled, port=args.port)
+            viser_app.serve(
+                view.model, port=args.port, origins=view.origins, resolver=view.resolver
+            )
     except viser_app.ViewerUnavailable as exc:
         print(exc, file=sys.stderr)
         return EXIT_USAGE
@@ -514,6 +543,44 @@ def _run_migrate(args) -> int:
     return EXIT_INVALID if args.check and changes else EXIT_OK
 
 
+# --- lint ------------------------------------------------------------------
+
+
+def _add_lint(sub) -> None:
+    lint = sub.add_parser(
+        "lint",
+        help="Report advisory findings on a valid model without writing files",
+        parents=[_common()],
+    )
+    lint.add_argument("input", help="Input JSON file")
+    lint.add_argument("--config", help="JSON file with lint rules and suppressions")
+    lint.add_argument("--format", choices=["text", "json"], default="text")
+    lint.add_argument(
+        "--warnings-as-errors",
+        action="store_true",
+        help="Exit 1 for warnings as well as errors",
+    )
+    lint.set_defaults(func=_run_lint)
+
+
+def _run_lint(args) -> int:
+    config = load_lint_config(args.config) if args.config else None
+    report = run_rules(_compile_file(args.input), config)
+    if args.format == "json":
+        print(report.to_json())
+    else:
+        for finding in report.findings:
+            print(render_diagnostic(finding))
+        print(
+            f"{report.rules_evaluated} rules evaluated, "
+            f"{len(report.findings)} findings"
+        )
+    failing = ("error", "warning") if args.warnings_as_errors else ("error",)
+    return (
+        EXIT_INVALID if any(f.severity in failing for f in report.findings) else EXIT_OK
+    )
+
+
 # --- plumbing --------------------------------------------------------------
 
 SUBCOMMANDS: Sequence[Callable] = (
@@ -526,6 +593,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_view,
     _add_completion,
     _add_migrate,
+    _add_lint,
 )
 
 
