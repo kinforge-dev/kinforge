@@ -132,3 +132,15 @@ def test_rotated_parent_with_x_axis_child(tmp_path):
     path = tmp_path / "rotated.json"
     path.write_text(json.dumps(data))
     assert _check(compile_v1(load_document(path))) > 0
+
+
+def test_frame_without_pose_sits_at_its_attached_link(tmp_path):
+    data = json.loads((ROOT / "examples/dual_arm.json").read_text())
+    del data["model"]["frames"][0]["pose"]
+    path = tmp_path / "no_pose.json"
+    path.write_text(json.dumps(data))
+    compiled = compile_v1(load_document(path))
+    assert _check(compiled) > 0
+    sdf = fromstring(render_sdf(compiled))
+    link = sdf.find("world/model/link[@name='right/tool0']")
+    assert link.find("pose").text == "0 0 0 0 0 0"

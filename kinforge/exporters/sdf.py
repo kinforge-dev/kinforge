@@ -10,6 +10,7 @@ from kinforge.errors import Diagnostic, ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.model.body import Body, Geometry
 from kinforge.model.joint import Joint
+from kinforge.model.pose import Pose
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
@@ -234,14 +235,10 @@ def _emit_frames_as_links(
         link = SubElement(sdf_model, "link", name=fname)
         # Place the frame link directly: its fixed joint name contains the SDF
         # scope delimiter, so it cannot be used as a relative_to target.
-        if frame.pose is not None:
-            SubElement(link, "pose", relative_to=links[frame.attached_to]).text = (
-                f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
-            )
-        else:
-            SubElement(link, "pose", relative_to=links[frame.attached_to]).text = (
-                "0 0 0 0 0 0"
-            )
+        pose = frame.pose or Pose()
+        SubElement(link, "pose", relative_to=links[frame.attached_to]).text = (
+            f"{xyz_str(pose.xyz)} {rpy_str(pose.rpy)}"
+        )
         inertial = SubElement(link, "inertial")
         SubElement(inertial, "mass").text = number_str(DEFAULT_FRAME_MASS)
 
