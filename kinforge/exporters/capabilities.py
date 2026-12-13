@@ -193,6 +193,14 @@ CAPABILITIES: tuple[Capability, ...] = (
     ),
     _row("mesh-uri", "sdf", _A, "SDF does not resolve package:// mesh URIs"),
     _row("mesh-uri", "urdf", _A, "URDF does not resolve model:// mesh URIs"),
+    _row("instance-static", "sdf", _E, "The static flag is written on the SDF model"),
+    _row(
+        "instance-static",
+        "urdf",
+        _A,
+        "URDF drops the instance's static flag",
+        "Use SDF output to preserve static behavior.",
+    ),
 )
 
 
@@ -222,6 +230,12 @@ def _instance_pose(model: CompiledModel, target: Target) -> Iterable[_Item]:
     for name, inst in model.instances.items():
         if inst.pose is not None and not _is_identity(inst.pose):
             yield _Item(pointer("instances", name, "pose"), f"instance {name!r}")
+
+
+def _instance_static(model: CompiledModel, target: Target) -> Iterable[_Item]:
+    for name, inst in model.instances.items():
+        if inst.static:
+            yield _Item(pointer("instances", name, "static"), f"instance {name!r}")
 
 
 def _several_roots(model: CompiledModel, target: Target) -> Iterable[_Item]:
@@ -318,7 +332,7 @@ def _mesh_uri(model: CompiledModel, target: Target) -> Iterable[_Item]:
 
 
 # feature name -> (diagnostic code, detector). KF401 predates this table and
-# keeps its number; the rest follow in declaration order.
+# keeps its number. KF412 belongs to URDF instance selection.
 _FEATURES: dict[str, tuple[str, _Detector]] = {
     "implicit-model": ("KF401", _implicit_model),
     "several-instances": ("KF402", _several_instances),
@@ -331,6 +345,7 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "limit-defaults": ("KF409", _limit_defaults),
     "unlimited-joint": ("KF410", _unlimited_joint),
     "mesh-uri": ("KF411", _mesh_uri),
+    "instance-static": ("KF413", _instance_static),
     "unknown-inertia": ("KF414", _unknown_inertia),
 }
 

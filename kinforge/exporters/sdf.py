@@ -119,7 +119,7 @@ def _export_instance_model(
     inst: CompiledInstance,
 ) -> None:
     sdf_model = SubElement(parent, "model", name=inst.name)
-    SubElement(sdf_model, "static").text = "false"
+    SubElement(sdf_model, "static").text = "true" if inst.static else "false"
 
     if inst.pose:
         SubElement(sdf_model, "pose").text = (
