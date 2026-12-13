@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 from defusedxml.ElementTree import fromstring
 
+from kinforge.analysis import world_bounds
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
+from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
 from kinforge.model.body import Geometry, geometry_origin
@@ -86,3 +88,31 @@ def test_geometry_origin_rule():
     assert geometry_origin(Geometry("box", size=(1, 1, 1))) is None
     assert geometry_origin(Geometry("sphere", radius=1)) is None
     assert geometry_origin(Geometry("mesh", uri="file:///a.dae")) is None
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_world_bounds_are_centred_where_the_exporters_place_geometry(source):
+    """Each AABB centre is the exported geometry pose carried to world space."""
+    doc = load_document(ROOT / source)
+    model = compile_v1(doc) if doc.version == "1.0" else compile_v0(doc)
+    kinematics = forward_kinematics(model, mode="default")
+    sdf = _sdf_placements(model)
+    checked = 0
+    for record in world_bounds(model).bodies:
+        if record.bounds is None or record.source is None:
+            continue
+        owner = model.instances[record.owner]
+        name = next(
+            ns_join(owner.namespace, local)
+            for local, key in model.members_for(record.owner).bodies.items()
+            if key == record.body
+        )
+        shape, xyz = sdf[(name, record.source)]
+        expected = kinematics.world[record.body].apply_point(xyz)
+        centre = tuple(
+            (lo + hi) / 2
+            for lo, hi in zip(record.bounds.minimum, record.bounds.maximum, strict=True)
+        )
+        assert centre == pytest.approx(expected, abs=1e-12), (record.body, shape)
+        checked += 1
+    assert checked
