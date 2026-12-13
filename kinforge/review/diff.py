@@ -1,0 +1,413 @@
+"""Typed semantic diff of authored models. See docs/review-package.md."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from math import atan2, hypot
+from pathlib import Path
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel
+
+from kinforge.compiler.compiled import CompiledModel
+from kinforge.compiler.compiler_v0 import compile_v0
+from kinforge.compiler.compiler_v1 import compile_v1
+from kinforge.errors import Diagnostic, KinforgeError, pointer
+from kinforge.model.pose import ZERO, Matrix3, Pose, Transform, Vec3
+from kinforge.parser.loader import DocumentAny, load_document
+from kinforge.parser.models_v1 import DocumentV1
+
+FORMAT = "kinforge.diff/1"
+UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
+
+Side = Literal["base", "head"]
+Op = Literal["add", "remove", "change"]
+Value = Any  # None, str, float, or a tuple of those
+
+
+@dataclass(frozen=True)
+class Tolerance:
+    """Absolute thresholds. A difference above the threshold is a change."""
+
+    length: float = 1e-9  # metres
+    angle: float = 1e-9  # radians
+    mass: float = 1e-9  # kilograms
+
+
+DEFAULT_TOLERANCE = Tolerance()
+
+
+@dataclass(frozen=True)
+class Change:
+    """One authored difference, identified by entity kind, name and field."""
+
+    kind: str
+    identity: str
+    op: Op
+    field: str = ""
+    before: Value = None
+    after: Value = None
+    unit: Optional[str] = None
+    base_pointer: Optional[str] = None
+    head_pointer: Optional[str] = None
+
+    def sort_key(self) -> tuple[str, str, str, str]:
+        return self.kind, self.identity, self.field, self.op
+
+
+@dataclass(frozen=True)
+class DiffResult:
+    changes: tuple[Change, ...] = ()
+    tolerance: Tolerance = field(default_factory=Tolerance)
+    # Read-only references for later analysis. Not compared and never serialized.
+    base: Optional[CompiledModel] = field(default=None, compare=False, repr=False)
+    head: Optional[CompiledModel] = field(default=None, compare=False, repr=False)
+
+    @property
+    def has_changes(self) -> bool:
+        return bool(self.changes)
+
+    def to_json(self) -> str:
+        data = {
+            "format": FORMAT,
+            "units": UNITS,
+            "tolerance": {
+                "angle": self.tolerance.angle,
+                "length": self.tolerance.length,
+                "mass": self.tolerance.mass,
+            },
+            "changes": [_change_json(c) for c in self.changes],
+        }
+        return json.dumps(data, indent=2, sort_keys=True) + "\n"
+
+
+class ComparisonInputError(KinforgeError):
+    """One side of a comparison failed to load or compile."""
+
+    def __init__(self, side: Side, diagnostics: tuple[Diagnostic, ...], text: str):
+        super().__init__(text, diagnostics=diagnostics)
+        self.side = side
+        self.args = (f"{side}: {self.args[0]}",)
+
+
+def _clean(value: Value) -> Value:
+    if isinstance(value, float):
+        return value + 0.0  # turns -0.0 into 0.0
+    if isinstance(value, (tuple, list)):
+        return [_clean(v) for v in value]
+    return value
+
+
+def _change_json(change: Change) -> dict[str, Value]:
+    return {
+        "after": _clean(change.after),
+        "base_pointer": change.base_pointer,
+        "before": _clean(change.before),
+        "field": change.field,
+        "head_pointer": change.head_pointer,
+        "identity": change.identity,
+        "kind": change.kind,
+        "op": change.op,
+        "unit": change.unit,
+    }
+
+
+def _load(path: str | Path, side: Side) -> tuple[DocumentAny, CompiledModel]:
+    try:
+        doc = load_document(path)
+        if isinstance(doc, DocumentV1):
+            model = compile_v1(doc)
+        else:
+            model = compile_v0(doc)
+    except KinforgeError as exc:
+        raise ComparisonInputError(side, exc.diagnostics, str(exc)) from exc
+    return doc, model
+
+
+def _pointer(root: Any, parts: Sequence[str | int]) -> str:
+    """Point at the deepest authored location along parts."""
+    node = root
+    found: list[str | int] = []
+    for part in parts:
+        if isinstance(part, int):
+            nxt = node[part] if part < len(node) else None
+        elif isinstance(node, dict):
+            nxt = node.get(part)
+        elif isinstance(node, BaseModel) and part not in node.model_fields_set:
+            nxt = None  # filled by a default, never authored
+        else:
+            nxt = getattr(node, part, None)
+        if nxt is None:
+            break
+        found.append(part)
+        node = nxt
+    return pointer(*found)
+
+
+def _rotation_angle(a: Matrix3, b: Matrix3) -> float:
+    """Angle of the relative rotation a^T b, stable near zero and pi."""
+    r = Transform(a).inverse().compose(Transform(b)).rotation
+    vee = (r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
+    return atan2(hypot(*vee) / 2, (r[0][0] + r[1][1] + r[2][2] - 1) / 2)
+
+
+def _rpy(pose: Any) -> Vec3:
+    if pose is None or pose.rpy is None:
+        return ZERO
+    x, y, z = pose.rpy
+    return x, y, z
+
+
+def _differs(a: Value, b: Value, tol: float) -> bool:
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) > tol
+    return bool(a != b)
+
+
+Entity = tuple[tuple[str | int, ...], Any]
+Entities = dict[tuple[str, str], Entity]
+
+
+def _entities(doc: DocumentAny) -> Entities:
+    groups: tuple[tuple[str, tuple[str, ...], Sequence[Any]], ...] = (
+        ("body", ("model", "bodies"), doc.model.bodies),
+        ("joint", ("model", "joints"), doc.model.joints),
+        ("frame", ("model", "frames"), doc.model.frames),
+        ("assembly", ("assemblies",), doc.assemblies),
+        ("instance", ("instances",), doc.instances),
+    )
+    found: Entities = {}
+    for kind, prefix, items in groups:
+        for i, item in enumerate(items):
+            found[(kind, item.name)] = ((*prefix, i), item)
+    return found
+
+
+class _Compare:
+    """Collects the field changes of one matched entity."""
+
+    def __init__(
+        self,
+        kind: str,
+        name: str,
+        base: tuple[DocumentAny, tuple[str | int, ...]],
+        head: tuple[DocumentAny, tuple[str | int, ...]],
+        tol: Tolerance,
+        out: list[Change],
+    ) -> None:
+        self.kind, self.name, self.base, self.head = kind, name, base, head
+        self.tol, self.out = tol, out
+
+    def emit(
+        self,
+        path: tuple[str | int, ...],
+        before: Value,
+        after: Value,
+        unit: Optional[str],
+    ) -> None:
+        (bdoc, bparts), (hdoc, hparts) = self.base, self.head
+        self.out.append(
+            Change(
+                self.kind,
+                self.name,
+                "change",
+                "/".join(map(str, path)),
+                before,
+                after,
+                unit,
+                _pointer(bdoc, (*bparts, *path)),
+                _pointer(hdoc, (*hparts, *path)),
+            )
+        )
+
+    def value(
+        self,
+        path: tuple[str | int, ...],
+        before: Value,
+        after: Value,
+        unit: Optional[str] = None,
+        tol: float = 0.0,
+    ) -> None:
+        if _differs(before, after, tol):
+            self.emit(path, before, after, unit)
+
+    def vector(
+        self,
+        path: tuple[str | int, ...],
+        before: Optional[Sequence[float]],
+        after: Optional[Sequence[float]],
+        unit: Optional[str] = None,
+        tol: float = 0.0,
+        omitted_is_zero: bool = False,
+    ) -> None:
+        if omitted_is_zero:
+            before = before if before is not None else (0.0, 0.0, 0.0)
+            after = after if after is not None else (0.0, 0.0, 0.0)
+        if before is None or after is None:
+            if before is not after:
+                self.emit(
+                    path,
+                    None if before is None else tuple(before),
+                    None if after is None else tuple(after),
+                    unit,
+                )
+            return
+        for i, (b, a) in enumerate(zip(before, after, strict=True)):
+            self.value((*path, i), b, a, unit, tol)
+
+    def pose(self, path: tuple[str | int, ...], before: Any, after: Any) -> None:
+        bxyz = before.xyz if before is not None else None
+        axyz = after.xyz if after is not None else None
+        self.vector((*path, "xyz"), bxyz, axyz, "m", self.tol.length, True)
+        brpy, arpy = _rpy(before), _rpy(after)
+        angle = _rotation_angle(
+            Transform.from_pose(Pose(rpy=brpy)).rotation,
+            Transform.from_pose(Pose(rpy=arpy)).rotation,
+        )
+        if angle > self.tol.angle:
+            self.emit((*path, "rpy"), brpy, arpy, "rad")
+
+    def geometry(self, path: tuple[str | int, ...], before: Any, after: Any) -> None:
+        if before is None and after is None:
+            return
+        if before is None or after is None:
+            self.emit(
+                path,
+                None if before is None else before.type,
+                None if after is None else after.type,
+                None,
+            )
+            return
+        length = self.tol.length
+        self.value((*path, "type"), before.type, after.type)
+        self.vector((*path, "size"), before.size, after.size, "m", length)
+        self.value((*path, "radius"), before.radius, after.radius, "m", length)
+        self.value((*path, "length"), before.length, after.length, "m", length)
+        self.value((*path, "uri"), before.uri, after.uri)
+        self.vector((*path, "scale"), before.scale, after.scale)
+
+
+def _compare_body(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("mass",), b.mass, h.mass, "kg", c.tol.mass)
+    c.geometry(("visual",), b.visual, h.visual)
+    c.geometry(("collision",), b.collision, h.collision)
+
+
+def _joint_unit(joint_type: Optional[str]) -> str:
+    return "m" if joint_type == "prismatic" else "rad"
+
+
+def _compare_joint(c: _Compare, b: Any, h: Any) -> None:
+    for name in ("type", "parent", "child"):
+        c.value((name,), getattr(b, name), getattr(h, name))
+    c.pose(("origin",), b.origin, h.origin)
+    c.vector(("axis",), b.axis, h.axis)
+    tol = c.tol.length if h.type == "prismatic" else c.tol.angle
+    unit = _joint_unit(h.type)
+    for bound in ("lower", "upper"):
+        before = getattr(b.limits, bound) if b.limits else None
+        after = getattr(h.limits, bound) if h.limits else None
+        c.value(("limits", bound), before, after, unit, tol)
+
+
+def _compare_frame(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("attached_to",), b.attached_to, h.attached_to)
+    c.pose(("pose",), b.pose, h.pose)
+
+
+def _compare_assembly(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("root",), b.root, h.root)
+    for name in ("bodies", "joints"):
+        before, after = tuple(sorted(getattr(b, name))), tuple(sorted(getattr(h, name)))
+        c.value((name,), before, after)
+
+
+def _joint_types(doc: DocumentAny) -> dict[str, str]:
+    return {j.name: j.type for j in doc.model.joints}
+
+
+def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("assembly",), b.assembly, h.assembly)
+    c.value(("namespace",), b.namespace, h.namespace)
+    c.pose(("pose",), b.pose, h.pose)
+    before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
+    after = dict(getattr(h, "initial_joints", {}))
+    types = {**_joint_types(c.base[0]), **_joint_types(c.head[0])}
+    for name in sorted(before.keys() | after.keys()):
+        is_m = types.get(name) == "prismatic"
+        tol = c.tol.length if is_m else c.tol.angle
+        c.value(
+            ("initial_joints", name),
+            before.get(name),
+            after.get(name),
+            _joint_unit(types.get(name)),
+            tol,
+        )
+
+
+_COMPARERS = {
+    "body": _compare_body,
+    "joint": _compare_joint,
+    "frame": _compare_frame,
+    "assembly": _compare_assembly,
+    "instance": _compare_instance,
+}
+
+
+def _walk(base: DocumentAny, head: DocumentAny, tol: Tolerance) -> list[Change]:
+    out: list[Change] = []
+    if base.version != head.version:
+        out.append(
+            Change(
+                "document",
+                "document",
+                "change",
+                "version",
+                base.version,
+                head.version,
+                None,
+                "/version",
+                "/version",
+            )
+        )
+    old, new = _entities(base), _entities(head)
+    for key in sorted(old.keys() | new.keys()):
+        kind, name = key
+        if key not in new:
+            parts = old[key][0]
+            out.append(Change(kind, name, "remove", base_pointer=_pointer(base, parts)))
+        elif key not in old:
+            parts = new[key][0]
+            out.append(Change(kind, name, "add", head_pointer=_pointer(head, parts)))
+        else:
+            (bparts, bobj), (hparts, hobj) = old[key], new[key]
+            cmp = _Compare(kind, name, (base, bparts), (head, hparts), tol, out)
+            _COMPARERS[kind](cmp, bobj, hobj)
+    return sorted(out, key=Change.sort_key)
+
+
+def compare(
+    base_path: str | Path,
+    head_path: str | Path,
+    tolerance: Tolerance = DEFAULT_TOLERANCE,
+) -> DiffResult:
+    """Compare two authored model files by entity identity.
+
+    Raises ComparisonInputError, naming the failing side, when either file
+    does not load and compile.
+    """
+    base, base_model = _load(base_path, "base")
+    head, head_model = _load(head_path, "head")
+    changes = tuple(_walk(base, head, tolerance))
+    return DiffResult(changes, tolerance, base_model, head_model)
+
+
+__all__ = [
+    "Change",
+    "ComparisonInputError",
+    "DiffResult",
+    "Tolerance",
+    "compare",
+]
