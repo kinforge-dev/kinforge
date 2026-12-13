@@ -82,3 +82,49 @@ For the moved dual-arm fixture, examples of failing expectations are:
 | Right marker orientation | (0, 0, 0) | (0, 0, π/2) | 0.01 rad | world |
 | Left arm mass | 6–6 kg | 7 kg | 0 kg | |
 | Left shoulder limit equality | [−3, 3] | [−3.14, 3.14] | 0 rad | |
+
+## Running suites from the command line
+
+```bash
+kinforge test SUITE... [-k PATTERN] [--format text|json] [--junit PATH] [--json PATH]
+                       [--allow-unknown] [--allow-empty]
+```
+
+`SUITE` is a suite file, or a directory searched for `*.tests.json`. Each suite
+compiles the model named in its `model` field, relative to the suite; a model
+shared by several suites is compiled once and never modified. Suites run in
+sorted path order and tests in name order, so the output is byte-stable. `-k`
+keeps the tests whose name contains PATTERN (ignoring case), or matches it when
+it contains `*`, `?` or `[`. Results go to stdout in the chosen format; logs go
+to stderr. `--junit` and `--json` also write a report file, even when
+assertions fail, and create missing parent directories.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Every collected test passed (an unknown outcome counts as skipped with `--allow-unknown`) |
+| 1 | A suite or its model is invalid, or an assertion could not be evaluated (diagnostics with pointers are in the report); this wins over 5 |
+| 2 | Usage error |
+| 3 | Internal error |
+| 5 | At least one assertion failed, or was unknown without `--allow-unknown` |
+| 6 | No test was collected: the report says `0 tests collected`. Pass `--allow-empty` to exit 0 |
+
+The JSON report follows [`test-report-v1.json`](../kinforge/schema/test-report-v1.json).
+In the JUnit XML a failed assertion is a `<failure>` (measured and expected
+values, tolerance, subject, owner instances and basis in `message`), an error is
+an `<error>`, an allowed unknown is a `<skipped>`, and an invalid suite is one
+`<error>` testcase named `suite input`.
+
+### GitHub Actions
+
+```yaml
+- run: pip install kinforge
+- run: kinforge test tests/model --junit model-tests.xml
+- if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: model-tests
+    path: model-tests.xml
+```
+
+Write the report outside the directory that pytest uploads as `reports/`, so
+that the two JUnit files do not overwrite each other.

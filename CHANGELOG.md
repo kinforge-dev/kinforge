@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`kinforge test` (#42):** runs assertion suites (`*.tests.json`) against the models they reference, compiling each distinct model once, with text or JSON on stdout and `--junit PATH` / `--json PATH` report files (`kinforge/schema/test-report-v1.json`). Suites and tests run in sorted order, so output is byte-stable. `-k PATTERN` selects tests; `--allow-unknown` reports unknown outcomes as skipped; exit statuses: `1` invalid suite or model (wins), `5` an assertion failed, `6` no test collected (`--allow-empty` makes it `0`). `-0.0` is normalized in reports.
+
 - **Narrow-phase distance for named configurations (#44):** `kinforge.analysis.distance` and `pair_distances` compute exact signed clearance between boxes, spheres and cylinders (pure-Python GJK and EPA, no new dependency) under the shared geometry-origin rule. Results are frozen records with `to_json()` and `status` `separated`, `touching`, `penetrating` or `unavailable`. They are explicit about being single-configuration answers. Meshes and scaled primitives are `unavailable`, never a pass.
 
 - **`kinforge view` opens URDF robots:** `kinforge view FILE.urdf [--package NAME=DIR]` reads a pre-expanded URDF with `read_urdf`, loads STL, OBJ and DAE meshes with trimesh (scaled and placed by the geometry origin; paths cannot leave the model or package directories) and falls back to collision geometry, then a marker. `tools/render_media.py --only ur5e` renders the Universal Robots UR5e from the official ROS 2 description at a pinned commit and checksum, never committed. `tests/test_viewer_roundtrip.py` compares link poses of the original and the re-exported UR5e with yourdfpy.
