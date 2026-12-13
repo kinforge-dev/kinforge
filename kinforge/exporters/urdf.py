@@ -4,7 +4,7 @@ from typing import Optional, cast
 from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.errors import Diagnostic, ExportError, pointer
+from kinforge.errors import Diagnostic, ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import feature_code, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
@@ -84,20 +84,43 @@ def select_robot(
 def _in_scope(
     findings: list[Diagnostic], model: CompiledModel, selection: RobotSelection
 ) -> list[Diagnostic]:
-    """Drop preflight findings that the robot selection has already resolved."""
+    """Keep only preflight findings about the robot that is being exported."""
     if selection.instance is None:
         return findings
-    own_pose = pointer("instances", selection.instance, "pose")
     resolved = {feature_code("several-instances"), feature_code("several-roots")}
-    inertia = feature_code("unknown-inertia")
-    owned = {pointer("bodies", key) for key in selection.bodies}
+    members = {
+        "bodies": selection.bodies,
+        "joints": selection.joints,
+        "frames": selection.frames,
+    }
     return [
         f
         for f in findings
-        if f.code not in resolved
-        and (f.code != feature_code("instance-pose") or f.pointer == own_pose)
-        and (f.code != inertia or f.pointer in owned)
+        if f.code not in resolved and _owned(f.pointer, selection.instance, members)
     ]
+
+
+def _unescape(segment: str) -> str:
+    return segment.replace("~1", "/").replace("~0", "~")
+
+
+def _owned(
+    pointer_text: str, instance: str, members: dict[str, frozenset[str]]
+) -> bool:
+    """Whether a finding is about the selected robot.
+
+    A pointer into ``/instances/<name>/...`` belongs to the instance it names,
+    and one into ``/bodies``, ``/joints`` or ``/frames`` to the element key.
+    Anything else concerns the whole model.
+    """
+    parts = pointer_text.split("/")
+    if len(parts) < 3:
+        return True
+    if parts[1] == "instances":
+        return _unescape(parts[2]) == instance
+    if parts[1] not in members:
+        return True
+    return _unescape(parts[2]) in members[parts[1]]
 
 
 _LIMITED = ("revolute", "prismatic")
@@ -107,7 +130,7 @@ def _emit_link(robot: Element, name: str, body: Body) -> None:
     link = SubElement(robot, "link", name=name)
 
     # urdfdom rejects an <inertial> without <inertia>, so a mass alone is not
-    # written; capabilities.preflight reports the dropped mass (KF413).
+    # written; capabilities.preflight reports the dropped mass (KF414).
     spec = body.inertial
     if spec is not None:
         inertial = SubElement(link, "inertial")

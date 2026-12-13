@@ -220,7 +220,7 @@ def test_unknown_inertia_is_reported_for_a_mass_without_a_tensor():
     for target in ("sdf", "urdf"):
         (finding,) = preflight(mass_only, target)
         assert (finding.code, finding.pointer, finding.severity) == (
-            "KF413",
+            "KF414",
             "/bodies/a",
             "warning",
         )

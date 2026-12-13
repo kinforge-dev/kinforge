@@ -1,0 +1,208 @@
+"""Run a headless Gazebo server in its own process group and read it back.
+
+Every wait is bounded, and teardown signals only the process group that this
+module started. ``ProcessGroup`` knows nothing about Gazebo, so the harness
+itself can be tested without a simulator.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess  # nosec B404
+import time
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+READY_TIMEOUT = 30.0
+STEP_TIMEOUT = 20.0
+TERM_GRACE = 5.0
+
+
+class HarnessTimeout(AssertionError):
+    """A bounded wait ran out; the message carries the server log tail."""
+
+
+def log_tail(path: Path, lines: int = 25) -> str:
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return "(no server log)"
+    return "\n".join(text.splitlines()[-lines:])
+
+
+class ProcessGroup:
+    """A child in a new session, so one signal reaches all of its processes."""
+
+    def __init__(
+        self, command: Sequence[str], env: Mapping[str, str], log: Path
+    ) -> None:
+        self.log = log
+        self._out = log.open("wb")
+        self.process = subprocess.Popen(  # nosec B603
+            list(command),
+            env=dict(env),
+            stdout=self._out,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.pgid = os.getpgid(self.process.pid)
+
+    def exited(self) -> bool:
+        return self.process.poll() is not None
+
+    def wait_for(self, ready: Callable[[], bool], timeout: float, what: str) -> float:
+        """Poll ``ready`` until true; fail fast if the child exits first."""
+        start = time.monotonic()
+        while True:
+            if ready():
+                return time.monotonic() - start
+            if self.exited():
+                raise HarnessTimeout(
+                    f"server exited with {self.process.returncode} before {what}\n"
+                    + log_tail(self.log)
+                )
+            if time.monotonic() - start > timeout:
+                raise HarnessTimeout(
+                    f"timed out after {timeout:.1f}s waiting for {what}\n"
+                    + log_tail(self.log)
+                )
+            time.sleep(0.05)
+
+    def group_alive(self) -> bool:
+        try:
+            os.killpg(self.pgid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:  # pragma: no cover - the group is ours
+            return True
+        return True
+
+    def stop(self, grace: float = TERM_GRACE) -> None:
+        """SIGTERM the group, then SIGKILL it after ``grace`` seconds."""
+        try:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(self.pgid, sig)
+                except ProcessLookupError:
+                    break
+                deadline = time.monotonic() + (grace if sig == signal.SIGTERM else 5)
+                while time.monotonic() < deadline:
+                    self.process.poll()  # reap the leader so it is not a zombie
+                    if not self.group_alive():
+                        break
+                    time.sleep(0.05)
+                else:
+                    continue
+                break
+        finally:
+            self.process.poll()
+            self._out.close()
+
+
+class GazeboSession:
+    """One paused ``gz sim -s`` server plus a transport node that reads it."""
+
+    def __init__(self, world: Path, workdir: Path, world_name: str = "generated"):
+        from gz.msgs10.pose_v_pb2 import Pose_V
+        from gz.msgs10.world_stats_pb2 import WorldStatistics  # noqa: F401
+        from gz.transport13 import Node
+
+        self.world_name = world_name
+        self.workdir = workdir
+        self.stats = None
+        self.poses = None
+        self.pose_count = 0
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(workdir / "home"),
+            "GZ_PARTITION": f"kinforge-{uuid.uuid4().hex[:12]}",
+            "GZ_SIM_RESOURCE_PATH": str(world.parent),
+            "LANG": "C.UTF-8",
+        }
+        (workdir / "home").mkdir(parents=True, exist_ok=True)
+        # The transport node reads its partition from this process's environment.
+        self._previous_partition = os.environ.get("GZ_PARTITION")
+        os.environ["GZ_PARTITION"] = env["GZ_PARTITION"]
+        self.node = Node()
+        self.node.subscribe(Pose_V, f"/world/{world_name}/pose/info", self._on_pose)
+        self.node.subscribe(
+            WorldStatistics, f"/world/{world_name}/stats", self._on_stats
+        )
+        self.group = ProcessGroup(
+            ["gz", "sim", "-s", "-v", "3", str(world)], env, workdir / "server.log"
+        )
+
+    def _on_pose(self, msg) -> None:
+        self.poses = msg
+        self.pose_count += 1
+
+    def _on_stats(self, msg) -> None:
+        self.stats = msg
+
+    def diagnostics(self) -> str:
+        try:
+            topics = sorted(self.node.topic_list())
+            services = sorted(self.node.service_list())
+        except Exception as exc:  # noqa: BLE001 - diagnostics only
+            topics, services = [f"(listing failed: {exc})"], []
+        return (
+            f"topics: {topics}\nservices: {services}\n"
+            f"pose messages: {self.pose_count}\n" + log_tail(self.group.log)
+        )
+
+    def wait_ready(self, timeout: float = READY_TIMEOUT) -> float:
+        """Seconds until the world's control service is discoverable."""
+        service = f"/world/{self.world_name}/control"
+        seconds = self._wait(
+            lambda: service in self.node.service_list(), timeout, service
+        )
+        log = self.group.log.read_text(errors="replace")
+        if "Failed to load system plugin" in log:
+            raise HarnessTimeout(
+                "a Gazebo system plugin could not be loaded; install "
+                "libgz-sim8-plugins and libgz-physics7-dartsim\n"
+                + log_tail(self.group.log)
+            )
+        return seconds
+
+    def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> float:
+        try:
+            return self.group.wait_for(ready, timeout, what)
+        except HarnessTimeout as exc:
+            raise HarnessTimeout(f"{exc}\n{self.diagnostics()}") from None
+
+    def step(self, count: int, timeout: float = STEP_TIMEOUT):
+        """Advance ``count`` iterations and return the next pose message."""
+        from gz.msgs10.boolean_pb2 import Boolean
+        from gz.msgs10.world_control_pb2 import WorldControl
+
+        done = (self.stats.iterations if self.stats else 0) + count
+        seen = self.pose_count
+        request = WorldControl()
+        request.multi_step = count
+        ok, reply = self.node.request(
+            f"/world/{self.world_name}/control",
+            request,
+            WorldControl,
+            Boolean,
+            int(timeout * 1000),
+        )
+        if not (ok and reply.data):
+            raise HarnessTimeout(f"step request failed\n{self.diagnostics()}")
+        self._wait(
+            lambda: (self.stats is not None and self.stats.iterations >= done)
+            and self.pose_count > seen,
+            timeout,
+            f"iteration {done} and a pose message",
+        )
+        return self.stats, self.poses
+
+    def close(self) -> None:
+        self.group.stop()
+        if self._previous_partition is None:
+            os.environ.pop("GZ_PARTITION", None)
+        else:
+            os.environ["GZ_PARTITION"] = self._previous_partition

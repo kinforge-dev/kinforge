@@ -60,7 +60,7 @@ def test_golden_round_trip(golden: Path) -> None:
     assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
-    # A mass without an inertia tensor is not written to URDF (KF413), so the
+    # A mass without an inertia tensor is not written to URDF (KF414), so the
     # exported file carries the mass only for bodies with an inertial.
     assert model.bodies == {
         key: body if body.inertial is not None else replace(body, mass=None)

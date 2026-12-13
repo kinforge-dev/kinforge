@@ -318,7 +318,7 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "limit-defaults": ("KF409", _limit_defaults),
     "unlimited-joint": ("KF410", _unlimited_joint),
     "mesh-uri": ("KF411", _mesh_uri),
-    "unknown-inertia": ("KF413", _unknown_inertia),
+    "unknown-inertia": ("KF414", _unknown_inertia),
 }
 
 

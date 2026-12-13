@@ -317,7 +317,7 @@ components, scales, bounds and initial values.
   static flag. With mass omitted, SDF uses 1 kg and URDF omits the inertial
   element. A mass without an `inertial` (every `0.1` and `1.0` document) is
   written to SDF as `<mass>` alone, and to URDF not at all, because urdfdom
-  rejects an `<inertial>` without `<inertia>`; the preflight reports it as KF413.
+  rejects an `<inertial>` without `<inertia>`; the preflight reports it as KF414.
 - Revolute and prismatic joints require an axis. Fixed joints can omit it.
   Every supplied axis must have a finite Euclidean norm greater than
   `1e-12`. Kinforge preserves the supplied components without normalizing
@@ -389,7 +389,7 @@ No exporter writes `static` yet. A body `inertial` is exported: SDF gets
 gets `<origin>`, `<mass>` and `<inertia>`, both in the axes of the
 centre-of-mass `pose` and with the body frame as default. A body without an
 `inertial` exports as before in SDF, and in URDF loses its `<inertial>` element
-(see KF413); a `1.1` document without `inertial` therefore exports exactly like
+(see KF414); a `1.1` document without `inertial` therefore exports exactly like
 the same `1.0` document.
 
 ### Not covered yet

@@ -185,7 +185,7 @@ def test_hand_built_body_exports_like_a_compiled_one():
 def test_preflight_reports_the_dropped_mass_once_per_body(caplog):
     with caplog.at_level(logging.WARNING, logger="kinforge.exporters.capabilities"):
         render_urdf(compiled(dual_arm()), instance="left_arm")
-    lines = [r.getMessage() for r in caplog.records if "KF413" in r.getMessage()]
+    lines = [r.getMessage() for r in caplog.records if "KF414" in r.getMessage()]
     assert any("left/arm_link" in line and "mass is dropped" in line for line in lines)
     assert not any("left/base" in line for line in lines)  # it has an inertial
     assert not any("right/" in line for line in lines)  # not part of this robot

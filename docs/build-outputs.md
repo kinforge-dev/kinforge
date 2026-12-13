@@ -64,7 +64,7 @@ KF402 lists the names otherwise; an unknown name is KF412). `render_urdf` and `e
 instances and a single root, needs no selection. Only the selected instance's
 `joint_states.json` is written. `--instance` with SDF output is a usage error (exit status 2).
 
-The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply and `KF403` is reported only for the selected instance.
+The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply, and every other finding is limited to the selected robot: findings under `/instances/<name>` (placement `KF403`, initial joints `KF405`) are reported only for that instance, and findings about bodies, joints and frames only for its members.
 
 | Kinforge | URDF | Loss |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
 | Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
-| Body mass without an `inertial` | not written | The mass is dropped because urdfdom rejects an `<inertial>` without `<inertia>` (KF413) |
+| Body mass without an `inertial` | not written | The mass is dropped because urdfdom rejects an `<inertial>` without `<inertia>` (KF414) |
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
 | Geometry origin | no shift | SDF shifts some primitives (#33) |
