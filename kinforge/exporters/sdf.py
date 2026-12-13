@@ -197,9 +197,7 @@ def _emit_joint(
     # always written because the child link is placed relative to this joint.
     origin = joint.origin
     SubElement(j, "pose", relative_to=links[joint.parent]).text = (
-        f"{xyz_str(origin.xyz)} {rpy_str(origin.rpy)}"
-        if origin
-        else "0 0 0 0 0 0"
+        f"{xyz_str(origin.xyz)} {rpy_str(origin.rpy)}" if origin else "0 0 0 0 0 0"
     )
 
     if joint.axis:
