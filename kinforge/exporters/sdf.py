@@ -6,7 +6,7 @@ from typing import Optional, cast
 from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
-from kinforge.errors import ExportError
+from kinforge.errors import Diagnostic, ExportError
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
@@ -47,15 +47,8 @@ def export_sdf(
     if out_path_obj.exists() and not out_path_obj.is_file():
         raise ExportError(f"Output path exists but is not a file: {out_path}")
 
-    # Ensure parent directory exists
-    out_path_obj.parent.mkdir(parents=True, exist_ok=True)
-
-    # Validate model
     _validate_model(model)
-
     instances = list(model.instances.values())
-    if not instances:
-        raise ExportError("CompiledModel has no instances to export")
 
     sdf = Element("sdf", version="1.8")
 
@@ -76,6 +69,7 @@ def export_sdf(
 
     # Write with error handling
     try:
+        out_path_obj.parent.mkdir(parents=True, exist_ok=True)
         ElementTree(sdf).write(out_path, encoding="utf-8", xml_declaration=True)
     except OSError as e:
         raise ExportError(f"Failed to write SDF to {out_path}: {e}") from e
@@ -92,10 +86,16 @@ def _validate_model(model: CompiledModel) -> None:  # noqa: C901
         raise ExportError("CompiledModel has no bodies")
 
     if not model.instances:
-        raise ExportError("CompiledModel has no instances")
+        issue = Diagnostic(
+            "/instances",
+            "KF401",
+            "CompiledModel has no instances for SDF",
+            remedy="Declare an assembly and instance or use URDF for an implicit tree.",
+        )
+        raise ExportError(diagnostics=(issue,))
 
     try:
-        model.validate_values()
+        model.validate()
     except ValueError as exc:
         raise ExportError(str(exc)) from exc
 
