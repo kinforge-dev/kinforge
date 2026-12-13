@@ -17,6 +17,10 @@ Kinforge schemas are designed to be:
 ## Available schemas
 
 - `v0.json` — Kinforge schema version `0.1` (initial public draft)
+- `v1.json` — version `1.0`, including per-instance joint defaults
+
+See the [compatibility matrix](../../docs/schema.md#schema-and-runtime-compatibility)
+for the runtime rules and offline checks.
 
 ## Quick start
 
@@ -25,9 +29,9 @@ Validate an input JSON file against the schema using `check-jsonschema`:
 ```bash
 pip install check-jsonschema
 check-jsonschema --schemafile kinforge/schema/v0.json examples/simple_arm.json
+```
 
-
-Top-level fields
+## Top-level fields for 0.1
 
 | Field        | Type   | Required | Description                                 |
 | ------------ | ------ | -------- | ------------------------------------------- |
