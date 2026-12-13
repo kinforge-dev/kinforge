@@ -49,8 +49,16 @@ Link, joint and robot names containing `::`, or with leading or trailing
 whitespace, raise `KF204`. A `/` is allowed because Kinforge's own URDF
 export qualifies instance members with it (`robot1/base`).
 
+A visual or collision `<origin>` is kept as `Geometry.origin`, except when it is
+exactly Kinforge's own placement rule (a cylinder centred `length / 2` along +Z,
+everything else at the link origin), which a geometry with no origin already
+gets. URDF centres every primitive, so a cylinder with no `<origin>` is stored
+with an identity origin rather than the rule. Kinforge's URDF and SDF exports
+write the origin back, so a URDF read and exported again places every geometry
+where it was.
+
 Warnings use `KF104` with an XML location. They cover extra geometry,
-inertial origins, geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin), inertia tensors, effort and velocity limits,
+inertial origins, inertia tensors, effort and velocity limits,
 and extensions such as `transmission`, `gazebo`, `mimic`,
 `safety_controller`, `calibration`, and `dynamics`. A warning on a skipped
 element covers its subtree. Warnings describe gaps in the analysis model,

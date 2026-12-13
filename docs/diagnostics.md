@@ -115,7 +115,7 @@ and the threshold it was compared with. KFL507 and KFL510 take numeric
 anything else in `options` is a `KF110` error. Intentional simplified proxies are
 the reason to use a scoped suppression with a `reason`. These rules measure the
 compiled model, where a primitive is centred on its link origin; they take no
-inertia and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
+inertia and ignore a geometry's `origin`. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml

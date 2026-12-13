@@ -16,7 +16,7 @@ Kinforge uses explicit schema versions.
 |------|------------|
 | `0.1` | Structural robot models (bodies, joints, frames, assemblies) |
 | `1.0` | Adds default joint states (`initial_joints`) |
-| `1.1` | Adds optional body `inertial` and instance `static`; every `1.0` document stays valid |
+| `1.1` | Adds optional body `inertial`, geometry `origin` and instance `static`; every `1.0` document stays valid |
 
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
@@ -61,7 +61,8 @@ The `1.1` rows of the same corpus:
 | Missing `izz`, `mass` of 0, or a negative `ixx` | Reject | Reject |
 | `inertial` violating the triangle inequality, or a tensor that is not positive semidefinite | Accept (Draft 7 cannot express it) | Reject with KF103 at `/model/bodies/0/inertial` |
 | `inertial.mass` different from the body's `mass` | Accept (two fields) | Reject with KF103 at `/model/bodies/0/inertial/mass` |
-| `inertial` on a `0.1` or `1.0` body, or `static` on a `0.1` or `1.0` instance | Accept as extra property | Reject with KF103 |
+| `inertial` on a `0.1` or `1.0` body, a geometry `origin` on a `0.1` or `1.0` document, or `static` on a `0.1` or `1.0` instance | Accept as extra property | Reject with KF103 |
+| Geometry `origin` with `xyz` and `rpy` on a `1.1` visual or collision | Accept | Accept; a wrong length or an unknown key is KF103 at `/model/bodies/N/visual/origin/...` |
 | `"static": true` / `"true"` / `1` | Accept / reject / reject | Accept / reject / reject (strict boolean) |
 
 A schema cannot verify that joint names exist in the model. This semantic
@@ -376,6 +377,26 @@ The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` an
 - In the compiled model, `Body.inertial` is a frozen
   `kinforge.model.inertia.Inertial(mass, ixx, iyy, izz, ixy, ixz, iyz, com)` with
   `tensor()` and `validate()`. Every instantiated copy of the body gets it.
+
+### Geometry `origin`
+
+A `1.1` `visual` or `collision` may carry an optional `origin` with `xyz` (metres)
+and `rpy` (radians), the same shape as a frame `pose`. It says where the geometry
+sits in its body's frame, as a URDF `<origin>` does. Omitted parts are zero.
+
+```json
+{ "name": "forearm", "visual": { "type": "mesh", "uri": "forearm.dae",
+  "origin": { "xyz": [0, 0, 0.138], "rpy": [1.5707963267948966, 0, 0] } } }
+```
+
+Without an `origin` the [geometry rule](#geometry-origin-rule) places the
+geometry, so every document that has none compiles and exports exactly as before.
+With one, the origin replaces the rule: it is not added to it. In the compiled
+model it is `Geometry.origin`, a `kinforge.model.pose.Pose`; every instantiated
+copy of the body gets it. SDF writes it as the visual or collision `<pose>` and
+URDF as `<origin>`; the world bounds apply it. MJCF cannot place a geometry, so
+that exporter refuses a body whose geometry has one. `0.1` and `1.0` documents
+reject the field with KF103.
 
 ### Instance `static`
 

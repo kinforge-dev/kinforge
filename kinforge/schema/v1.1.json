@@ -17,7 +17,11 @@
                 { "$ref": "v0.json#/definitions/body" },
                 {
                   "type": "object",
-                  "properties": { "inertial": { "$ref": "#/definitions/inertial" } }
+                  "properties": {
+                    "inertial": { "$ref": "#/definitions/inertial" },
+                    "visual": { "$ref": "#/definitions/geometry" },
+                    "collision": { "$ref": "#/definitions/geometry" }
+                  }
                 }
               ]
             }
@@ -41,6 +45,15 @@
       }
     },
     "definitions": {
+      "geometry": {
+        "allOf": [
+          { "$ref": "v0.json#/definitions/geometry" },
+          {
+            "type": "object",
+            "properties": { "origin": { "$ref": "v0.json#/definitions/pose" } }
+          }
+        ]
+      },
       "inertial": {
         "type": "object",
         "required": ["mass", "ixx", "iyy", "izz"],
