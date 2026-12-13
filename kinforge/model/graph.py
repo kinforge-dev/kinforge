@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Iterator
 
 from .body import Body
@@ -43,6 +44,32 @@ class KinematicGraph:
             outgoing[joint.parent].append(joint)
 
         _validate_no_cycles(outgoing)
+
+    @cached_property
+    def children(self) -> dict[str, list[tuple[str, Joint]]]:
+        """Map each body to its (joint key, joint) edges in declaration order.
+
+        The index is built once per graph, so build a new graph after
+        changing ``bodies`` or ``joints``.
+        """
+        index: dict[str, list[tuple[str, Joint]]] = {name: [] for name in self.bodies}
+        for key, joint in self.joints.items():
+            index.setdefault(joint.parent, []).append((key, joint))
+        return index
+
+    def descendants(self, body: str) -> list[str]:
+        """Return the bodies below ``body`` in pre-order, parents first.
+
+        ``body`` itself is not included. Call ``validate`` first: on a graph
+        with a cycle the walk would not end.
+        """
+        found: list[str] = []
+        pending = [child.child for _, child in reversed(self.children.get(body, []))]
+        while pending:
+            name = pending.pop()
+            found.append(name)
+            pending.extend(j.child for _, j in reversed(self.children.get(name, [])))
+        return found
 
     def roots(self) -> list[str]:
         """Return bodies with no incoming joints in declaration order."""
