@@ -1,6 +1,9 @@
 """Tests for CLI module."""
 
 import json
+import os
+import subprocess  # nosec B404
+import sys
 from pathlib import Path
 
 import pytest
@@ -350,3 +353,177 @@ class TestCLI:
 
         result = main(["build", str(input_file), "--out", str(output_file)])
         assert result == 1  # Should fail because exporter requires instances
+
+
+# --- subprocess tests: real stdout, stderr and exit status -------------------
+
+REPO = Path(__file__).resolve().parent.parent
+DUAL_ARM = REPO / "examples" / "dual_arm.json"
+
+
+def run_cli(*args, env=None, cwd=None):
+    full_env = {**os.environ, "SHELL": "/bin/bash"}
+    full_env.pop("KINFORGE_DEBUG", None)
+    full_env.update(env or {})
+    return subprocess.run(  # nosec B603
+        [sys.executable, "-m", "kinforge.cli", *args],
+        capture_output=True,
+        text=True,
+        env=full_env,
+        cwd=cwd,
+    )
+
+
+def bad_endpoint_doc(tmp_path):
+    doc = json.loads(DUAL_ARM.read_text())
+    doc["model"]["joints"][0]["child"] = "absent"
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(doc))
+    return path
+
+
+class TestBuildSubprocess:
+    def test_build_out_writes_file_logs_to_stderr(self, tmp_path):
+        out = tmp_path / "c.sdf"
+        r = run_cli("build", str(DUAL_ARM), "--out", str(out))
+        assert r.returncode == 0
+        assert r.stdout == ""
+        assert f"Wrote {out}" in r.stderr
+        assert out.exists()
+
+    def test_build_malformed_json(self, tmp_path):
+        bad = tmp_path / "bad.json"
+        bad.write_text("{not json")
+        r = run_cli("build", str(bad), "--out", str(tmp_path / "x.sdf"))
+        assert r.returncode == 1
+        assert r.stdout == ""
+        assert "KF101" in r.stderr
+        assert not (tmp_path / "x.sdf").exists()
+
+    def test_build_without_arguments_is_usage_error(self):
+        r = run_cli("build")
+        assert r.returncode == 2
+        assert "usage:" in r.stderr
+
+
+class TestValidateSubprocess:
+    def test_valid_file_writes_nothing(self, tmp_path):
+        r = run_cli("validate", str(DUAL_ARM), cwd=tmp_path)
+        assert r.returncode == 0
+        assert "is valid" in r.stdout
+        assert list(tmp_path.iterdir()) == []
+
+    def test_valid_file_json(self):
+        r = run_cli("validate", str(DUAL_ARM), "--format", "json")
+        assert r.returncode == 0
+        assert json.loads(r.stdout) == []
+
+    def test_invalid_endpoint_json_is_machine_readable(self, tmp_path):
+        r = run_cli("validate", str(bad_endpoint_doc(tmp_path)), "--format", "json")
+        assert r.returncode == 1
+        records = json.loads(r.stdout)
+        assert records[0]["code"] == "KF201"
+        assert records[0]["pointer"] == "/model/joints/0/child"
+
+    def test_invalid_endpoint_text(self, tmp_path):
+        r = run_cli("validate", str(bad_endpoint_doc(tmp_path)))
+        assert r.returncode == 1
+        assert r.stdout == ""
+        assert "KF201 /model/joints/0/child" in r.stderr
+
+    def test_malformed_json_reports_parse_failure(self, tmp_path):
+        bad = tmp_path / "bad.json"
+        bad.write_text("{not json")
+        r = run_cli("validate", str(bad), "--format", "json")
+        assert r.returncode == 1
+        assert json.loads(r.stdout)[0]["code"] == "KF101"
+
+    def test_non_diagnostic_value_error_is_internal_error(self, monkeypatch, capsys):
+        import kinforge.cli as cli
+
+        def boom(path):
+            raise ValueError("legacy")
+
+        monkeypatch.setattr(cli, "_compile_file", boom)
+        assert main(["validate", "x.json", "--format", "json"]) == 3
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert err.startswith("internal error: ValueError: legacy")
+        assert "Traceback" not in err
+
+
+class TestCompletionSubprocess:
+    def test_bash(self):
+        r = run_cli("completion", "--shell", "bash")
+        assert r.returncode == 0
+        assert 'eval "$(register-python-argcomplete kinforge)"' in r.stdout
+        assert "bashcompinit" not in r.stdout
+        assert r.stderr == ""
+
+    def test_zsh(self):
+        r = run_cli("completion", "--shell", "zsh")
+        assert r.returncode == 0
+        assert "bashcompinit" in r.stdout
+        assert "register-python-argcomplete kinforge" in r.stdout
+        assert "~/.zshrc" in r.stdout
+
+    def test_auto_detects_zsh(self):
+        r = run_cli("completion", env={"SHELL": "/usr/bin/zsh"})
+        assert r.returncode == 0
+        assert "bashcompinit" in r.stdout
+
+    def test_auto_unknown_shell_falls_back_to_bash(self):
+        r = run_cli("completion", env={"SHELL": "/usr/bin/fish"})
+        assert r.returncode == 0
+        assert "~/.bashrc" in r.stdout
+
+    def test_argcomplete_absent_prints_install_hint(self):
+        code = (
+            "import sys; sys.modules['argcomplete'] = None\n"
+            "from kinforge.cli import main\n"
+            "raise SystemExit(main(['completion', '--shell', 'bash']))"
+        )
+        r = subprocess.run(  # nosec B603
+            [sys.executable, "-c", code], capture_output=True, text=True
+        )
+        assert r.returncode == 0
+        assert "pip install" in r.stdout and "kinforge[completion]" in r.stdout
+        assert "Traceback" not in r.stderr
+
+
+class TestInternalErrors:
+    CODE = (
+        "import sys, kinforge.cli as c\n"
+        "def boom(path): raise RuntimeError('kaboom')\n"
+        "c._compile_file = boom\n"
+        "raise SystemExit(c.main(sys.argv[1:]))"
+    )
+
+    def run(self, *args, env=None):
+        full_env = {k: v for k, v in os.environ.items() if k != "KINFORGE_DEBUG"}
+        full_env.update(env or {})
+        return subprocess.run(  # nosec B603
+            [sys.executable, "-c", self.CODE, *args],
+            capture_output=True,
+            text=True,
+            env=full_env,
+        )
+
+    def test_single_line_by_default(self):
+        r = self.run("validate", "x.json")
+        assert r.returncode == 3
+        assert r.stdout == ""
+        assert len(r.stderr.strip().splitlines()) == 1
+        assert "RuntimeError: kaboom" in r.stderr
+
+    @pytest.mark.parametrize("how", ["flag", "after", "env"])
+    def test_debug_shows_traceback(self, how):
+        args = {
+            "flag": ["--debug", "validate", "x.json"],
+            "after": ["validate", "x.json", "--debug"],
+            "env": ["validate", "x.json"],
+        }[how]
+        env = {"KINFORGE_DEBUG": "1"} if how == "env" else None
+        r = self.run(*args, env=env)
+        assert r.returncode == 3
+        assert "Traceback" in r.stderr
