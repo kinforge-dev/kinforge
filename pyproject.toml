@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 completion = ["argcomplete>=3"]
-test = ["pytest>=7", "pytest-cov>=7"]
+test = ["pytest>=7", "pytest-cov>=7", "jsonschema>=4.18,<5"]
 
 [project.scripts]
 kinforge = "kinforge.cli:main"
