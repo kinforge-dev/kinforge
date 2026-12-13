@@ -82,7 +82,8 @@ eval "$(register-python-argcomplete kinforge)"
 ## Command line
 
 ```bash
-kinforge build FILE --out OUT.sdf|OUT.urdf [--format sdf|urdf]
+kinforge build FILE --out OUT.sdf|OUT.urdf [--format sdf|urdf] [--strict [--allow FEATURE]...]
+kinforge check FILE --target sdf|urdf [--format text|json]   # writes nothing
 kinforge validate FILE [--format text|json]   # compiles, writes nothing
 kinforge completion [--shell bash|zsh]
 ```
@@ -96,6 +97,18 @@ prints only the diagnostics array (`[]` when valid). Exit statuses:
 | 1 | Invalid model or export failure |
 | 2 | Usage error (bad arguments) |
 | 3 | Internal error: one line on stderr; `--debug` or `KINFORGE_DEBUG=1` adds the traceback |
+
+### Target capabilities
+
+SDF and URDF cannot represent every model exactly, for example a URDF has no
+place for instance poses. `kinforge check FILE --target sdf|urdf` lists what
+the target would drop or change and exits 1 if any finding is an error. Like
+`validate`, `check --format json` prints only a diagnostics array on stdout,
+including when the model is invalid.
+
+`kinforge build --strict` fails before writing anything on any finding. Pass
+`--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. See
+[docs/target-capabilities.md](docs/target-capabilities.md) for the features.
 
 ## Quick start
 

@@ -5,9 +5,15 @@ from pathlib import Path
 
 import pytest
 
+from kinforge.cli import _compile_file as _compile
 from kinforge.cli import main
 from kinforge.errors import Diagnostic
-from kinforge.exporters.capabilities import FEATURES, capabilities_markdown, violations
+from kinforge.exporters.capabilities import (
+    FEATURES,
+    capabilities_markdown,
+    preflight,
+    violations,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
@@ -68,7 +74,8 @@ def test_check_clean_model_and_invalid_input(tmp_path, capsys):
     assert "maps exactly to urdf" in capsys.readouterr().out
     clean.write_text("{")
     assert main(["check", str(clean), "--target", "urdf", "--format", "json"]) == 1
-    assert json.loads(capsys.readouterr().out) is not None
+    (diagnostic,) = json.loads(capsys.readouterr().out)
+    assert diagnostic["code"] == "KF101"
 
 
 def test_implicit_model_check_for_sdf(capsys):
@@ -88,7 +95,13 @@ def test_strict_dual_arm_urdf_fails_and_leaves_existing_file(tmp_path, capsys, c
     assert status == 1
     err = caplog.text + capsys.readouterr().err
     assert "KF403 /instances/right/pose" in err
-    assert "KF404 /bodies" in err and "left~1base" in err
+    roots = [
+        d
+        for d in preflight(_compile(EXAMPLES / "dual_arm.json"), "urdf")
+        if d.code == "KF404"
+    ]
+    assert [d.related for d in roots] == [("/bodies/left~1base", "/bodies/right~1base")]
+    assert "KF404 /bodies" in err
     assert cell.read_bytes() == b"previous"
     assert [p.name for p in tmp_path.iterdir()] == ["cell.urdf"]
 
@@ -103,6 +116,14 @@ def test_strict_allow_covers_findings_and_matches_default_bytes(tmp_path):
         args += ["--allow", feature]
     assert main(args) == 0
     assert strict.read_bytes() == plain.read_bytes()
+
+
+def test_allow_without_strict_is_a_usage_error(tmp_path, capsys):
+    out = tmp_path / "cell.urdf"
+    src = str(EXAMPLES / "dual_arm.json")
+    assert main(["build", src, "--out", str(out), "--allow", "several-roots"]) == 2
+    assert "--allow requires --strict" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_strict_allow_partial_still_fails(tmp_path):

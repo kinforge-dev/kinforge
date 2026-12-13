@@ -32,7 +32,8 @@ except ImportError:  # pragma: no cover - exercised in a subprocess test
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
-from kinforge.errors import ExportError, KinforgeError, render_text
+from kinforge.errors import ExportError, KinforgeError
+from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.capabilities import FEATURES, preflight, violations
 from kinforge.exporters.sdf import render_sdf
@@ -86,6 +87,9 @@ def _add_build(sub) -> None:
 
 
 def _run_build(args) -> int:
+    if args.allow and not args.strict:
+        print("kinforge build: error: --allow requires --strict", file=sys.stderr)
+        return EXIT_USAGE
     compiled = _compile_file(args.input)
 
     out = Path(args.out)
@@ -172,7 +176,7 @@ def _run_check(args) -> int:
         print(json.dumps([asdict(d) for d in findings], sort_keys=True))
     elif findings:
         for item in findings:
-            print(render_text(item))
+            print(render_diagnostic(item))
     else:
         print(f"✔ {args.input} maps exactly to {args.target}")
     return EXIT_INVALID if any(d.severity == "error" for d in findings) else EXIT_OK
