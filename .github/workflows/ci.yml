@@ -60,6 +60,35 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  sdformat-conformance:
+    # Advisory: not listed in the required job's needs until it has been stable.
+    name: libsdformat conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OSRF_KEY_FINGERPRINT: D2486D2DD83DB69272AFE98867170598AF249743
+      SDFORMAT_VERSION: 14.9.0-1~noble
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install libsdformat from the OSRF repository
+        run: |
+          curl -sSL https://packages.osrfoundation.org/gazebo.gpg -o osrf.gpg
+          actual=$(gpg --show-keys --with-colons osrf.gpg | awk -F: '/^fpr/ {print $10; exit}')
+          test "$actual" = "$OSRF_KEY_FINGERPRINT" || { echo "unexpected OSRF key $actual"; exit 1; }
+          sudo install -m 644 osrf.gpg /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            "libsdformat14=$SDFORMAT_VERSION" "python3-sdformat14=$SDFORMAT_VERSION" "sdformat14-sdf=$SDFORMAT_VERSION"
+          dpkg -l libsdformat14 python3-sdformat14 sdformat14-sdf
+      - name: Run conformance tests with the system Python
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          .venv/bin/pip install -q -e ".[test]"
+          .venv/bin/python -m pytest tests/conformance -q -rA
+
   quality:
     name: Lint and Format Check
     runs-on: ubuntu-latest
@@ -205,6 +234,33 @@ jobs:
           python -m pytest tests/test_viewer_scene.py -q -rs
           --cov=kinforge.viewer --cov-config=.github/coveragerc-viewer
           --cov-report=term-missing --cov-fail-under=90
+
+  ros-urdf:
+    name: URDF cross-check (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install urdfdom check_urdf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends liburdfdom-tools=4.0.0-0ubuntu1
+      - name: Install Pinocchio in this job only
+        run: python -m pip install -e ".[test]" -c tests/integration/ros/constraints.txt pin==4.1.0
+      - name: Compare URDF output with check_urdf and Pinocchio
+        env:
+          KINFORGE_REQUIRE_ROS: "1"
+          KINFORGE_ROS_REPORT: ros-report.md
+        run: python -m pytest tests/integration/ros -m ros -q
+      - name: Publish the comparison table
+        if: always()
+        run: |
+          test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
 
   required:
     name: Required checks

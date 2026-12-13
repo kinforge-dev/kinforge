@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from kinforge import api
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
-from kinforge.compiler.compiler_v0 import compile_v0
-from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import ExportError
 from kinforge.exporters.capabilities import (
     CAPABILITIES,
@@ -24,14 +23,12 @@ from kinforge.exporters.urdf import render_urdf
 from kinforge.model.body import Body, Geometry
 from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
-from kinforge.parser.loader import load_document
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def compiled(name):
-    doc = load_document(ROOT / "examples" / name)
-    return compile_v1(doc) if doc.version == "1.0" else compile_v0(doc)
+    return api.compile(api.load(ROOT / "examples" / name))
 
 
 def codes(findings):
@@ -129,17 +126,18 @@ def test_instance_pose_dropped_only_when_not_identity():
         assert "KF403" not in codes(preflight(single(base, pose=pose), "urdf"))
 
 
-def test_missing_mass_frames_and_geometry_offset():
+def test_missing_mass_and_frames():
     cyl = Geometry("cylinder", radius=0.1, length=0.4)
     box = Geometry("box", size=(1.0, 1.0, 0.2))
     model = single(Body("base", visual=box, collision=cyl))
     sdf = preflight(model, "sdf")
-    assert codes(sdf) == ["KF407", "KF408"]
-    assert [d.pointer for d in sdf] == ["/bodies/base", "/bodies/base"]
+    assert codes(sdf) == ["KF407"]
+    assert [d.pointer for d in sdf] == ["/bodies/base"]
     assert codes(preflight(model, "urdf")) == ["KF407"]
-    # a box off the base link and a mass-bearing body are not shifted
-    plain = single(Body("arm", mass=1.0, visual=box))
+    # geometry placement is identical in both targets, so it is not a finding
+    plain = single(Body("arm", mass=1.0, visual=box, collision=cyl))
     assert preflight(plain, "sdf") == []
+    assert preflight(plain, "urdf") == []
 
 
 def test_limits_findings_for_urdf_only():
@@ -171,14 +169,14 @@ def test_every_non_exact_row_is_triggered_by_some_fixture():
     seen = set()
     dual = compiled("dual_arm.json")
     arm = compiled("industrial_arm.json")
+    warehouse = compiled("warehouse_world_static.json")
     for target in ("sdf", "urdf"):
-        for model in (dual, arm):
+        for model in (dual, arm, warehouse):
             seen |= {(feature_for(d.code), target) for d in preflight(model, target)}
     seen |= {("implicit-model", "sdf")}
     seen |= {("missing-mass", "sdf"), ("missing-mass", "urdf")}
     seen |= {("mesh-uri", "sdf"), ("mesh-uri", "urdf")}
     seen |= {("limit-defaults", "urdf"), ("unlimited-joint", "urdf")}
-    seen |= {("geometry-offset", "sdf")}
     expected = {
         (c.feature, c.target) for c in CAPABILITIES if c.mapping is not Mapping.exact
     }

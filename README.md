@@ -115,7 +115,8 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 
 | Command | Arguments | Description |
 | --- | --- | --- |
-| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints` |
+| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}] [--strict [--allow FEATURE]...]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints`. `--strict` fails before writing on target capability findings (see below) |
+| `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
@@ -133,6 +134,18 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | 1 | Invalid model, export failure, or `migrate --check` found changes (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+
+### Target capabilities
+
+SDF and URDF cannot represent every model exactly, for example a URDF has no
+place for instance poses. `kinforge check FILE --target sdf|urdf` lists what
+the target would drop or change and exits 1 if any finding is an error. Like
+`validate`, `check --format json` prints only a diagnostics array on stdout,
+including when the model is invalid.
+
+`kinforge build --strict` fails before writing anything on any finding. Pass
+`--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. For URDF output only the findings about the robot chosen with `--instance` count. See
+[docs/target-capabilities.md](docs/target-capabilities.md) for the features.
 
 ## Documentation and project files
 

@@ -14,10 +14,12 @@ exit-code table (0 ok, 1 invalid model or export failure, 2 usage error,
 """
 
 import argparse
+import json
 import logging
 import os
 import sys
 import traceback
+from dataclasses import asdict
 from importlib import resources
 from logging import getLogger
 from pathlib import Path
@@ -32,9 +34,12 @@ from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.demo import FILES as DEMO_FILES
-from kinforge.errors import KinforgeError
+from kinforge.errors import ExportError, KinforgeError
+from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
+from kinforge.exporters.capabilities import FEATURES, preflight, violations
 from kinforge.exporters.sdf import render_sdf
+from kinforge.exporters.urdf import _in_scope as urdf_in_scope
 from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.parser.loader import load_document
 from kinforge.review.query import inspect_model, render_text
@@ -73,6 +78,21 @@ def _add_build(sub) -> None:
     b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
     b.add_argument("--format", choices=["sdf", "urdf"], default=None)
     b.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail before writing on any capability finding not covered by --allow",
+    )
+    b.add_argument(
+        "--allow",
+        action="append",
+        choices=FEATURES,
+        default=[],
+        metavar="FEATURE",
+        help="With --strict, accept findings for FEATURE (repeatable; one of: "
+        + ", ".join(FEATURES)
+        + ")",
+    )
+    b.add_argument(
         "--instance",
         default=None,
         help="Instance to export as the URDF robot (required for several instances)",
@@ -81,20 +101,32 @@ def _add_build(sub) -> None:
 
 
 def _run_build(args) -> int:
+    if args.allow and not args.strict:
+        print("kinforge build: error: --allow requires --strict", file=sys.stderr)
+        return EXIT_USAGE
     compiled = _compile_file(args.input)
 
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
-    selection = None
-    if fmt == "sdf":
-        if args.instance is not None:
-            raise UsageError("--instance applies only to URDF output")
-        xml = render_sdf(compiled)
-    elif fmt == "urdf":
-        selection = select_robot(compiled, args.instance)
-        xml = render_urdf(compiled, robot_name=out.stem, instance=selection.instance)
-    else:
+    if fmt not in ("sdf", "urdf"):
         raise KinforgeError(f"Unknown output format {fmt!r}")
+    if fmt == "sdf" and args.instance is not None:
+        raise UsageError("--instance applies only to URDF output")
+    selection = None
+    if fmt == "urdf":
+        selection = select_robot(compiled, args.instance)
+    if args.strict:
+        findings = preflight(compiled, fmt)
+        if selection is not None:
+            findings = urdf_in_scope(findings, compiled, selection)
+        blocked = violations(findings, args.allow)
+        if blocked:
+            raise ExportError(diagnostics=tuple(blocked))
+    if fmt == "sdf":
+        xml = render_sdf(compiled)
+    else:
+        assert selection is not None
+        xml = render_urdf(compiled, robot_name=out.stem, instance=selection.instance)
 
     files = {}
     for name, inst in sorted(compiled.instances.items()):
@@ -141,6 +173,38 @@ def _run_validate(args) -> int:
     else:
         print(f"✔ {args.input} is valid")
     return EXIT_OK
+
+
+# --- check -----------------------------------------------------------------
+
+
+def _add_check(sub) -> None:
+    c = sub.add_parser(
+        "check",
+        help="Report what a target cannot represent, without writing files",
+        parents=[_common()],
+    )
+    c.add_argument("input", help="Input JSON file")
+    c.add_argument("--target", required=True, choices=["sdf", "urdf"])
+    c.add_argument("--format", choices=["text", "json"], default="text")
+    c.set_defaults(func=_run_check)
+
+
+def _run_check(args) -> int:
+    try:
+        findings = preflight(_compile_file(args.input), args.target)
+    except KinforgeError as e:
+        if args.format == "json":
+            print(e.to_json())
+        raise
+    if args.format == "json":
+        print(json.dumps([asdict(d) for d in findings], sort_keys=True))
+    elif findings:
+        for item in findings:
+            print(render_diagnostic(item))
+    else:
+        print(f"✔ {args.input} maps exactly to {args.target}")
+    return EXIT_INVALID if any(d.severity == "error" for d in findings) else EXIT_OK
 
 
 # --- inspect ---------------------------------------------------------------
@@ -376,6 +440,7 @@ def _run_migrate(args) -> int:
 SUBCOMMANDS: Sequence[Callable] = (
     _add_build,
     _add_validate,
+    _add_check,
     _add_inspect,
     _add_init,
     _add_view,

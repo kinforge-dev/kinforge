@@ -55,6 +55,13 @@ The workflow makes no crash-durability guarantee.
 [Fault-injection tests](../tests/test_artifacts.py) cover serialization,
 partial writes, failed replacements, rollback and recovery.
 
+## SDF instance placement
+
+One instance is written as a `<model>` directly under `<sdf>`. Several
+instances are written as separate models under one `<world>`. A schema 1.1
+instance with `"static": true` writes `<static>true</static>` on its model.
+The default is `<static>false</static>`.
+
 ## URDF robots and conversion losses
 
 URDF describes one connected tree and has no world link, so Kinforge never
@@ -64,7 +71,7 @@ KF402 lists the names otherwise; an unknown name is KF412). `render_urdf` and `e
 instances and a single root, needs no selection. Only the selected instance's
 `joint_states.json` is written. `--instance` with SDF output is a usage error (exit status 2).
 
-The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply, and every other finding is limited to the selected robot: findings under `/instances/<name>` (placement `KF403`, initial joints `KF405`) are reported only for that instance, and findings about bodies, joints and frames only for its members.
+The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply, and every other finding is limited to the selected robot: findings under `/instances/<name>` (placement `KF403`, initial joints `KF405`, the static flag) are reported only for that instance, and findings about bodies, joints and frames only for its members.
 
 | Kinforge | URDF | Loss |
 | --- | --- | --- |
@@ -77,5 +84,6 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
 | Body mass | `<inertial><mass>` | No `<inertia>` yet, which some URDF parsers reject |
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
+| Static instance flag | not written | Reported (KF413) for a static instance |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
-| Geometry origin | no shift | SDF shifts some primitives (#33) |
+| Geometry origin | `<origin>` on visual and collision for cylinders | none: both targets use one rule, boxes, spheres and meshes are centred on the link origin and a cylinder starts at the link origin and extends along +Z |
