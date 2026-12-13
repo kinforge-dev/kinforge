@@ -4,7 +4,7 @@ from typing import Optional, cast
 from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.errors import Diagnostic, ExportError, pointer
+from kinforge.errors import Diagnostic, ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import feature_code, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
@@ -87,7 +87,6 @@ def _in_scope(
     """Keep only preflight findings about the robot that is being exported."""
     if selection.instance is None:
         return findings
-    own_pose = pointer("instances", selection.instance, "pose")
     resolved = {feature_code("several-instances"), feature_code("several-roots")}
     members = {
         "bodies": selection.bodies,
@@ -97,19 +96,31 @@ def _in_scope(
     return [
         f
         for f in findings
-        if f.code not in resolved
-        and (f.code != feature_code("instance-pose") or f.pointer == own_pose)
-        and _owned(f.pointer, members)
+        if f.code not in resolved and _owned(f.pointer, selection.instance, members)
     ]
 
 
-def _owned(pointer_text: str, members: dict[str, frozenset[str]]) -> bool:
-    """Whether a finding about a body, joint or frame belongs to the selection."""
+def _unescape(segment: str) -> str:
+    return segment.replace("~1", "/").replace("~0", "~")
+
+
+def _owned(
+    pointer_text: str, instance: str, members: dict[str, frozenset[str]]
+) -> bool:
+    """Whether a finding is about the selected robot.
+
+    A pointer into ``/instances/<name>/...`` belongs to the instance it names,
+    and one into ``/bodies``, ``/joints`` or ``/frames`` to the element key.
+    Anything else concerns the whole model.
+    """
     parts = pointer_text.split("/")
-    if len(parts) < 3 or parts[1] not in members:
-        return True  # not about one element: instances, whole model
-    key = parts[2].replace("~1", "/").replace("~0", "~")
-    return key in members[parts[1]]
+    if len(parts) < 3:
+        return True
+    if parts[1] == "instances":
+        return _unescape(parts[2]) == instance
+    if parts[1] not in members:
+        return True
+    return _unescape(parts[2]) in members[parts[1]]
 
 
 _LIMITED = ("revolute", "prismatic")

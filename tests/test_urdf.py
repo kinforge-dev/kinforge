@@ -478,3 +478,16 @@ def test_findings_for_unselected_instances_are_not_logged(tmp_path, caplog):
         )
     assert "arm1/" in caplog.text
     assert "arm2/" not in caplog.text
+
+
+def test_dual_arm_selection_logs_nothing_about_the_other_instance(tmp_path, caplog):
+    out = tmp_path / "right.urdf"
+    with caplog.at_level("WARNING", logger="kinforge.exporters.capabilities"):
+        assert (
+            main(["build", str(DUAL_ARM), "--out", str(out), "--instance", "right"])
+            == 0
+        )
+    assert "left_arm" not in caplog.text
+    assert "left/" not in caplog.text
+    assert "/instances/right/initial_joints" in caplog.text
+    assert "/instances/right/pose" in caplog.text
