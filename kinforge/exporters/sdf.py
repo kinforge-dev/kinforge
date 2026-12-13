@@ -132,8 +132,13 @@ def _export_instance_model(
         key: ns_join(inst.namespace, local)
         for local, key in sorted(members.bodies.items())
     }
+    # Child body key -> SDF name of the joint that places it (roots have none).
+    parent_joint = {
+        model.joints[key].child: ns_join(inst.namespace, local)
+        for local, key in members.joints.items()
+    }
     for key, target in links.items():
-        _emit_link(sdf_model, target, model.bodies[key])
+        _emit_link(sdf_model, target, model.bodies[key], parent_joint.get(key))
 
     _emit_frames_as_links(sdf_model, model, inst, members, links)
 
@@ -146,9 +151,21 @@ def _export_instance_model(
 # ============================================================
 
 
-def _emit_link(sdf_model: Element, name: str, body: Body) -> None:
-    """Emit a link element for a body."""
+def _emit_link(
+    sdf_model: Element,
+    name: str,
+    body: Body,
+    parent_joint: Optional[str] = None,
+) -> None:
+    """Emit a link element for a body.
+
+    A link without a pose sits at the model frame, so only the instance root
+    may omit it. Every other link is placed at its parent joint frame, which
+    is where the URDF-style joint origin puts the child at zero joint state.
+    """
     link = SubElement(sdf_model, "link", name=name)
+    if parent_joint is not None:
+        SubElement(link, "pose", relative_to=parent_joint).text = "0 0 0 0 0 0"
     _emit_inertial(link, body)
 
     # Check if this is a base link (affects geometry positioning)
@@ -175,10 +192,15 @@ def _emit_joint(
     SubElement(j, "parent").text = links[joint.parent]
     SubElement(j, "child").text = links[joint.child]
 
-    if joint.origin:
-        SubElement(j, "pose").text = (
-            f"{xyz_str(joint.origin.xyz)} {rpy_str(joint.origin.rpy)}"
-        )
+    # SDF reads a joint pose in the child frame by default. Kinforge origins
+    # are expressed in the parent link, so say so explicitly. The pose is
+    # always written because the child link is placed relative to this joint.
+    origin = joint.origin
+    SubElement(j, "pose", relative_to=links[joint.parent]).text = (
+        f"{xyz_str(origin.xyz)} {rpy_str(origin.rpy)}"
+        if origin
+        else "0 0 0 0 0 0"
+    )
 
     if joint.axis:
         axis = SubElement(j, "axis")
@@ -212,6 +234,16 @@ def _emit_frames_as_links(
         fname = ns_join(inst.namespace, local)
 
         link = SubElement(sdf_model, "link", name=fname)
+        # Place the frame link directly: its fixed joint name contains the SDF
+        # scope delimiter, so it cannot be used as a relative_to target.
+        if frame.pose is not None:
+            SubElement(link, "pose", relative_to=links[frame.attached_to]).text = (
+                f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
+            )
+        else:
+            SubElement(link, "pose", relative_to=links[frame.attached_to]).text = (
+                "0 0 0 0 0 0"
+            )
         inertial = SubElement(link, "inertial")
         SubElement(inertial, "mass").text = number_str(DEFAULT_FRAME_MASS)
 
@@ -225,11 +257,6 @@ def _emit_frames_as_links(
         )
         SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
-
-        if frame.pose is not None:
-            SubElement(j, "pose").text = (
-                f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
-            )
 
 
 # ============================================================
