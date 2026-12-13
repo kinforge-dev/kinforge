@@ -15,6 +15,7 @@ from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.joint import Pose as JointPose
 from kinforge.parser import models_v0
+from kinforge.parser.diagnostics import ReferenceIssues
 from kinforge.parser.identities import declaration_issues, invalid_segment
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v0 import JointLimits as InputJointLimits
@@ -216,11 +217,27 @@ def compile_v0(doc: DocumentV0) -> CompiledModel:
     """
     Compile a v0 input document into a flattened canonical model.
     """
-    model = _expand(doc)
+    return _compile(doc)
+
+
+def _compile(
+    doc: DocumentV0, states: dict[str, dict[str, float]] | None = None
+) -> CompiledModel:
     try:
-        model.validate_values()
+        # Check source references before filtering frames by assembly membership.
+        doc.validate_body_references()
+        model = _expand(doc)
+        if states is not None:
+            for name, inst in model.instances.items():
+                model.instances[name] = replace(inst, initial_joints=dict(states[name]))
+        model.validate()
+    except CompileError:
+        raise
+    except ReferenceIssues as exc:
+        raise CompileError(diagnostics=tuple(exc.issues)) from exc
     except ValueError as exc:
-        raise CompileError(str(exc)) from exc
+        issue = Diagnostic("/model", "KF307", str(exc))
+        raise CompileError(diagnostics=(issue,)) from exc
     return model
 
 
@@ -274,8 +291,6 @@ def _compile_implicit(
     out_joints = dict(joints)
     out_frames = dict(frames)
 
-    # Single implicit instance metadata
-    # root not known here without graph; exporter can call graph().roots()
     return CompiledModel(
         bodies=out_bodies,
         joints=out_joints,

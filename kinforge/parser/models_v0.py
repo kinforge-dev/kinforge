@@ -185,7 +185,8 @@ class DocumentV0(BaseModel):
     assemblies: List[Assembly] = Field(default_factory=list)
     instances: List[Instance] = Field(default_factory=list)
 
-    def _validate_body_references(self, body_set: set[str]) -> None:
+    def validate_body_references(self) -> None:
+        body_set = {b.name for b in self.model.bodies}
         issues = []
         for i, joint in enumerate(self.model.joints):
             for field, name in (("parent", joint.parent), ("child", joint.child)):
@@ -257,7 +258,7 @@ class DocumentV0(BaseModel):
         joints_set = {j.name for j in self.model.joints}
         assembly_names = {a.name for a in self.assemblies}
 
-        self._validate_body_references(body_set)
+        self.validate_body_references()
         self._validate_assembly_references(self.assemblies, body_set, joints_set)
         self._validate_instance_references(self.instances, assembly_names)
 

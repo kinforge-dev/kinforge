@@ -41,6 +41,8 @@ pointers in tooling because human messages and remedies can change.
 | KF304 | Unknown assembly member or joint endpoint outside its assembly |
 | KF305 | Declared root is absent or has an incoming joint |
 | KF306 | Declared root cannot reach every assembly member |
+| KF307 | Expanded model violates a graph, root, attachment or value constraint |
+| KF401 | SDF requires an explicit instance |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.

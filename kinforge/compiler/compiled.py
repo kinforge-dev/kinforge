@@ -35,6 +35,24 @@ class CompiledModel:
     frames: Dict[str, Frame]
     instances: Dict[str, CompiledInstance]
 
+    def validate(self) -> None:
+        """Check the complete model, including state attached during lowering."""
+        self.validate_values()
+        graph = self.graph()
+        roots = set(graph.roots())
+        if not self.instances and len(roots) != 1:
+            raise ValueError(f"Expected one implicit root, found {sorted(roots)}")
+        for inst in self.instances.values():
+            if inst.root_body not in roots:
+                raise ValueError(
+                    f"Instance {inst.name!r} has invalid root {inst.root_body!r}"
+                )
+        for frame in self.frames.values():
+            if frame.attached_to not in self.bodies:
+                raise ValueError(
+                    f"Frame {frame.name!r} references unknown body {frame.attached_to!r}"
+                )
+
     def validate_values(self) -> None:
         """Validate canonical values even for models constructed directly in Python."""
         for body in self.bodies.values():
