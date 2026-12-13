@@ -25,6 +25,8 @@ filenames as strings, including relative paths and `package://` URIs.
 | URDF input | Analysis model |
 | --- | --- |
 | Link name and inertial mass | Body with the original name, including any slash-qualified segments |
+| Complete `<inertial>` (mass, optional origin, `<inertia>` with all six components) | `Body.inertial` (mass, centre-of-mass pose, tensor in the axes of that pose); `Body.mass` takes the same value. A tensor that fails validation (not positive semidefinite, or violating the triangle inequality) is a `KF103` error at the `<inertia>` element |
+| `<inertial>` with a mass but no `<inertia>` | Mass only, with a `KF104` warning at the `<inertial>` |
 | Visual and collision | First geometry in the first visual and collision, with box, cylinder, sphere, and mesh support |
 | Joint origin | Parent-relative XYZ and roll, pitch, yaw. Omitted components behave as identity |
 | Revolute and prismatic joints | Joint axis and optional lower and upper position limits. The default axis is +X |
@@ -50,7 +52,7 @@ whitespace, raise `KF204`. A `/` is allowed because Kinforge's own URDF
 export qualifies instance members with it (`robot1/base`).
 
 Warnings use `KF104` with an XML location. They cover extra geometry,
-inertial origins, geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin), inertia tensors, effort and velocity limits,
+geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin), effort and velocity limits,
 and extensions such as `transmission`, `gazebo`, `mimic`,
 `safety_controller`, `calibration`, and `dynamics`. A warning on a skipped
 element covers its subtree. Warnings describe gaps in the analysis model,

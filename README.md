@@ -147,6 +147,8 @@ at `--limit` rows (default 50) and say how many were left out; `--format json`
 always holds every record, in metres and radians. Color is used only on a
 terminal with `NO_COLOR` unset.
 
+`kinforge lint` also exits 1 when an error-severity finding remains (with `--warnings-as-errors`, any finding). Then the report is on stdout; an invalid model or configuration exits 1 with an empty stdout and the diagnostic on stderr.
+
 ### Target capabilities
 
 SDF and URDF cannot represent every model exactly, for example a URDF has no
