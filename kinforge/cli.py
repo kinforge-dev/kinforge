@@ -20,6 +20,7 @@ import os
 import sys
 import traceback
 from dataclasses import asdict
+from importlib import resources
 from logging import getLogger
 from pathlib import Path
 from typing import Callable, Sequence
@@ -32,6 +33,7 @@ except ImportError:  # pragma: no cover - exercised in a subprocess test
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
+from kinforge.demo import FILES as DEMO_FILES
 from kinforge.errors import ExportError, KinforgeError
 from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
@@ -182,6 +184,37 @@ def _run_check(args) -> int:
     return EXIT_INVALID if any(d.severity == "error" for d in findings) else EXIT_OK
 
 
+# --- init ------------------------------------------------------------------
+
+
+def _add_init(sub) -> None:
+    i = sub.add_parser(
+        "init",
+        help="Copy the demo models into a directory",
+        parents=[_common()],
+    )
+    i.add_argument("dir", metavar="DIR", help="Directory to create or fill")
+    i.add_argument("--force", action="store_true", help="Overwrite existing files")
+    i.set_defaults(func=_run_init)
+
+
+def _run_init(args) -> int:
+    target = Path(args.dir)
+    if target.exists() and not target.is_dir():
+        raise KinforgeError(f"{target} exists and is not a directory")
+    existing = [name for name in DEMO_FILES if (target / name).exists()]
+    if existing and not args.force:
+        raise KinforgeError(
+            f"Refusing to overwrite {', '.join(existing)} in {target}; "
+            "use --force to replace them"
+        )
+    source = resources.files("kinforge.demo")
+    files = {target / name: source.joinpath(name).read_bytes() for name in DEMO_FILES}
+    write_artifacts(files)
+    print(f"Wrote {len(files)} demo files to {target}")
+    return EXIT_OK
+
+
 # --- completion ------------------------------------------------------------
 
 
@@ -223,6 +256,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_build,
     _add_validate,
     _add_check,
+    _add_init,
     _add_completion,
 )
 
