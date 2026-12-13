@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from kinforge.compiler.assemblies import resolve_assemblies
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
@@ -201,12 +201,15 @@ def compile_v0(doc: DocumentV0) -> CompiledModel:
 
 
 def _compile(
-    doc: DocumentV0, states: dict[str, dict[str, float]] | None = None
+    doc: DocumentV0,
+    states: dict[str, dict[str, float]] | None = None,
+    placements: List[models_v0.Instance] | None = None,
+    lowered: Mapping[str, Any] | None = None,
 ) -> CompiledModel:
     try:
         # Check source references before filtering frames by assembly membership.
         doc.validate_body_references()
-        model = _expand(doc)
+        model = _expand(doc, placements, lowered)
         if states is not None:
             model.version = "1.0"
             for name, inst in model.instances.items():
@@ -222,7 +225,17 @@ def _compile(
     return model
 
 
-def _expand(doc: DocumentV0) -> CompiledModel:
+def _expand(
+    doc: DocumentV0,
+    placements_in: List[models_v0.Instance] | None = None,
+    lowered: Mapping[str, Any] | None = None,
+) -> CompiledModel:
+    """Expand placements into one flat model.
+
+    ``placements_in`` replaces ``doc.instances`` when the caller lowered some
+    placements itself, and ``lowered`` maps their synthetic assembly names to
+    per-placement templates (schema 1.1 components).
+    """
     # Callers can modify the validated lists before invoking the public compiler.
     issues = declaration_issues(doc.model, doc.assemblies)
     if issues:
@@ -231,7 +244,10 @@ def _expand(doc: DocumentV0) -> CompiledModel:
     joint_templates = _build_joint_templates(doc.model.joints)
     frame_templates = _build_frame_templates(doc.model.frames)
     assemblies = resolve_assemblies(doc)
-    instances_in = _build_instances(doc.instances, assemblies)
+    lowered = lowered or {}
+    assemblies = {**assemblies, **{key: item.assembly for key, item in lowered.items()}}
+    placed = placements_in if placements_in is not None else doc.instances
+    instances_in = _build_instances(placed, assemblies)
 
     if not instances_in:
         return _compile_implicit(body_templates, joint_templates, frame_templates)
@@ -246,23 +262,32 @@ def _expand(doc: DocumentV0) -> CompiledModel:
         for kind in ("bodies", "joints", "frames")
         for i, item in enumerate(getattr(doc.model, kind))
     }
-    placements = {item.name: i for i, item in enumerate(doc.instances)}
+    placements = {item.name: i for i, item in enumerate(placed)}
     for inst in instances_in.values():
         asm = assemblies[inst.assembly]
-        out_instances[inst.name] = _instantiate_assembly(
+        own = lowered.get(inst.assembly)
+        compiled_instance = _instantiate_assembly(
             inst,
             asm,
-            body_templates,
-            joint_templates,
-            frame_templates,
+            own.bodies if own else body_templates,
+            own.joints if own else joint_templates,
+            own.frames if own else frame_templates,
             out_bodies,
             out_joints,
             out_frames,
             {
-                **template_sources,
+                **(own.sources if own else template_sources),
                 "instance": pointer("instances", placements[inst.name]),
             },
         )
+        if own:
+            compiled_instance = replace(
+                compiled_instance,
+                assembly=None,
+                component=own.key,
+                parameters=own.values,
+            )
+        out_instances[inst.name] = compiled_instance
 
     return CompiledModel(
         bodies=out_bodies,

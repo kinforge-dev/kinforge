@@ -18,7 +18,10 @@ JSON pointers follow RFC 6901. The empty string identifies the root. Encode
 Records sort lexicographically by encoded pointer, code, message, related
 pointers, remedy and severity. Templates retain their source paths in
 `/model` during v1 conversion. Per-placement errors point into `/instances`.
-URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
+A pointer into a component file (schema 1.1) is written
+`<path relative to the document>#<RFC 6901 pointer>`, for example
+`parts/conveyor.component.json#/parameters/length`; pointers into the document
+itself are unchanged. URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
 `/robot/joint[3]/limit/@effort`, with one-based sibling indices.
 
 ## Codes
@@ -47,6 +50,14 @@ pointers in tooling because human messages and remedies can change.
 | KF206 | An initial state references a joint outside the selected assembly |
 | KF207 | An unqualified local name matches members of more than one instance |
 | KF208 | An inspection query names an unknown member or sets an invalid joint state |
+| KF209 | A component placement or declaration is invalid: both or neither of `assembly` and `component`, `parameters` with an assembly, an undeclared or malformed `name@version`, or a duplicate declaration |
+| KF210 | A component file is missing or not a file, or components are declared and the document's directory is unknown |
+| KF211 | A component path is absolute, uses a scheme or backslash, escapes the document's directory, or the file's name or version differs from the pin |
+| KF212 | A placement sets a parameter the component does not declare |
+| KF213 | A parameter value has the wrong type (a fractional integer, a boolean or string for a number, a number for a boolean) |
+| KF214 | A parameter value or default is outside its declared bounds |
+| KF215 | A required parameter has no value and no default |
+| KF216 | A parameter declaration or a `{"param": ...}` reference is invalid: unit, bounds or type of a declaration, an undeclared parameter, a wrong kind for the position, or a malformed `scale` or `offset` |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
@@ -177,6 +188,9 @@ lint configuration.
 | 1 | Invalid model or export failure (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+| 4 | `kinforge diff` found changes that match `--fail-on` |
+| 5 | `kinforge test`: an assertion failed |
+| 6 | `kinforge test`: no test was collected, unless `--allow-empty` |
 
 `kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
 on stdout (`[]` when valid); logs always go to stderr.
