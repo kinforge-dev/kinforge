@@ -129,6 +129,9 @@ lint configuration.
 | 1 | Invalid model or export failure (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+| 4 | `kinforge diff` found changes that match `--fail-on` |
+| 5 | `kinforge test`: an assertion failed |
+| 6 | `kinforge test`: no test was collected, unless `--allow-empty` |
 
 `kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
 on stdout (`[]` when valid); logs always go to stderr.

@@ -4,12 +4,13 @@
   "title": "Kinforge assertion run report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "units", "status", "allow_unknown", "counts", "suites"],
+  "required": ["version", "units", "status", "allow_unknown", "allow_empty", "counts", "suites"],
   "properties": {
     "version": {"const": "1.0"},
     "units": {"const": {"length": "m", "angle": "rad", "mass": "kg"}},
     "status": {"enum": ["pass", "fail", "error"]},
     "allow_unknown": {"type": "boolean"},
+    "allow_empty": {"type": "boolean"},
     "counts": {"$ref": "#/$defs/counts"},
     "suites": {"type": "array", "items": {"$ref": "#/$defs/suite"}}
   },

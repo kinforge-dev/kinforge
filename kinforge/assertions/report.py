@@ -6,10 +6,15 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
-from kinforge.assertions.document import MassTest, Test, load_assertions
+from kinforge.assertions.document import (
+    AssertionDocument,
+    MassTest,
+    Test,
+    load_assertions,
+)
 from kinforge.assertions.evaluate import (
     AssertionReport,
     Outcome,
@@ -74,6 +79,7 @@ class RunResult:
 
     suites: tuple[SuiteResult, ...]
     allow_unknown: bool = False
+    allow_empty: bool = False
 
     @property
     def counts(self) -> Counts:
@@ -91,7 +97,7 @@ class RunResult:
     def status(self) -> RunStatus:
         """Return the worst outcome, treating an empty run as an error."""
         counts = self.counts
-        if counts.errors or counts.tests == 0:
+        if counts.errors or (counts.tests == 0 and not self.allow_empty):
             return "error"
         return "fail" if counts.failures else "pass"
 
@@ -168,6 +174,18 @@ def _case_result(
     return CaseResult(outcome, subject, tuple(sorted(selected)))
 
 
+def case_results(
+    model: CompiledModel, document: AssertionDocument, report: AssertionReport
+) -> tuple[CaseResult, ...]:
+    """Pair each outcome with its subject and owner instances, in name order."""
+    owners = _owners(model)
+    cases = [
+        _case_result(model, owners, test, outcome)
+        for test, outcome in zip(document.tests, report.outcomes, strict=True)
+    ]
+    return tuple(sorted(cases, key=lambda case: case.outcome.name))
+
+
 def run_suites(
     model: CompiledModel, paths: Iterable[str | Path], *, allow_unknown: bool = False
 ) -> RunResult:
@@ -211,15 +229,28 @@ def render_json(result: RunResult) -> str:
     data.update(
         version="1.0", units=_UNITS, status=result.status, counts=asdict(result.counts)
     )
-    return json.dumps(data, sort_keys=True, indent=2, allow_nan=False) + "\n"
+    return json.dumps(_clean(data), sort_keys=True, indent=2, allow_nan=False) + "\n"
+
+
+def _clean(value: Any) -> Any:
+    """Turn ``-0.0`` into ``0.0`` so reports do not depend on the sign of zero."""
+    if isinstance(value, float):
+        return abs(value) if value == 0 else value
+    if isinstance(value, dict):
+        return {key: _clean(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clean(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_clean(item) for item in value)
+    return value
 
 
 def _value_text(value: Value | PoseMargin) -> str:
     if value is None:
         return "unavailable"
     if isinstance(value, (Range, PoseValue, PoseMargin)):
-        return json.dumps(asdict(value), sort_keys=True)
-    return str(value)
+        return json.dumps(_clean(asdict(value)), sort_keys=True)
+    return str(_clean(value))
 
 
 def _message(case: CaseResult) -> str:
@@ -246,7 +277,7 @@ def render_text(result: RunResult) -> str:
     """Return a compact summary with details for nonpassing assertions."""
     counts = result.counts
     if counts.tests == 0:
-        return "ERROR — 0 tests collected\n"
+        return f"{result.status.upper()} — 0 tests collected\n"
     lines = [
         f"{result.status.upper()} — {counts.tests} tests, {counts.passed} passed, "
         f"{counts.failures} failed, {counts.errors} errors, {counts.skipped} skipped"

@@ -10,7 +10,7 @@ Adding a subcommand takes two edits in this module:
 
 Handlers return the exit status. ``main`` owns logging, error mapping and the
 exit-code table (0 ok, 1 invalid model or export failure, 2 usage error,
-3 internal error, 4 diff found changes).
+3 internal error, 4 diff found changes, 5 assertions failed, 6 no tests collected).
 """
 
 import argparse
@@ -55,6 +55,8 @@ EXIT_INVALID = 1
 EXIT_USAGE = 2  # raised by argparse itself
 EXIT_INTERNAL = 3
 EXIT_CHANGES = 4  # diff found changes matching --fail-on
+EXIT_TESTS_FAILED = 5  # test: an assertion failed
+EXIT_NO_TESTS = 6  # test: nothing was collected
 
 
 class UsageError(Exception):
@@ -370,6 +372,67 @@ def _run_diff(args) -> int:
     return EXIT_CHANGES if _fails(args.fail_on, diff, impact) else EXIT_OK
 
 
+# --- test ------------------------------------------------------------------
+
+
+def _add_test(sub) -> None:
+    t = sub.add_parser(
+        "test",
+        help="Run model assertion suites and report the results",
+        parents=[_common()],
+    )
+    t.add_argument(
+        "suites",
+        nargs="+",
+        metavar="SUITE",
+        help="Assertion suite file, or a directory searched for *.tests.json",
+    )
+    t.add_argument("-k", dest="select", metavar="PATTERN", help="Only matching tests")
+    t.add_argument("--format", choices=["text", "json"], default="text")
+    t.add_argument("--junit", metavar="PATH", help="Also write a JUnit XML report")
+    t.add_argument("--json", metavar="PATH", dest="json_path", help="Also write JSON")
+    t.add_argument(
+        "--allow-unknown",
+        action="store_true",
+        help="Report unknown outcomes as skipped instead of failed",
+    )
+    t.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="Exit 0 when no test is collected",
+    )
+    t.set_defaults(func=_run_test)
+
+
+def _run_test(args) -> int:
+    from kinforge.assertions.report import render_json as test_json
+    from kinforge.assertions.report import render_junit
+    from kinforge.assertions.report import render_text as test_text
+    from kinforge.assertions.runner import run_paths
+
+    result = run_paths(
+        args.suites,
+        select=args.select,
+        allow_unknown=args.allow_unknown,
+        allow_empty=args.allow_empty,
+    )
+    reports = {}
+    if args.json_path:
+        reports[Path(args.json_path)] = test_json(result).encode("utf-8")
+    if args.junit:
+        reports[Path(args.junit)] = render_junit(result)
+    if reports:
+        write_artifacts(reports)
+    out = test_json(result) if args.format == "json" else test_text(result)
+    print(out, end="")
+    counts = result.counts
+    if counts.errors:
+        return EXIT_INVALID
+    if counts.tests == 0 and not args.allow_empty:
+        return EXIT_NO_TESTS
+    return EXIT_TESTS_FAILED if counts.failures else EXIT_OK
+
+
 # --- view ------------------------------------------------------------------
 
 
@@ -518,6 +581,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_build,
     _add_validate,
     _add_check,
+    _add_test,
     _add_inspect,
     _add_init,
     _add_diff,
