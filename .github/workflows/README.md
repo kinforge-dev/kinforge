@@ -80,6 +80,8 @@ python scripts/model_review.py origin/master HEAD out/
 python scripts/model_review.py origin/master HEAD out/ --tests-junit reports/tests.xml
 ```
 
+The job also prints the summary in its log (a `Model review summary` group), so a failure is readable without downloading the artifact. A model file that uses features the pull request itself adds is shown as "Not reviewed" and does not fail the job.
+
 ## Repository settings
 
 The [default branch ruleset](../rulesets/default-branch.json) is an admin

@@ -59,6 +59,7 @@ class FileChange:
 class FileReport:
     change: FileChange
     ok: bool = True
+    reviewed: bool = True  # False: the base tool cannot read the head file
     message: str = ""
     markdown: str = ""
     data: dict[str, Any] = field(default_factory=dict)
@@ -135,7 +136,12 @@ def blob(rev: str, path: str, cwd: Path) -> bytes | None:
     return done.stdout
 
 
-def is_model(data: bytes | None) -> bool:
+def is_model(data: bytes | None, any_version: bool = False) -> bool:
+    """A Kinforge document: an object with a version and a ``model`` object.
+
+    ``any_version`` also accepts a version this tool does not know, which a pull
+    request that adds a schema revision can introduce.
+    """
     if data is None or not path_is_json_like(data):
         return False
     try:
@@ -144,7 +150,10 @@ def is_model(data: bytes | None) -> bool:
         return False
     return (
         isinstance(value, dict)
-        and value.get("version") in MODEL_VERSIONS
+        and (
+            value.get("version") in MODEL_VERSIONS
+            or (any_version and isinstance(value.get("version"), str))
+        )
         and isinstance(value.get("model"), dict)
     )
 
@@ -231,19 +240,74 @@ def counts(model: Any) -> str:
     )
 
 
+def _not_reviewed(report: FileReport, exc: KinforgeError) -> None:
+    """The base tool rejects the head file for features this pull request adds."""
+    report.reviewed = False
+    report.message = (
+        "Not reviewed: uses features this pull request adds; the base branch's "
+        f"Kinforge cannot read it ({_error_text(exc)})"
+    )
+    report.markdown = (
+        "**Not reviewed:** uses features this pull request adds; the base "
+        "branch's Kinforge cannot read it "
+        f"({escape_markdown(_error_text(exc))})\n"
+    )
+
+
 def _failure_markdown(label: str, message: str) -> str:
     """Diagnostics quote names from the pull request, so they are escaped."""
     return f"**{label}** ({escape_markdown(message)})\n"
 
 
+SCHEMA_PATHS = ("kinforge/schema/", "kinforge/parser/")
+
+
+def adds_schema_features(changes: list[FileChange]) -> bool:
+    """Whether the pull request changes what a model document may contain."""
+    return any(
+        path.startswith(SCHEMA_PATHS)
+        for change in changes
+        for path in (change.path, change.old_path or "")
+    )
+
+
+def looks_like_a_newer_schema(exc: KinforgeError) -> bool:
+    """Every diagnostic is an unknown field, an unknown value or an unknown version.
+
+    Only these can mean "this file uses something the reading tool predates".
+    Anything else (a bad reference, a duplicate name, a negative mass) is a
+    real error whatever the schema is. A literal such as ``'box' or 'mesh'`` is
+    an unknown value; ``greater than 0`` is a bad one. Validation reports every
+    field problem together, so a real error in the same pass keeps the failure.
+    """
+    found = exc.diagnostics
+    return bool(found) and all(
+        d.code == "KF102"
+        or (
+            d.code == "KF103"
+            and (
+                d.message == "Extra inputs are not permitted"
+                or d.message.startswith(("Input should be '", 'Input should be "'))
+            )
+        )
+        for d in found
+    )
+
+
 def review_file(
-    change: FileChange, base: str, head: str, mb: str, cwd: Path, limit: int
+    change: FileChange,
+    base: str,
+    head: str,
+    mb: str,
+    cwd: Path,
+    limit: int,
+    newer_schema: bool = False,
 ) -> FileReport | None:
     """Evaluate one changed file, or ``None`` when it is not a model file."""
     old_path = change.old_path or change.path
     old = blob(mb, old_path, cwd) if change.status != "added" else None
     new = blob(head, change.path, cwd) if change.status != "removed" else None
-    if not (is_model(old) or is_model(new)):
+    if not (is_model(old) or is_model(new, any_version=newer_schema)):
         return None
     report = FileReport(change)
     with tempfile.TemporaryDirectory(prefix="kinforge-review-") as tmp:
@@ -269,13 +333,25 @@ def review_file(
                 )
                 report.data = json.loads(render_json(diff, impact))
         except ComparisonInputError as exc:
-            report.ok = False
-            report.message = f"invalid model on the {exc.side} side: {_error_text(exc)}"
-            report.markdown = _failure_markdown("Invalid model", report.message)
+            if exc.side == "head" and newer_schema and looks_like_a_newer_schema(exc):
+                _not_reviewed(report, exc)
+            else:
+                report.ok = False
+                report.message = (
+                    f"invalid model on the {exc.side} side: {_error_text(exc)}"
+                )
+                report.markdown = _failure_markdown("Invalid model", report.message)
         except KinforgeError as exc:
-            report.ok = False
-            report.message = f"invalid model: {_error_text(exc)}"
-            report.markdown = _failure_markdown("Invalid model", report.message)
+            if (
+                change.status == "added"
+                and newer_schema
+                and looks_like_a_newer_schema(exc)
+            ):
+                _not_reviewed(report, exc)
+            else:
+                report.ok = False
+                report.message = f"invalid model: {_error_text(exc)}"
+                report.markdown = _failure_markdown("Invalid model", report.message)
         except Unavailable as exc:
             report.ok = False
             report.message = str(exc)
@@ -318,7 +394,7 @@ def heading(item: FileReport) -> str:
     label = escape_markdown(change.path)
     if change.status == "renamed":
         label = f"{escape_markdown(change.old_path or '')} -> {label}"
-    status = "ok" if item.ok else "FAILED"
+    status = "FAILED" if not item.ok else "ok" if item.reviewed else "not reviewed"
     return f"### {label} ({change.status}, {status})"
 
 
@@ -330,7 +406,9 @@ def build_summary(reports: list[FileReport], problem: str | None) -> str:
         lines += ["No model files changed.", ""]
     else:
         bad = sum(not r.ok for r in reports)
-        lines += [f"{len(reports)} model file(s) changed, {bad} failing.", ""]
+        skipped = sum(not r.reviewed for r in reports)
+        note = f", {skipped} not reviewed" if skipped else ""
+        lines += [f"{len(reports)} model file(s) changed, {bad} failing{note}.", ""]
     for item in reports:
         lines += [heading(item), "", item.markdown.rstrip(), ""]
         for test in item.failing_tests:
@@ -356,12 +434,20 @@ def build_junit(reports: list[FileReport], problem: str | None) -> bytes:
             for r in reports
         ),
     ]
+    skipped = {
+        f"{r.change.path} ({r.change.status})": r.message
+        for r in reports
+        if not r.reviewed
+    }
     for name, failure in cases:
         case = ET.SubElement(suite, "testcase", classname="model-review", name=name)
         if failure:
             ET.SubElement(case, "failure", message=failure[:2000])
+        elif name in skipped:
+            ET.SubElement(case, "skipped", message=skipped[name][:2000])
     suite.set("tests", str(len(cases)))
     suite.set("failures", str(sum(1 for _, f in cases if f)))
+    suite.set("skipped", str(len(skipped)))
     return ET.tostring(suite, encoding="utf-8", xml_declaration=True)
 
 
@@ -374,10 +460,12 @@ def run(
     try:
         base_sha, head_sha, mb = prepare(base, head, cwd)
         shas = {"base": base_sha, "head": head_sha, "merge_base": mb}
-        for change in changed_files(mb, head_sha, cwd):
+        changes = changed_files(mb, head_sha, cwd)
+        newer_schema = adds_schema_features(changes)
+        for change in changes:
             if not change.path.endswith(".json"):
                 continue
-            item = review_file(change, base_sha, head_sha, mb, cwd, limit)
+            item = review_file(change, base_sha, head_sha, mb, cwd, limit, newer_schema)
             if item is not None:
                 reports.append(item)
         tests = failing_tests(junit)
@@ -404,6 +492,7 @@ def run(
                 "old_path": r.change.old_path,
                 "status": r.change.status,
                 "ok": r.ok,
+                "reviewed": r.reviewed,
                 "message": r.message,
                 "failing_tests": sorted(r.failing_tests),
                 "report": r.data or None,
