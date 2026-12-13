@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 completion = ["argcomplete>=3"]
+viewer = ["viser>=1.1.1,<1.2"]
 test = ["pytest>=7", "pytest-cov>=7", "jsonschema>=4.18,<5"]
 
 [project.scripts]
@@ -34,8 +35,17 @@ include = ["kinforge", "kinforge.*"]
 "kinforge.demo" = ["*.json"]
 
 [tool.mypy]
-files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions"]
+files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["viser", "viser.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+# Drawn only when the optional viser extra is installed; its logic lives in
+# kinforge/viewer/scene.py, which is covered.
+omit = ["kinforge/viewer/viser_app.py"]
 
 [tool.pytest.ini_options]
 addopts = '-m "not ros"'
