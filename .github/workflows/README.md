@@ -72,3 +72,23 @@ an approving review also requires another contributor.
 
 [Release](release.yml) is separate. Pushing a version tag can publish packages
 using the configured PyPI credentials. Never push a tag to test CI.
+
+## Patch versions after merge
+
+[Post-Merge](post-merge.yml) runs after successful push CI on the default
+branch. It checks that the tested commit is still the branch tip and belongs
+to a merged PR. When that PR left the project version unchanged, it proposes
+the next patch in `pyproject.toml` on `automation/version-X.Y.Z`. Multiple
+merges while the same proposal is open share one bump. A manual version
+change or the bump PR itself ends the cycle.
+
+The version PR needs normal review and passing CI. The workflow never
+pushes to the default branch, creates a tag or publishes a package. Only
+the job that writes the proposal gets write permissions. It runs no code
+from the checkout. Test the version logic with
+`python -m unittest discover -s scripts` on Python 3.12.
+
+GitHub must allow Actions to create PRs under Settings → Actions → General.
+If the organization restricts this, use the comparison link in the job
+summary to open the generated branch as a PR. Approve the CI run if GitHub
+holds it for review. Rerunning the job will reuse an existing proposal.

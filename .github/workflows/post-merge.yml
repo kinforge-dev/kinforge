@@ -1,0 +1,104 @@
+name: Post-Merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      content: ${{ steps.bump.outputs.content }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare the tested revision with its first parent
+        id: bump
+        shell: bash
+        run: |
+          version=$(git show HEAD^:pyproject.toml | python3 -I scripts/bump_version.py)
+          if [[ -z "$version" ]]; then
+            echo "This merge already changed the version."
+            exit 0
+          fi
+          git diff -- pyproject.toml
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "content=$(base64 -w0 pyproject.toml)" >> "$GITHUB_OUTPUT"
+
+  propose:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: version-proposal
+    permissions:
+      contents: write
+      pull-requests: write
+    # No checkout, installations or execution of repository code with write access.
+    steps:
+      - name: Propose a version-only change for the latest merged PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          TESTED: ${{ github.event.workflow_run.head_sha }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CONTENT: ${{ needs.prepare.outputs.content }}
+        shell: bash
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          tip=$(gh api "$repo/branches/$BASE" --jq .commit.sha)
+          if [[ "$tip" != "$TESTED" ]]; then
+            echo "A newer commit is waiting for CI."
+            exit 0
+          fi
+          merged=$(gh api "$repo/commits/$TESTED/pulls" |
+            jq -r --arg sha "$TESTED" --arg base "$BASE" \
+              '.[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == $base) | .number')
+          if [[ -z "$merged" ]]; then
+            echo "No merged pull request for this commit."
+            exit 0
+          fi
+          branch="automation/version-$VERSION"
+          title="chore: bump Kinforge to $VERSION"
+          url=$(gh pr list -R "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" --json url --jq '.[0].url // empty')
+          if [[ -n "$url" ]]; then
+            echo "Already proposed at $url"
+            exit 0
+          fi
+          existing=$(gh api "$repo/git/matching-refs/heads/$branch" |
+            jq -r --arg ref "refs/heads/$branch" '.[] | select(.ref == $ref) | .object.sha')
+          if [[ -z "$existing" ]]; then
+            gh api "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$TESTED" --silent
+            existing=$TESTED
+          fi
+          if [[ "$existing" == "$TESTED" ]]; then
+            blob=$(gh api "$repo/contents/pyproject.toml?ref=$TESTED" --jq .sha)
+            gh api -X PUT "$repo/contents/pyproject.toml" -f message="$title" \
+              -f branch="$branch" -f sha="$blob" -f content="$CONTENT" --silent
+          else
+            # A retry may find the branch created before the PR. Never adopt
+            # unrelated commits or overwrite a contributor's changes.
+            gh api "$repo/commits/$existing" | jq -e --arg sha "$TESTED" \
+              '([.parents[].sha] == [$sha]) and ([.files[].filename] == ["pyproject.toml"])'
+            actual=$(gh api "$repo/contents/pyproject.toml?ref=$existing" --jq .content | tr -d '\n')
+            [[ "$actual" == "$CONTENT" ]]
+          fi
+          echo "Compare: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$branch" >> "$GITHUB_STEP_SUMMARY"
+          gh pr create -R "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" \
+            --title "$title" --body "Patch increment after successful CI for #$merged ($TESTED). No tag or package publication."
