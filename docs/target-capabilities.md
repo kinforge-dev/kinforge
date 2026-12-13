@@ -20,7 +20,6 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 | `initial-joints` | KF405 | transformed | transformed |
 | `frames` | KF406 | transformed | transformed |
 | `missing-mass` | KF407 | approximated | approximated |
-| `geometry-offset` | KF408 | transformed | exact |
 | `limit-defaults` | KF409 | exact | approximated |
 | `unlimited-joint` | KF410 | exact | unsupported |
 | `mesh-uri` | KF411 | approximated | approximated |
@@ -62,11 +61,6 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 
 - SDF, approximated: A body without mass is written with a mass of 1.0 kg. Set a mass on the body.
 - URDF, approximated: A body without mass gets no inertial element, so the simulator picks a mass. Set a mass on the body.
-
-### `geometry-offset` (KF408)
-
-- SDF, transformed: SDF shifts cylinders and base boxes along z by half their extent.
-- URDF, exact: Geometry is centered on its link.
 
 ### `limit-defaults` (KF409)
 

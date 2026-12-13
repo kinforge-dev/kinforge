@@ -16,7 +16,7 @@ from defusedxml.ElementTree import parse  # type: ignore[import-untyped]
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
 from kinforge.errors import Diagnostic, SchemaValidationError
-from kinforge.model.body import Body, Geometry
+from kinforge.model.body import Body, Geometry, geometry_origin
 from kinforge.model.frame import Frame
 from kinforge.model.inertia import Inertial
 from kinforge.model.joint import Joint, JointLimits, JointType
@@ -153,10 +153,46 @@ def _vector(node: _Node, name: str, *, required: bool = False) -> Vec3 | None:
     return x, y, z
 
 
+def _consume_rule_origin(appearance: _Node, geom: Geometry | None) -> None:
+    """Accept a geometry ``<origin>`` that is Kinforge's own placement rule.
+
+    The exporters write the offset of a cylinder (centre ``length / 2`` up the
+    link's +Z). Reading it back loses nothing, so it is not a coverage gap. Any
+    other origin cannot be represented and is still reported.
+    """
+    origin = appearance.element.find("origin")
+    if origin is None or geom is None:
+        return
+    offset = geometry_origin(geom) or (0.0, 0.0, 0.0)
+    try:
+        xyz = tuple(float(v) for v in origin.get("xyz", "0 0 0").split())
+        rpy = tuple(float(v) for v in origin.get("rpy", "0 0 0").split())
+    except ValueError:
+        return
+    if (
+        len(xyz) == 3
+        and len(rpy) == 3
+        and all(
+            abs(a - b) <= 1e-9
+            for a, b in zip((*xyz, *rpy), (*offset, 0, 0, 0), strict=True)
+        )
+    ):
+        node = appearance.child("origin")
+        if node is not None:
+            node.attr("xyz")
+            node.attr("rpy")
+
+
 def _geometry(link: _Node, role: str) -> Geometry | None:
     appearance = link.child(role)
     if appearance is None:
         return None
+    geom = _shape(appearance)
+    _consume_rule_origin(appearance, geom)
+    return geom
+
+
+def _shape(appearance: _Node) -> Geometry | None:
     geometry = appearance.require_child("geometry")
     shape = next(iter(geometry.element), None)
     if shape is None:
