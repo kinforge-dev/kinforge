@@ -98,6 +98,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | --- | --- | --- |
 | `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints` |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
+| `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
 | `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to schema `1.0`, preserving key order; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed and writes nothing) |

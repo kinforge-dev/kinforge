@@ -196,8 +196,9 @@ def test_preflight_is_deterministic_and_does_not_mutate():
 def test_render_logs_findings_to_logging_and_keeps_stdout_clean(caplog, capsys):
     model = compiled("dual_arm.json")
     with caplog.at_level(logging.WARNING, logger="kinforge.exporters.capabilities"):
-        xml = render_urdf(model)
-    assert "KF404" in caplog.text and "KF403" in caplog.text
+        xml = render_urdf(model, instance="right")
+    assert "KF403" in caplog.text and "'right'" in caplog.text
+    assert "KF402" not in caplog.text and "KF404" not in caplog.text
     assert capsys.readouterr().out == ""
     assert b"<robot" in xml
 
@@ -206,4 +207,7 @@ def test_render_output_does_not_depend_on_findings(tmp_path):
     for name in ("simple_arm", "dual_arm", "industrial_arm"):
         model = compiled(f"{name}.json")
         assert render_sdf(model) == render_sdf(model)
-        assert render_urdf(model) == render_urdf(model)
+        instance = sorted(model.instances)[0]
+        assert render_urdf(model, instance=instance) == render_urdf(
+            model, instance=instance
+        )
