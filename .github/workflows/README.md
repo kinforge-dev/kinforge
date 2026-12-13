@@ -43,7 +43,7 @@ bandit -r kinforge -ll
 bash scripts/audit-dependencies.sh
 ```
 
-Mypy checks the model, utilities, error classes and compiled representation
+Mypy checks the model, utilities, error classes, compiler and parser
 specified in pyproject.toml. Bandit checks production code. The dependency
 audit resolves runtime and completion packages in a separate environment.
 
