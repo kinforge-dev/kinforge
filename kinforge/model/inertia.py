@@ -1,12 +1,17 @@
 """Inertia tensors in kg·m² with masses in kilograms and lengths in meters."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from fractions import Fraction
 from math import isfinite
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from kinforge.model.numeric import check_vector
 from kinforge.model.pose import Pose
+
+if TYPE_CHECKING:
+    from kinforge.model.body import Body
 
 Vector3 = tuple[float, float, float]
 InertiaTensor = tuple[Vector3, Vector3, Vector3]
@@ -150,3 +155,46 @@ class Inertial:
                 "inertia tensor must be finite, symmetric, positive semidefinite "
                 "and satisfy the triangle inequalities"
             )
+
+
+def derive_uniform(body: Body) -> tuple[Inertial, str] | None:
+    """Uniform-density inertial of a body's single primitive geometry, or None.
+
+    The geometry is the collision geometry, or the visual one when the body has
+    no collision geometry. A mesh, a missing geometry or a body without a
+    positive mass gives None. The centre of mass is the geometry centre under
+    the geometry-origin rule: a box or sphere is centred on the link origin and
+    a cylinder starts there and extends along +Z, so its centre is at
+    ``length / 2``. The tensor is about that centre, in the body axes. The
+    second item names the geometry used, for example ``"collision box"``.
+    """
+    role, geometry = (
+        ("collision", body.collision) if body.collision else ("visual", body.visual)
+    )
+    mass = body.mass
+    if geometry is None or mass is None or not mass > 0:
+        return None
+    centre: Vector3 = (0.0, 0.0, 0.0)
+    if geometry.type == "box" and geometry.size is not None:
+        x, y, z = geometry.size
+        tensor = box(mass, x, y, z)
+    elif geometry.type == "sphere" and geometry.radius is not None:
+        tensor = solid_sphere(mass, geometry.radius)
+    elif (
+        geometry.type == "cylinder"
+        and geometry.radius is not None
+        and geometry.length is not None
+    ):
+        tensor = solid_cylinder_z(mass, geometry.radius, geometry.length)
+        centre = (0.0, 0.0, geometry.length / 2)
+    else:
+        return None
+    derived = Inertial(
+        mass,
+        tensor[0][0],
+        tensor[1][1],
+        tensor[2][2],
+        com=Pose(xyz=centre, rpy=None),
+    )
+    derived.validate()
+    return derived, f"{role} {geometry.type}"
