@@ -13,7 +13,7 @@ from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.errors import SchemaValidationError
 from kinforge.importers import read_urdf
 from kinforge.model.body import Geometry
-from kinforge.model.inertia import derive_uniform
+from kinforge.model.inertia import Inertial, derive_uniform
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -61,17 +61,25 @@ def test_golden_round_trip(golden: Path) -> None:
     assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
+
     # A mass without a tensor is exported with a derived uniform-density tensor
-    # when the body has one primitive geometry (KF414), so its mass survives.
-    # Only a body without such geometry loses its mass.
-    assert model.bodies == {
-        key: (
-            body
-            if body.inertial is not None or derive_uniform(body) is not None
-            else replace(body, mass=None)
+    # when the body has one primitive geometry (KF414), and the reader reads that
+    # tensor back. Only a body without such geometry loses its mass.
+    def expected_body(body):
+        if body.inertial is None:
+            derived = derive_uniform(body)
+            if derived is None:
+                return replace(body, mass=None)
+            body = replace(body, inertial=derived[0])
+        com = body.inertial.com
+        zero = (0.0, 0.0, 0.0)
+        com = Pose(
+            xyz=(com.xyz if com and com.xyz else zero),
+            rpy=(com.rpy if com and com.rpy else zero),
         )
-        for key, body in expected.bodies.items()
-    }
+        return replace(body, inertial=replace(body.inertial, com=com))
+
+    assert model.bodies == {k: expected_body(b) for k, b in expected.bodies.items()}
     assert model.joints.keys() == expected.joints.keys()
     for name, joint in model.joints.items():
         source = expected.joints[name]
@@ -166,6 +174,7 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
     assert [w.pointer for w in warnings] == [
         "/robot/joint[2]/@type",
         "/robot/joint[2]/limit",
+        "/robot/link[1]/inertial",
     ]
     assert all(w.code == "KF104" and w.severity == "warning" for w in warnings)
     assert "continuous" in warnings[0].message
@@ -177,7 +186,6 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
     source.write_text(
         """<robot name="extensions">
           <link name="base">
-            <inertial><mass value="1"/><inertia ixx="1"/><origin xyz="0 0 1"/></inertial>
             <visual><origin xyz="0 0 1"/><geometry><mesh filename="base.stl"/></geometry></visual>
             <visual><geometry><sphere radius="1"/></geometry></visual>
           </link>
@@ -204,8 +212,6 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
             "/robot",
             "/robot/gazebo",
             "/robot/transmission",
-            "/robot/link[1]/inertial/inertia",
-            "/robot/link[1]/inertial/origin",
             "/robot/link[1]/visual[1]/origin",
             "/robot/link[1]/visual[2]",
             "/robot/joint[1]/limit/@effort",
@@ -329,6 +335,62 @@ def test_input_size_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert caught.value.diagnostics[0].code == "KF101"
 
 
+FULL_INERTIAL = """<robot name="r"><link name="base"><inertial>
+  <origin xyz="0.1 0.2 0.3" rpy="0.4 0.5 0.6"/>
+  <mass value="5.5"/>
+  <inertia ixx="2" ixy="0.1" ixz="-0.2" iyy="3" iyz="0.3" izz="4"/>
+</inertial></link></robot>"""
+
+
+def test_complete_inertial_is_preserved(tmp_path: Path) -> None:
+    source = tmp_path / "complete.urdf"
+    source.write_text(FULL_INERTIAL, encoding="utf-8")
+    result = read_urdf(source)
+    body = result.model.bodies["base"]
+    assert body.mass == 5.5
+    assert body.inertial == Inertial(
+        mass=5.5,
+        ixx=2,
+        iyy=3,
+        izz=4,
+        ixy=0.1,
+        ixz=-0.2,
+        iyz=0.3,
+        com=Pose(xyz=(0.1, 0.2, 0.3), rpy=(0.4, 0.5, 0.6)),
+    )
+    assert not result.coverage
+
+
+def test_invalid_tensor_reports_its_xml_location(tmp_path: Path) -> None:
+    source = tmp_path / "invalid.urdf"
+    source.write_text(FULL_INERTIAL.replace('izz="4"', 'izz="10"'), encoding="utf-8")
+    with pytest.raises(SchemaValidationError, match="triangle inequalities") as caught:
+        read_urdf(source)
+    (diagnostic,) = caught.value.diagnostics
+    assert (diagnostic.code, diagnostic.pointer) == (
+        "KF103",
+        "/robot/link[1]/inertial/inertia",
+    )
+
+
+def test_mass_without_tensor_is_retained_with_warning(tmp_path: Path) -> None:
+    source = tmp_path / "partial.urdf"
+    source.write_text(
+        '<robot name="r"><link name="base"><inertial><mass value="2"/></inertial></link></robot>',
+        encoding="utf-8",
+    )
+    result = read_urdf(source)
+    body = result.model.bodies["base"]
+    assert body.mass == 2
+    assert body.inertial is None
+    (warning,) = result.coverage
+    assert (warning.code, warning.severity, warning.pointer) == (
+        "KF104",
+        "warning",
+        "/robot/link[1]/inertial",
+    )
+
+
 TWO_ROOTS = '<robot name="two"><link name="b"/><link name="a"/></robot>'
 
 
@@ -391,7 +453,8 @@ def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
     urdf = tmp_path / "cyl.urdf"
     urdf.write_text(
         """<robot name="r">
-  <link name="a"><inertial><mass value="1"/></inertial>
+  <link name="a"><inertial><mass value="1"/>
+      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/></inertial>
     <visual><origin xyz="0 0 0.2" rpy="0 0 0"/>
       <geometry><cylinder radius="0.1" length="0.4"/></geometry></visual>
     <collision><origin xyz="0 0 0.3"/>
