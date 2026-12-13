@@ -33,6 +33,11 @@ pointers in tooling because human messages and remedies can change.
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
+| KF106 | Mesh path could not be resolved or the local file is missing or unreadable |
+| KF107 | Mesh path escapes the input directory |
+| KF108 | Absolute mesh path is non-relocatable |
+| KF109 | Mesh URI requires an external resolver or has an unsupported form |
+
 | KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
