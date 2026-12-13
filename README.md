@@ -59,11 +59,43 @@ pip install -e .
 
 Kinforge supports shell tab completion via `argcomplete`.
 
+Run `kinforge completion [--shell bash|zsh]` to print the setup lines for your
+shell (detected from `$SHELL` when omitted; bash if unknown). Without
+`argcomplete` installed it also prints an install hint (still exit 0).
+
 ### Bash
 ```bash
 pip install "kinforge[completion]"
 activate-global-python-argcomplete
+# or, per user, add to ~/.bashrc:
+eval "$(register-python-argcomplete kinforge)"
 ```
+
+### Zsh
+```zsh
+pip install "kinforge[completion]"
+# add to ~/.zshrc:
+autoload -U bashcompinit && bashcompinit
+eval "$(register-python-argcomplete kinforge)"
+```
+
+## Command line
+
+```bash
+kinforge build FILE --out OUT.sdf|OUT.urdf [--format sdf|urdf]
+kinforge validate FILE [--format text|json]   # compiles, writes nothing
+kinforge completion [--shell bash|zsh]
+```
+
+Results go to stdout and logs go to stderr, so `validate --format json`
+prints only the diagnostics array (`[]` when valid). Exit statuses:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Invalid model or export failure |
+| 2 | Usage error (bad arguments) |
+| 3 | Internal error: one line on stderr; `--debug` or `KINFORGE_DEBUG=1` adds the traceback |
 
 ## Quick start
 

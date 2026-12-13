@@ -35,6 +35,7 @@ pointers in tooling because human messages and remedies can change.
 | KF204 | Invalid local name or namespace segment |
 | KF205 | Repeated template identity or assembly member |
 | KF206 | An initial state references a joint outside the selected assembly |
+| KF207 | An unqualified local name matches members of more than one instance |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
@@ -46,6 +47,18 @@ pointers in tooling because human messages and remedies can change.
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
+
+## CLI exit statuses
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Invalid model or export failure (diagnostics on stderr) |
+| 2 | Usage error from argument parsing |
+| 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+
+`kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
+on stdout (`[]` when valid); logs always go to stderr.
 
 ## Examples
 
