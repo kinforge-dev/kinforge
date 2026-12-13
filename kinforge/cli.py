@@ -71,7 +71,7 @@ def main(argv=None) -> int:
             for inst in compiled.instances.values():
                 if inst.initial_joints:
                     sidecar = out.with_suffix(f".{inst.name}.joint_states.json")
-                    sidecar.write_text(json.dumps(inst.initial_joints, indent=2))
+                    sidecar.write_text(json.dumps(dict(inst.initial_joints), indent=2))
 
         logger.info(f"✔ Wrote {out}")
         return 0
