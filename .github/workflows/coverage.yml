@@ -30,13 +30,6 @@ jobs:
           pip install -e .
           pip install pytest pytest-cov coverage[toml]
 
-      - name: Generate golden test files
-        run: |
-          mkdir -p tests/golden
-          kinforge build examples/simple_arm.json --out tests/golden/simple_arm.sdf
-          kinforge build examples/industrial_arm.json --out tests/golden/industrial_arm.sdf
-          kinforge build examples/warehouse_world.json --out tests/golden/warehouse_world.sdf
-
       - name: Run tests with coverage
         run: |
           pytest tests/ \
@@ -46,6 +39,10 @@ jobs:
             --cov-report=xml \
             --cov-report=json \
             -v
+
+      - name: Verify golden files were untouched
+        if: always()
+        run: git diff --exit-code -- tests/golden
 
       - name: Generate coverage badge
         if: github.event_name == 'push'

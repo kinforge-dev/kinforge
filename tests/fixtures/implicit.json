@@ -1,0 +1,4 @@
+{
+  "version": "0.1",
+  "model": {"bodies": [{"name": "base", "mass": 1.0}]}
+}
