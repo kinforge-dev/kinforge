@@ -15,8 +15,8 @@ Run from the repository root:
     python tools/render_media.py --out /tmp/media --only industrial
 
 Writes industrial_arm.gif (joints moving to their initial_joints),
-industrial_arm.png, industrial_arm.html (a self-contained page),
-dual_arm.png. Chromium is forced onto its software renderer (SwiftShader) on
+industrial_arm.png and dual_arm.png. With --html it also writes
+industrial_arm.html, a self-contained page of about 830 KB that is not committed. Chromium is forced onto its software renderer (SwiftShader) on
 every platform. Identical output across machines is not verified, so
 regenerate on one platform.
 """
@@ -153,7 +153,10 @@ def _capture(name: str, out: Path, playwright, gif: bool) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "docs" / "assets")
-    parser.add_argument("--only", choices=[*EXAMPLES, "html"], default=None)
+    parser.add_argument("--only", choices=list(EXAMPLES), default=None)
+    parser.add_argument(
+        "--html", action="store_true", help="also write industrial_arm.html"
+    )
     args = parser.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     from playwright.sync_api import sync_playwright
@@ -163,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             _capture("industrial_arm", args.out, playwright, gif=True)
         if args.only in (None, "dual"):
             _capture("dual_arm", args.out, playwright, gif=False)
-    if args.only in (None, "html"):
+    if args.html:
         model = _compile_file(str(ROOT / "examples" / "industrial_arm.json"))
         export_html(model, args.out / "industrial_arm.html")
         print("wrote industrial_arm.html")
