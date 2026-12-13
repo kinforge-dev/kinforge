@@ -99,6 +99,15 @@ jobs:
             actual=$(gh api "$repo/contents/pyproject.toml?ref=$existing" --jq .content | tr -d '\n')
             [[ "$actual" == "$CONTENT" ]]
           fi
-          echo "Compare: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$branch" >> "$GITHUB_STEP_SUMMARY"
-          gh pr create -R "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" \
-            --title "$title" --body "Patch increment after successful CI for #$merged ($TESTED). No tag or package publication."
+          compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$branch"
+          echo "[Review $VERSION and open a PR]($compare)" >> "$GITHUB_STEP_SUMMARY"
+          if ! gh pr create -R "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" \
+            --title "$title" --body "Patch increment after successful CI for #$merged ($TESTED). No tag or package publication." \
+            2> "$RUNNER_TEMP/pr-error"; then
+            cat "$RUNNER_TEMP/pr-error" >&2
+            if grep -Fq "GitHub Actions is not permitted to create or approve pull requests" "$RUNNER_TEMP/pr-error"; then
+              echo "::warning::GitHub restricts PR creation. Open the version PR at $compare"
+            else
+              exit 1
+            fi
+          fi
