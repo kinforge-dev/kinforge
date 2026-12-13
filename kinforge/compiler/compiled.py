@@ -99,7 +99,7 @@ class CompiledModel:
 
     def _check_members(self, inst: CompiledInstance, members: InstanceMembers) -> None:
         bodies = set(members.bodies.values())
-        if inst.root_body not in bodies or not bodies.issubset(self.bodies):
+        if inst.root_body not in bodies or not self.bodies.keys() >= bodies:
             raise ValueError(f"Invalid body membership for {inst.name!r}")
         for key in members.joints.values():
             joint = self.joints.get(key)

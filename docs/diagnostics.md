@@ -29,6 +29,7 @@ pointers in tooling because human messages and remedies can change.
 | KF101 | Input file or JSON decoding failed |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
+| KF105 | Unsupported migration target or unexpected change to model semantics during migration |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -44,9 +45,24 @@ pointers in tooling because human messages and remedies can change.
 | KF306 | Declared root cannot reach every assembly member |
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
 | KF401 | SDF requires an explicit instance |
+| KF402 | URDF merges several instances into one robot |
+| KF403 | URDF drops an instance pose |
+| KF404 | URDF cannot hold several root bodies in one tree |
+| KF405 | Initial joint positions are written only to a sidecar file |
+| KF406 | A frame is lowered to a link and a fixed joint |
+| KF407 | A body without mass gets a target default |
+| KF408 | SDF shifts a cylinder or base box by half its extent |
+| KF409 | URDF writes effort and velocity defaults the source lacks |
+| KF410 | URDF has no limit element for a joint without limits |
+| KF411 | A mesh URI uses a scheme the target does not resolve |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
+
+KF402 to KF411 come from `kinforge.exporters.capabilities.preflight`. They are
+warnings, or errors where the target cannot represent the feature at all. The
+exporters log them and do not change their output. `CAPABILITIES` in that
+module lists every feature and target with its mapping.
 
 ## CLI exit statuses
 

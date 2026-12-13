@@ -20,6 +20,9 @@ Kinforge uses explicit schema versions.
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
 
+See [Schema migration](migration.md) for upgrading a `0.1` document to `1.0`
+from Python.
+
 ---
 
 ## Schema and runtime compatibility
@@ -55,7 +58,7 @@ check remains separate from the structure of the state map.
 
 With the test extra installed, run `python -m pytest tests/test_schema_compatibility.py`.
 It reads resources with `importlib.resources`, verifies SHA-256 digests from
-[ad68a30](https://github.com/kinforge-dev/kinforge/commit/ad68a308cf179fb67de5a96d86c975c5a12030d3)
+[0958602](https://github.com/kinforge-dev/kinforge/commit/095860279b4ce743fe00090adbd4eb5c2a3b8a00)
 and registers both schema IDs without a network retriever. The original
 PyPI 1.1.1 wheel omitted those files. The [archive check](../scripts/check-distributions.sh)
 repeats this corpus outside the checkout against each installed distribution
@@ -206,16 +209,26 @@ Instances places assemblies in a world.
 
 ```json
 {
-  "name": "industrial_arm",
-  "root": "base",
-  "bodies": [ ... ],
-  "joints": [ ... ]
+  "name": "arm1",
+  "assembly": "industrial_arm",
+  "namespace": "robot1",
+  "pose": {
+    "xyz": [0.0, 0.0, 0.0],
+    "rpy": [0.0, 0.0, 0.0]
+  },
+  "initial_joints": {
+    "joint_2_shoulder_pitch": 0.7,
+    "joint_3_elbow_pitch": -1.0,
+    "joint_4_wrist_pitch": 0.4
+  }
 }
 ```
 
 # Instance Fields
 | Field            | Description                |
 | ---------------- | -------------------------- |
+| `name`           | Unique instance identifier |
+| `assembly`       | Referenced assembly name   |
 | `namespace`      | Prefix for generated names |
 | `pose`           | World pose                 |
 | `initial_joints` | Default joint angles (v1)  |

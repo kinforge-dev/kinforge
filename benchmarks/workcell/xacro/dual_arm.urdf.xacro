@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Xacro URDF baseline equivalent to examples/dual_arm.json.
+  Units: meters, kilograms, radians, kg*m^2.
+
+  URDF has no declarative initial joint state element. Default joint states
+  from examples/dual_arm.json:
+  - left/shoulder  = +pi/2 =  1.5707963267948966 rad
+  - right/shoulder = -pi/2 = -1.5707963267948966 rad
+-->
+<robot name="dual_arm_workcell" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <link name="world"/>
+
+  <xacro:macro name="arm" params="prefix parent xyz:='0 0 0' rpy:='0 0 0'">
+    <joint name="${prefix}/world_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${prefix}/base"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+
+    <link name="${prefix}/base">
+      <inertial>
+        <mass value="5.0"/>
+        <inertia
+          ixx="0.041666666666666664" ixy="0.0" ixz="0.0"
+          iyy="0.041666666666666664" iyz="0.0"
+          izz="0.075"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <box size="0.3 0.3 0.1"/>
+        </geometry>
+      </visual>
+      <collision>
+        <geometry>
+          <box size="0.3 0.3 0.1"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <link name="${prefix}/arm_link">
+      <inertial>
+        <mass value="2.0"/>
+        <inertia
+          ixx="0.027466666666666668" ixy="0.0" ixz="0.0"
+          iyy="0.027466666666666668" iyz="0.0"
+          izz="0.0016"/>
+      </inertial>
+      <visual>
+        <geometry>
+          <cylinder radius="0.04" length="0.4"/>
+        </geometry>
+      </visual>
+      <collision>
+        <geometry>
+          <cylinder radius="0.04" length="0.4"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${prefix}/shoulder" type="revolute">
+      <parent link="${prefix}/base"/>
+      <child link="${prefix}/arm_link"/>
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.14" upper="3.14" effort="1.0" velocity="1.0"/>
+    </joint>
+
+    <link name="${prefix}/tool0"/>
+    <joint name="${prefix}/tool0_joint" type="fixed">
+      <parent link="${prefix}/arm_link"/>
+      <child link="${prefix}/tool0"/>
+      <origin xyz="0 0 0.2" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${prefix}/marker"/>
+    <joint name="${prefix}/marker_joint" type="fixed">
+      <parent link="${prefix}/base"/>
+      <child link="${prefix}/marker"/>
+      <origin xyz="0.4 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:arm prefix="left" parent="world" xyz="0 0 0" rpy="0 0 0"/>
+  <xacro:arm prefix="right" parent="world" xyz="2 0 0" rpy="0 0 ${pi/2}"/>
+
+</robot>
