@@ -33,6 +33,8 @@ def reference_issues(
     for i, inst in enumerate(instances):
         if getattr(inst, "component", None) is not None:
             continue  # schema 1.1: checked against the bound component at compile
+        if getattr(inst, "assembly", "") is None:
+            continue  # schema 1.1: a placement with neither is reported as KF209
         for name, value in inst.initial_joints.items():
             path = pointer("instances", i, "initial_joints", name)
             if name not in joints:

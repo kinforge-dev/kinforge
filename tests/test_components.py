@@ -807,3 +807,42 @@ def test_lowered_models_get_the_ordinary_model_checks(tmp_path, edit, expected):
     code, where = expected
     assert any(c == code and (where is None or p == where) for c, p in found), found
     assert all(d.pointer.startswith(f"{FILE}#/") for d in caught.value.diagnostics)
+
+
+# --- review follow-ups: unresolvable paths, unknown types, str directories ----------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["parts/a\x00b.json", "a/" * 3000 + "x.json"],
+    ids=["nul-byte", "too-long"],
+)
+def test_unresolvable_component_paths_are_diagnostics_not_tracebacks(tmp_path, path):
+    ref = {"name": "belt", "version": "1", "path": path}
+    ((code, where),) = load_error(tmp_path, doc=document(components=[ref]))
+    # Whether the path fails to resolve (KF211) or to read (KF210) depends on the system.
+    assert (code in ("KF210", "KF211"), where) == (True, "/components/0/path")
+
+
+def test_unknown_parameter_type_is_kf216(tmp_path):
+    component = edited(
+        COMPONENT, lambda c: c["parameters"]["length"].update(type="distance")
+    )
+    assert ("KF216", f"{FILE}#/parameters/length/type") in load_error(
+        tmp_path, component
+    )
+
+
+def test_base_dir_accepts_a_string_or_a_path(tmp_path):
+    path = project(tmp_path)
+    raw = json.loads(path.read_text())
+    for directory in (str(tmp_path), tmp_path):
+        assert parse_object(raw, base_dir=directory).loaded_components
+        migrated, report = migrate(raw, "1.1", base_dir=directory)
+        assert (migrated, report) == (raw, [])
+
+
+def test_a_placement_with_neither_assembly_nor_component_reports_only_kf209(tmp_path):
+    doc = document({"name": "a", "initial_joints": {"swing": 0.1}})
+    found = load_error(tmp_path, doc=doc)
+    assert found == [("KF209", "/instances/0")]

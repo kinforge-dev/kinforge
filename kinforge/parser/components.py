@@ -24,7 +24,7 @@ FORMAT = "kinforge.component/1"
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 VERSION = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 PARAMETER_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-ParameterType = Literal["length", "angle", "integer", "boolean"]
+PARAMETER_TYPES = ("length", "angle", "integer", "boolean")
 UNITS = {"length": "m", "angle": "rad"}
 _MODEL_KEYS = ("bodies", "joints", "frames")
 
@@ -59,7 +59,8 @@ def type_matches(kind: str, value: object) -> bool:
 class ParameterDef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: ParameterType
+    # Checked in ComponentFile so an unknown type is reported as KF216.
+    type: str
     unit: Optional[str] = None
     default: Optional[Any] = None
     minimum: Optional[Any] = None
@@ -140,6 +141,15 @@ def _declaration_issues(name: str, spec: ParameterDef) -> list[Diagnostic]:
     base = ("parameters", name)
     here = pointer(*base)
     issues: list[Diagnostic] = []
+    if spec.type not in PARAMETER_TYPES:
+        return [
+            Diagnostic(
+                pointer(*base, "type"),
+                "KF216",
+                f"parameter {name!r} has unknown type {spec.type!r}",
+                remedy=f"Use one of: {', '.join(PARAMETER_TYPES)}.",
+            )
+        ]
     if not PARAMETER_NAME.match(name):
         issues.append(Diagnostic(here, "KF216", f"Invalid parameter name {name!r}"))
     expected = UNITS.get(spec.type)
@@ -373,10 +383,21 @@ def _path_problem(declared: str, base: Path) -> tuple[Path | None, str]:
         or "\\" in declared
     ):
         return None, "must be a relative path with '/' separators and no scheme"
-    candidate = (base / PurePosixPath(declared)).resolve()
+    try:
+        candidate = (base / PurePosixPath(declared)).resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        # A NUL byte, a name that is too long, a symlink loop.
+        return None, f"cannot be resolved ({exc})"
     if not candidate.is_relative_to(base):
         return None, "escapes the directory of the document"
     return candidate, ""
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except (OSError, ValueError):  # a name that is too long, a NUL byte
+        return False
 
 
 def load_components(
@@ -422,7 +443,7 @@ def load_components(
         try:
             data, digest = read_object_with_digest(resolved)
         except SchemaValidationError as exc:
-            if not resolved.is_file():
+            if not _is_file(resolved):
                 issues.append(
                     Diagnostic(
                         pointer("components", index, "path"),

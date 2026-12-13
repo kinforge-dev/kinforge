@@ -1,8 +1,8 @@
 """Migrate decoded Kinforge JSON documents between supported schema versions."""
 
+import os
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Any
 
 from kinforge.compiler.compiled import CompiledModel
@@ -57,7 +57,7 @@ def migrate(
     document_dict: dict[str, Any],
     target: str = "1.0",
     *,
-    base_dir: Path | None = None,
+    base_dir: str | os.PathLike[str] | None = None,
 ) -> tuple[dict[str, Any], list[MigrationChange]]:
     """Return a migrated copy and its field changes, or raise a Kinforge error.
 

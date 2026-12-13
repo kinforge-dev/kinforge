@@ -3,6 +3,7 @@ from __future__ import annotations
 import codecs
 import hashlib
 import json
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -187,7 +188,9 @@ def load_document(path: str | Path) -> DocumentAny:
     return parse_object(read_object(document), base_dir=document.resolve().parent)
 
 
-def parse_object(data: object, *, base_dir: Path | None = None) -> DocumentAny:
+def parse_object(
+    data: object, *, base_dir: str | os.PathLike[str] | None = None
+) -> DocumentAny:
     """Validate a decoded JSON object with the same rules as a file load.
 
     ``base_dir`` is the directory that component paths are relative to. It is
@@ -204,7 +207,7 @@ def parse_object(data: object, *, base_dir: Path | None = None) -> DocumentAny:
             return DocumentV1.model_validate(data)
         if ver == "1.1":
             document = DocumentV11.model_validate(data)
-            document.attach_components(base_dir)
+            document.attach_components(Path(base_dir) if base_dir is not None else None)
             return document
     except ValidationError as e:
         raise SchemaValidationError(diagnostics=validation_diagnostics(e)) from e
