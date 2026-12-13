@@ -64,11 +64,31 @@ libsdformat or Gazebo compatibility.
 
 ## Repository settings
 
-Require the **Required checks** status from GitHub Actions on the default
-branch. It checks the result of every matrix and job, including skipped and
-cancelled jobs. Require PRs, resolved conversations and up-to-date branches.
-Block force pushes and deletion. A self-review is a comment, so requiring
-an approving review also requires another contributor.
+The [default branch ruleset](../rulesets/default-branch.json) is an admin
+configuration template. Committing the file does not activate it. The
+`~DEFAULT_BRANCH` selector follows a rename. The rules block deletion and
+force pushes, require a PR, resolved conversations and an up-to-date head,
+and require **Required checks** from GitHub Actions. No actors bypass the
+rules. The approval count is zero to support maintainer self-review.
+A self-review comment does not count as an independent approval.
+
+To apply once, a repository admin can import the JSON under Settings →
+Rules → Rulesets, or run the first command below from the repository root.
+Check for an existing ruleset first. Use the second command to verify the
+effective rules on the current default branch.
+
+```bash
+gh api -X POST repos/kinforge-dev/kinforge/rulesets --input .github/rulesets/default-branch.json
+gh api "repos/kinforge-dev/kinforge/rules/branches/$(gh api repos/kinforge-dev/kinforge --jq .default_branch)"
+```
+
+To rename the default branch from `main` to `master`, use the repository
+Branches page or the following admin command. GitHub retargets open pull
+requests. Both names are included in CI and Post-Merge.
+
+```bash
+gh api -X POST repos/kinforge-dev/kinforge/branches/main/rename -f new_name=master
+```
 
 [Release](release.yml) is separate. Pushing a version tag can publish packages
 using the configured PyPI credentials. Never push a tag to test CI.
