@@ -129,10 +129,32 @@ def test_urdf_writes_origin_mass_and_inertia():
     }
 
 
+def test_urdf_derives_a_uniform_tensor_for_a_mass_only_body_with_one_primitive():
+    # `left/arm_link`: 2 kg cylinder, radius 0.04, length 0.4, mass only.
+    # radial = m r^2 / 2 = 0.0016; transverse = m (3 r^2 + L^2) / 12 = 0.0274667;
+    # the centre is at L / 2 on +Z (the cylinder starts at the link origin).
+    inertial = link(urdf(dual_arm()), "left/arm_link").find("inertial")
+    assert floats(inertial.find("origin").get("xyz")) == [0, 0, 0.2]
+    assert inertial.find("mass").get("value") == "2.0"
+    tensor = {k: float(v) for k, v in inertial.find("inertia").attrib.items()}
+    assert tensor["izz"] == pytest.approx(0.0016)
+    assert tensor["ixx"] == tensor["iyy"] == pytest.approx(0.0274666667)
+    assert tensor["ixy"] == tensor["ixz"] == tensor["iyz"] == 0
+
+
+def test_urdf_writes_no_inertial_for_a_mass_without_one_primitive_geometry():
+    data = dual_arm()
+    arm = data["model"]["bodies"][1]
+    del arm["visual"], arm["collision"]
+    assert link(urdf(data), "left/arm_link").find("inertial") is None
+    arm["collision"] = {"type": "mesh", "uri": "package://m/arm.stl"}
+    arm["visual"] = {"type": "box", "size": [0.1, 0.1, 0.1]}
+    assert link(urdf(data), "left/arm_link").find("inertial") is None  # mesh wins
+
+
 def test_urdf_never_writes_an_inertial_without_inertia():
-    # `left/arm_link` has a mass but no tensor: nothing is written, mass included.
     root = urdf(dual_arm())
-    assert link(root, "left/arm_link").find("inertial") is None
+    assert list(root.iter("inertial"))
     for element in root.iter("inertial"):
         assert element.find("inertia") is not None
 
@@ -182,10 +204,21 @@ def test_hand_built_body_exports_like_a_compiled_one():
 # --- reporting ------------------------------------------------------------------
 
 
-def test_preflight_reports_the_dropped_mass_once_per_body(caplog):
+def test_preflight_reports_each_mass_only_body_once_for_the_exported_robot(caplog):
     with caplog.at_level(logging.WARNING, logger="kinforge.exporters.capabilities"):
         render_urdf(compiled(dual_arm()), instance="left_arm")
     lines = [r.getMessage() for r in caplog.records if "KF414" in r.getMessage()]
-    assert any("left/arm_link" in line and "mass is dropped" in line for line in lines)
+    assert len(lines) == 1
+    assert "left/arm_link" in lines[0] and "uniform density" in lines[0]
+    assert "collision cylinder" in lines[0] and "approximate" in lines[0]
     assert not any("left/base" in line for line in lines)  # it has an inertial
     assert not any("right/" in line for line in lines)  # not part of this robot
+
+
+def test_preflight_says_when_the_mass_is_dropped(caplog):
+    data = dual_arm()
+    del data["model"]["bodies"][1]["visual"], data["model"]["bodies"][1]["collision"]
+    with caplog.at_level(logging.WARNING, logger="kinforge.exporters.capabilities"):
+        render_urdf(compiled(data), instance="left_arm")
+    (line,) = [r.getMessage() for r in caplog.records if "KF414" in r.getMessage()]
+    assert "the mass is dropped" in line and "left/arm_link" in line

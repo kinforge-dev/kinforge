@@ -13,6 +13,7 @@ from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.errors import SchemaValidationError
 from kinforge.importers import read_urdf
 from kinforge.model.body import Geometry
+from kinforge.model.inertia import derive_uniform
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -60,10 +61,15 @@ def test_golden_round_trip(golden: Path) -> None:
     assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
-    # A mass without an inertia tensor is not written to URDF (KF414), so the
-    # exported file carries the mass only for bodies with an inertial.
+    # A mass without a tensor is exported with a derived uniform-density tensor
+    # when the body has one primitive geometry (KF414), so its mass survives.
+    # Only a body without such geometry loses its mass.
     assert model.bodies == {
-        key: body if body.inertial is not None else replace(body, mass=None)
+        key: (
+            body
+            if body.inertial is not None or derive_uniform(body) is not None
+            else replace(body, mass=None)
+        )
         for key, body in expected.bodies.items()
     }
     assert model.joints.keys() == expected.joints.keys()

@@ -17,6 +17,7 @@ from typing import Literal
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.errors import Diagnostic, pointer, render_text
 from kinforge.model.body import Geometry
+from kinforge.model.inertia import derive_uniform
 from kinforge.utils.names import is_base_link, ns_join
 
 CAPABILITIES_VERSION = 1
@@ -161,8 +162,9 @@ CAPABILITIES: tuple[Capability, ...] = (
         "unknown-inertia",
         "urdf",
         _A,
-        "urdfdom needs a tensor with the mass, so a body with a mass but no "
-        "inertia tensor gets no inertial element and its mass is dropped",
+        "urdfdom needs an inertia tensor with the mass, so a body with a mass but "
+        "no inertia tensor gets an approximate uniform-density tensor of its "
+        "single primitive geometry, or no inertial element at all",
         "Give the body an inertial (schema 1.1).",
     ),
     _row(
@@ -258,8 +260,19 @@ def _missing_mass(model: CompiledModel, target: Target) -> Iterable[_Item]:
 
 def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
     for key, body in model.bodies.items():
-        if body.mass is not None and body.inertial is None:
-            yield _Item(pointer("bodies", key), f"body {key!r}")
+        if body.inertial is not None or body.mass is None or not body.mass > 0:
+            continue
+        if target == "sdf":
+            yield _Item(
+                pointer("bodies", key), f"body {key!r}: only the mass is written"
+            )
+            continue
+        derived = derive_uniform(body)
+        if derived is None:
+            note = "no single primitive geometry, so no inertial element and the mass is dropped"
+        else:
+            note = f"uniform density over its {derived[1]}, centre of mass included"
+        yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
 def _shifted(name: str, geom: Geometry) -> bool:

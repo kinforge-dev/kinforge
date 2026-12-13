@@ -236,3 +236,15 @@ def test_an_inertial_replaces_the_missing_mass_and_unknown_inertia_findings():
             assert preflight(single(body), target) == []
     # neither mass nor inertial: only the existing missing-mass finding
     assert codes(preflight(single(Body("a")), "urdf")) == ["KF407"]
+
+
+def test_unknown_inertia_message_says_derived_or_dropped_for_urdf():
+    derived = single(Body("a", mass=2.0, collision=Geometry("box", size=(1, 1, 1))))
+    (finding,) = preflight(derived, "urdf")
+    assert finding.code == "KF414" and finding.severity == "warning"
+    assert "uniform density over its collision box" in finding.message
+    assert "approximate" in finding.message
+    (sdf,) = preflight(derived, "sdf")
+    assert "only the mass is written" in sdf.message
+    # a zero mass has nothing to report
+    assert preflight(single(Body("a", mass=0.0)), "urdf") == []

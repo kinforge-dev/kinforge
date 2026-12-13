@@ -10,6 +10,7 @@ from kinforge.exporters.capabilities import feature_code, log_findings, prefligh
 from kinforge.exporters.naming import check_frame_joint_names
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
+from kinforge.model.inertia import derive_uniform
 from kinforge.model.joint import Joint
 from kinforge.utils.names import frame_joint_name
 from kinforge.utils.ordering import sorted_items
@@ -129,9 +130,13 @@ _LIMITED = ("revolute", "prismatic")
 def _emit_link(robot: Element, name: str, body: Body) -> None:
     link = SubElement(robot, "link", name=name)
 
-    # urdfdom rejects an <inertial> without <inertia>, so a mass alone is not
-    # written; capabilities.preflight reports the dropped mass (KF414).
+    # urdfdom rejects an <inertial> without <inertia>. A mass alone therefore
+    # becomes a uniform-density tensor of the body's single primitive geometry,
+    # or no element at all; capabilities.preflight reports both (KF414).
     spec = body.inertial
+    if spec is None:
+        derived = derive_uniform(body)
+        spec = derived[0] if derived else None
     if spec is not None:
         inertial = SubElement(link, "inertial")
         pose = spec.com

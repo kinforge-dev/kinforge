@@ -76,7 +76,7 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
 | Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
-| Body mass without an `inertial` | not written | The mass is dropped because urdfdom rejects an `<inertial>` without `<inertia>` (KF414) |
+| Body mass without an `inertial` | `<inertial><origin><mass><inertia>` derived from the body's collision (else visual) box, sphere or cylinder at uniform density, centre at the geometry centre (a cylinder at `length / 2` on +Z) | Approximate (KF414). A body with no single primitive geometry gets no `<inertial>` and its mass is dropped |
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
 | Geometry origin | no shift | SDF shifts some primitives (#33) |

@@ -28,9 +28,11 @@ Changing shoulder pitch from 0.7 to 0.25 changes only that JSON value.
   `two_arms.arm2.urdf`) is one connected tree. Placements are not written
   to URDF (#36).
 
-- URDF writes `<inertial>` only for a body with a schema 1.1 `inertial`
-  (origin, mass and inertia). A mass without a tensor is not written and is
-  reported as KF414 (#31); the URDF goldens contain no `<inertial>` for it.
+- URDF writes `<inertial>` with origin, mass and inertia for a body with a
+  schema 1.1 `inertial`. For a mass-only body it derives a uniform-density tensor
+  from the single primitive collision (else visual) geometry, centred under the
+  geometry rule (a cylinder at `length / 2` on +Z), reported as KF414 (#31). A
+  body with no such geometry (`implicit.urdf`) gets no `<inertial>`.
 
 ## Deliberate updates
 

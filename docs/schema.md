@@ -316,8 +316,10 @@ components, scales, bounds and initial values.
   zero for compatibility with static models. Zero does not set a simulator
   static flag. With mass omitted, SDF uses 1 kg and URDF omits the inertial
   element. A mass without an `inertial` (every `0.1` and `1.0` document) is
-  written to SDF as `<mass>` alone, and to URDF not at all, because urdfdom
-  rejects an `<inertial>` without `<inertia>`; the preflight reports it as KF414.
+  written to SDF as `<mass>` alone. URDF needs a tensor with the mass (urdfdom
+  rejects an `<inertial>` without `<inertia>`), so the exporter derives a
+  uniform-density one from the body's single primitive geometry, and writes no
+  `<inertial>` when there is none; the preflight reports both as KF414.
 - Revolute and prismatic joints require an axis. Fixed joints can omit it.
   Every supplied axis must have a finite Euclidean norm greater than
   `1e-12`. Kinforge preserves the supplied components without normalizing
@@ -338,17 +340,24 @@ KF103.
 
 ### Body `inertial`
 
+A solid cylinder of radius 0.04 m and length 0.4 m. Under the
+[geometry origin rule](#geometry-origin-rule) it starts at the link origin and
+extends along +Z, so its centre of mass is at `z = length / 2 = 0.2`:
+
 ```json
 {
   "name": "arm_link",
+  "collision": { "type": "cylinder", "radius": 0.04, "length": 0.4 },
   "inertial": {
     "mass": 2.0,
     "pose": { "xyz": [0, 0, 0.2], "rpy": [0, 0, 0] },
-    "ixx": 0.03, "iyy": 0.03, "izz": 0.001,
-    "ixy": 0, "ixz": 0, "iyz": 0
+    "ixx": 0.0274667, "iyy": 0.0274667, "izz": 0.0016
   }
 }
 ```
+
+The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` and
+`ixx = iyy = m (3 r² + L²) / 12 ≈ 0.0274667` kg·m².
 
 - `mass` is in kilograms and must be greater than 0.
 - `pose` is the centre-of-mass frame relative to the body frame (omitted
@@ -388,9 +397,9 @@ No exporter writes `static` yet. A body `inertial` is exported: SDF gets
 `<inertial><pose>`, `<mass>` and `<inertia>` with the six tensor components, URDF
 gets `<origin>`, `<mass>` and `<inertia>`, both in the axes of the
 centre-of-mass `pose` and with the body frame as default. A body without an
-`inertial` exports as before in SDF, and in URDF loses its `<inertial>` element
-(see KF414); a `1.1` document without `inertial` therefore exports exactly like
-the same `1.0` document.
+`inertial` exports as before in SDF. In URDF it gets an approximate
+uniform-density `<inertial>` derived from its single primitive geometry, or none
+when it has no such geometry (see KF414).
 
 ### Not covered yet
 
