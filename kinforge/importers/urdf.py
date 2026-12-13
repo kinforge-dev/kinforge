@@ -1,8 +1,10 @@
 """Read a bounded, pre-expanded URDF into Kinforge's analysis model."""
 
+import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from hashlib import sha256
 from io import BytesIO
 from os import PathLike
 from pathlib import Path
@@ -22,6 +24,32 @@ from kinforge.model.pose import Pose, Vec3
 _MAX_BYTES = 16 * 1024 * 1024
 _XACRO = "{http://www.ros.org/wiki/xacro}"
 _UNSUPPORTED = "KF104"
+_NUMBER = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[+-]?(?:nan|inf(?:inity)?)",
+    re.ASCII | re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class UrdfImport:
+    """A validated model with what the reader could not carry over.
+
+    ``diagnostics`` holds every warning, sorted. ``coverage`` is the part of
+    it that reports URDF content outside the analysis subset (KF104).
+    ``source_sha256`` is the hex digest of the bytes that were parsed.
+    """
+
+    model: CompiledModel
+    diagnostics: tuple[Diagnostic, ...]
+    coverage: tuple[Diagnostic, ...]
+    source_sha256: str
+
+
+def _float(text: str) -> float:
+    """Parse an XML decimal; unlike ``float`` this rejects ``1_0`` and padding."""
+    if _NUMBER.fullmatch(text) is None:
+        raise ValueError(text)
+    return float(text)
 
 
 def _error(path: str, message: str, code: str = "KF103") -> SchemaValidationError:
@@ -104,7 +132,7 @@ def _number(node: _Node, name: str, *, required: bool = False) -> float | None:
     if value is None:
         return None
     try:
-        return float(value)
+        return _float(value)
     except ValueError as exc:
         raise _error(
             f"{node.path}/@{name}", f"Expected a number, got {value!r}"
@@ -116,7 +144,7 @@ def _vector(node: _Node, name: str, *, required: bool = False) -> Vec3 | None:
     if value is None:
         return None
     try:
-        x, y, z = map(float, value.split())
+        x, y, z = map(_float, value.split())
     except ValueError as exc:
         raise _error(
             f"{node.path}/@{name}", f"Expected three numbers, got {value!r}"
@@ -162,7 +190,7 @@ def _body(node: _Node, name: str) -> Body:
     )
 
 
-def _joint(node: _Node, name: str) -> Joint | None:
+def _joint(node: _Node, name: str, notes: list[Diagnostic]) -> Joint | None:
     source_type = node.require_attr("type")
     joint_type: JointType
     if source_type in ("floating", "planar"):
@@ -170,6 +198,13 @@ def _joint(node: _Node, name: str) -> Joint | None:
         return None
     if source_type == "continuous":
         joint_type = "revolute"
+        notes.append(
+            _warning(
+                f"{node.path}/@type",
+                f"Joint {name!r} is continuous and became a revolute joint "
+                "with no position limits",
+            )
+        )
     elif source_type in ("fixed", "revolute", "prismatic"):
         joint_type = cast(JointType, source_type)
     else:
@@ -192,10 +227,21 @@ def _joint(node: _Node, name: str) -> Joint | None:
     return Joint(name, joint_type, parent, child, pose, axis, limits)
 
 
+def _check_name(node: _Node, name: str) -> None:
+    """Reject names that would break qualified-name lookup (KF204).
+
+    A single "/" stays legal here: Kinforge's own URDF export writes
+    namespace-qualified link names such as "robot1/base".
+    """
+    if "::" in name or name != name.strip():
+        raise _error(f"{node.path}/@name", f"Invalid name {name!r}", code="KF204")
+
+
 def _named_nodes(root: _Node, tag: str) -> Iterator[tuple[str, _Node]]:
     seen: set[str] = set()
     for node in root.select(tag):
         name = node.require_attr("name")
+        _check_name(node, name)
         if name in seen:
             raise _error(f"{node.path}/@name", f"Duplicate {tag} name {name!r}")
         seen.add(name)
@@ -222,13 +268,17 @@ def _restore_frames(
     return frames
 
 
-def _build_model(root: _Node) -> tuple[CompiledModel, list[Diagnostic]]:
+def _build_model(
+    root: _Node, allow_partial: bool
+) -> tuple[CompiledModel, list[Diagnostic]]:
     robot_name = root.require_attr("name")
+    _check_name(root, robot_name)
+    notes: list[Diagnostic] = []
     links = dict(_named_nodes(root, "link"))
     bodies = {name: _body(node, name) for name, node in links.items()}
     joints = {}
     for name, node in _named_nodes(root, "joint"):
-        joint = _joint(node, name)
+        joint = _joint(node, name, notes)
         if joint is not None:
             joints[name] = joint
     frames = _restore_frames(
@@ -254,18 +304,20 @@ def _build_model(root: _Node) -> tuple[CompiledModel, list[Diagnostic]]:
     except ValueError as exc:
         raise _error(root.path, str(exc)) from exc
 
-    warnings = list(root.warnings())
+    warnings = [*root.warnings(), *notes]
     if len(roots) > 1:
-        warnings.append(
-            _warning(
+        message = f"URDF does not specify relative placements for roots {roots}"
+        if not allow_partial:
+            raise _error(
                 root.path,
-                f"URDF does not specify relative placements for roots {roots}",
+                f"{message}. Pass allow_partial=True to import them anyway",
+                _UNSUPPORTED,
             )
-        )
+        warnings.append(_warning(root.path, message))
     return model, sorted(warnings)
 
 
-def _read_xml(path: Path) -> Element:
+def _read_xml(path: Path) -> tuple[Element, str]:
     try:
         with path.open("rb") as source:
             data = source.read(_MAX_BYTES + 1)
@@ -276,14 +328,19 @@ def _read_xml(path: Path) -> Element:
         tree = parse(
             BytesIO(data), forbid_dtd=True, forbid_entities=True, forbid_external=True
         )
-        return cast(Element, tree.getroot())
+        return cast(Element, tree.getroot()), sha256(data).hexdigest()
     except (OSError, ParseError, DefusedXmlException, LookupError, ValueError) as exc:
         raise _error("/robot", f"Failed to read URDF XML: {exc}", "KF101") from exc
 
 
-def read_urdf(path: str | PathLike[str]) -> tuple[CompiledModel, list[Diagnostic]]:
-    """Read a URDF model and return its unsupported-feature warnings."""
-    robot = _read_xml(Path(path))
+def read_urdf(path: str | PathLike[str], *, allow_partial: bool = False) -> UrdfImport:
+    """Read a URDF model with its warnings and the SHA-256 of the source bytes.
+
+    A URDF with several root links gives no relative placement between them,
+    so it raises ``SchemaValidationError`` naming the roots unless
+    ``allow_partial`` is true, in which case a warning is reported instead.
+    """
+    robot, digest = _read_xml(Path(path))
     for element in robot.iter():
         if element.tag.startswith(_XACRO) or any(
             name.startswith(_XACRO) or "${" in value
@@ -292,4 +349,6 @@ def read_urdf(path: str | PathLike[str]) -> tuple[CompiledModel, list[Diagnostic
             raise _error("/robot", "Found xacro syntax. Supply pre-expanded URDF")
     if robot.tag != "robot":
         raise _error("/robot", "Expected a <robot> root element")
-    return _build_model(_Node(robot, "/robot"))
+    model, warnings = _build_model(_Node(robot, "/robot"), allow_partial)
+    coverage = tuple(w for w in warnings if w.code == _UNSUPPORTED)
+    return UrdfImport(model, tuple(warnings), coverage, digest)

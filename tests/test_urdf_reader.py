@@ -1,5 +1,6 @@
 """Compare imported URDF models with source models and check reader diagnostics."""
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,10 @@ def test_golden_round_trip(golden: Path) -> None:
     expected = (
         compile_v0(document) if document.version == "0.1" else compile_v1(document)
     )
-    model, warnings = read_urdf(golden)
+    result = read_urdf(golden, allow_partial=True)
+    model, warnings = result.model, result.coverage
+    assert result.source_sha256 == hashlib.sha256(original).hexdigest()
+    assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
     assert model.bodies == expected.bodies
@@ -107,7 +111,8 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
         </robot>""",
         encoding="utf-8",
     )
-    model, warnings = read_urdf(str(source))
+    result = read_urdf(str(source))
+    model, warnings = result.model, result.coverage
     base, slider = model.bodies["robot/base"], model.bodies["robot/slider"]
     assert base.mass == 5.5
     assert base.visual == Geometry(
@@ -125,7 +130,13 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
     assert spin.axis == (0, 0, 1)
     assert spin.origin == Pose(rpy=(0, 0.25, 0))
     assert spin.limits is None
-    assert [w.pointer for w in warnings] == ["/robot/joint[2]/limit"]
+    assert [w.pointer for w in warnings] == [
+        "/robot/joint[2]/@type",
+        "/robot/joint[2]/limit",
+    ]
+    assert all(w.code == "KF104" and w.severity == "warning" for w in warnings)
+    assert "continuous" in warnings[0].message
+    assert "no position limits" in warnings[0].message
 
 
 def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> None:
@@ -149,7 +160,8 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
         </robot>""",
         encoding="utf-8",
     )
-    model, warnings = read_urdf(source)
+    result = read_urdf(source, allow_partial=True)
+    model, warnings = result.model, result.coverage
     assert set(model.bodies) == {"base", "arm", "float", "plane"}
     assert model.bodies["base"].visual == Geometry("mesh", uri="base.stl")
     assert set(model.joints) == {"hinge"}
@@ -219,6 +231,37 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
             "unknown child",
         ),
         ("<sdf/>", "KF103", "robot"),
+        (
+            '<robot name="bad"><link name="a::b"/></robot>',
+            "KF204",
+            "Invalid name",
+        ),
+        (
+            '<robot name="bad"><link name="a"/><link name="b"/>'
+            '<joint name=" j" type="fixed"><parent link="a"/><child link="b"/></joint>'
+            "</robot>",
+            "KF204",
+            "Invalid name",
+        ),
+        ('<robot name="a::b"/>', "KF204", "Invalid name"),
+        (
+            '<robot name="bad"><link name="a"><inertial><mass value="1_0"/>'
+            "</inertial></link></robot>",
+            "KF103",
+            "Expected a number",
+        ),
+        (
+            '<robot name="bad"><link name="a"><visual><geometry><box size="1_0 2 3"/>'
+            "</geometry></visual></link></robot>",
+            "KF103",
+            "three numbers",
+        ),
+        (
+            '<robot name="bad"><link name="a"><inertial><mass value=" 1"/>'
+            "</inertial></link></robot>",
+            "KF103",
+            "Expected a number",
+        ),
     ],
 )
 def test_invalid_input(tmp_path: Path, xml: str, code: str, message: str) -> None:
@@ -251,3 +294,61 @@ def test_input_size_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     with pytest.raises(SchemaValidationError, match="10-byte input limit") as caught:
         read_urdf(source)
     assert caught.value.diagnostics[0].code == "KF101"
+
+
+TWO_ROOTS = '<robot name="two"><link name="b"/><link name="a"/></robot>'
+
+
+def test_multiple_roots_raise_unless_partial_is_allowed(tmp_path: Path) -> None:
+    source = tmp_path / "two.urdf"
+    source.write_text(TWO_ROOTS, encoding="utf-8")
+    with pytest.raises(SchemaValidationError) as caught:
+        read_urdf(source)
+    (issue,) = caught.value.diagnostics
+    assert (issue.code, issue.severity, issue.pointer) == ("KF104", "error", "/robot")
+    assert "['a', 'b']" in issue.message and "allow_partial" in issue.message
+
+    result = read_urdf(source, allow_partial=True)
+    (warning,) = result.coverage
+    assert (warning.code, warning.severity) == ("KF104", "warning")
+    assert "['a', 'b']" in warning.message
+    assert result.model.instances["two"].root_body == "a"
+
+
+def test_import_is_frozen_and_hashes_the_source(tmp_path: Path) -> None:
+    source = tmp_path / "one.urdf"
+    data = b'<robot name="one"><link name="a"/></robot>'
+    source.write_bytes(data)
+    result = read_urdf(source)
+    assert result.source_sha256 == hashlib.sha256(data).hexdigest()
+    assert result.diagnostics == result.coverage == ()
+    with pytest.raises(AttributeError):
+        result.source_sha256 = "x"  # type: ignore[misc]
+
+
+def test_slash_qualified_names_stay_readable(tmp_path: Path) -> None:
+    # Kinforge's own URDF export qualifies instance members with "/".
+    source = tmp_path / "slash.urdf"
+    source.write_text(
+        '<robot name="r"><link name="r1/base"/></robot>', encoding="utf-8"
+    )
+    assert "r1/base" in read_urdf(source).model.bodies
+
+
+@pytest.mark.parametrize(
+    "text,mass", [("1e3", 1000.0), ("-.5e1", -5.0), ("+2.", 2.0), ("3E-2", 0.03)]
+)
+def test_number_syntax_accepted(tmp_path: Path, text: str, mass: float) -> None:
+    source = tmp_path / "num.urdf"
+    source.write_text(
+        '<robot name="n"><link name="a"><inertial><mass value="'
+        + text
+        + '"/></inertial></link></robot>',
+        encoding="utf-8",
+    )
+    try:
+        body = read_urdf(source).model.bodies["a"]
+    except SchemaValidationError as exc:  # a negative mass is the model's call
+        assert mass < 0 and "Expected a number" not in str(exc)
+    else:
+        assert body.mass == mass
