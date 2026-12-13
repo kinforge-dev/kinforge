@@ -1,7 +1,7 @@
 """Exercise the coverage gate and quality summary with synthetic reports."""
 
 import json
-import subprocess
+import subprocess  # nosec B404
 import sys
 import unittest
 from pathlib import Path
@@ -52,7 +52,9 @@ class QualityScriptTests(unittest.TestCase):
                 junit_path = Path(temp) / "tests.xml"
                 junit_path.write_text(junit, encoding="utf-8")
                 args.append(str(junit_path))
-            return subprocess.run(args, capture_output=True, text=True, check=False)
+            return subprocess.run(
+                args, capture_output=True, text=True, check=False
+            )  # nosec B603
 
     def test_floors_at_equality(self) -> None:
         result = self.run_script("check_coverage.py", fixture())
@@ -123,8 +125,7 @@ class QualityScriptTests(unittest.TestCase):
         result = self.run_script("quality_report.py", report, xml)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "**Tests FAIL** · 5 total · 2 passed · 1 failed"
-            " · 1 errors · 1 skipped",
+            "**Tests FAIL** · 5 total · 2 passed · 1 failed" " · 1 errors · 1 skipped",
             result.stdout,
         )
         self.assertIn("200/200 (100.00%)", result.stdout)
