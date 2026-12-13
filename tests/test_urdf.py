@@ -3,12 +3,19 @@
 from pathlib import Path
 
 import pytest
+from defusedxml.ElementTree import fromstring
 
+from kinforge.cli import main
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
-from kinforge.exporters.urdf import export_urdf
+from kinforge.compiler.compiler_v0 import compile_v0
+from kinforge.compiler.kinematics import forward_kinematics
+from kinforge.errors import ExportError
+from kinforge.exporters.urdf import export_urdf, render_urdf, select_robot
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame, Pose
 from kinforge.model.joint import Joint, JointLimits
+from kinforge.model.pose import Transform
+from kinforge.parser.loader import load_document
 
 
 class TestExportURDF:
@@ -350,15 +357,7 @@ class TestExportURDF:
 
 # --- robot selection and conversion losses (#36) -------------------------------
 
-from defusedxml.ElementTree import fromstring  # noqa: E402
 
-from kinforge.cli import main  # noqa: E402
-from kinforge.compiler.compiler_v0 import compile_v0  # noqa: E402
-from kinforge.compiler.kinematics import forward_kinematics  # noqa: E402
-from kinforge.errors import ExportError  # noqa: E402
-from kinforge.exporters.urdf import render_urdf, select_robot  # noqa: E402
-from kinforge.model.pose import Pose, Transform  # noqa: E402
-from kinforge.parser.loader import load_document  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 TWO_ARMS = REPO / "tests/fixtures/two_arms.json"
@@ -386,10 +385,10 @@ def test_several_instances_without_selection_is_diagnosed_and_writes_nothing(
     assert main(["build", str(TWO_ARMS), "--out", str(out)]) == 1
     assert list(tmp_path.iterdir()) == []
     err = capsys.readouterr().err
-    assert "KF412" in err and "arm1, arm2" in err and "--instance" in err
+    assert "KF402" in err and "arm1, arm2" in err and "--instance" in err
     with pytest.raises(ExportError) as raised:
         render_urdf(two_arms())
-    assert raised.value.diagnostics[0].code == "KF412"
+    assert raised.value.diagnostics[0].code == "KF402"
 
 
 def test_instance_selection_is_one_connected_tree(tmp_path):
@@ -430,6 +429,7 @@ def test_selected_tool_transform_matches_forward_kinematics():
 def test_unknown_instance_lists_choices():
     with pytest.raises(ExportError) as raised:
         select_robot(two_arms(), "nope")
+    assert raised.value.diagnostics[0].code == "KF412"
     assert "arm1, arm2" in raised.value.diagnostics[0].remedy
 
 
@@ -457,7 +457,7 @@ def test_selection_drops_resolved_findings_but_keeps_own_pose(tmp_path, caplog):
 
 def test_instance_option_rejected_for_sdf(tmp_path, capsys):
     out = tmp_path / "cell.sdf"
-    assert main(["build", str(DUAL_ARM), "--out", str(out), "--instance", "right"]) == 1
+    assert main(["build", str(DUAL_ARM), "--out", str(out), "--instance", "right"]) == 2
     assert "only to URDF" in capsys.readouterr().err
     assert not out.exists()
 

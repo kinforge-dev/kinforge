@@ -38,7 +38,7 @@ def select_robot(
     if instance is None and len(names) > 1:
         issue = Diagnostic(
             "/instances",
-            "KF412",
+            "KF402",
             f"URDF describes one robot but the model has {len(names)} "
             f"instances: {', '.join(names)}",
             remedy="Select one with --instance NAME, or export SDF for the whole cell.",
@@ -58,7 +58,13 @@ def select_robot(
         try:
             model.graph().require_single_root()
         except ValueError as exc:
-            raise ExportError(str(exc)) from exc
+            issue = Diagnostic(
+                "/bodies",
+                "KF404",
+                str(exc),
+                remedy="Declare an assembly and instance for each robot.",
+            )
+            raise ExportError(diagnostics=(issue,)) from exc
         return RobotSelection(
             None,
             frozenset(model.bodies),

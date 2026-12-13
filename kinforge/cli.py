@@ -46,6 +46,10 @@ EXIT_INVALID = 1
 EXIT_USAGE = 2  # raised by argparse itself
 EXIT_INTERNAL = 3
 
+
+class UsageError(Exception):
+    """An invalid combination of arguments found after parsing."""
+
 _SHELLS = ("bash", "zsh")
 
 
@@ -83,7 +87,7 @@ def _run_build(args) -> int:
     selection = None
     if fmt == "sdf":
         if args.instance is not None:
-            raise KinforgeError("--instance applies only to URDF output")
+            raise UsageError("--instance applies only to URDF output")
         xml = render_sdf(compiled)
     elif fmt == "urdf":
         selection = select_robot(compiled, args.instance)
