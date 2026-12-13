@@ -13,7 +13,9 @@
 
 <div align="center">
 
-![The industrial arm example moving from zero to its initial joint positions, drawn by kinforge view](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif)
+![The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e.gif)
+
+*The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics. Rendered from Universal Robots' BSD-3 licensed description: see the [third-party notices](https://github.com/kinforge-dev/kinforge/blob/master/docs/third-party-notices.md).*
 
 </div>
 
@@ -57,14 +59,19 @@ python -m pip install -e .
 
 ## See it in 3D
 
-Install the optional viewer and open a model in your browser, with a slider for every joint:
+Install the optional viewer and open a model in your browser, with a slider for every joint. It also opens real URDF robots, meshes included:
 
 ```bash
 pip install "kinforge[viewer]"
 kinforge view examples/industrial_arm.json
+kinforge view robot.urdf --package my_description=path/to/my_description
 ```
 
+The hero above is the Universal Robots UR5e. Its description is not part of this repository; [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md) says how it is fetched and credited.
+
 `kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints` and opens directly in a browser. See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
+
+![The industrial arm example moving from zero to its initial joint positions](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif)
 
 ![Two arms from examples/dual_arm.json, one per instance](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png)
 
@@ -122,7 +129,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge diff` | `BASE HEAD [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on` |
 | `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
-| `kinforge view` | `INPUT [--port N] [--html OUT]` | Show the model in 3D in a browser with a slider per joint, or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
+| `kinforge view` | `INPUT [--port N] [--package NAME=DIR ...] [--html OUT]` | Show a Kinforge JSON model or a pre-expanded `.urdf` file in 3D in a browser with a slider per joint (`--package` resolves `package://NAME/` meshes), or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
 | `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to schema `1.0`, preserving key order; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed and writes nothing) |
 
