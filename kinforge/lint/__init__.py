@@ -112,7 +112,7 @@ def _rule(
 
 def _missing_mass(model: CompiledModel) -> Iterator[Match]:
     for key, body in model.bodies.items():
-        if body.mass is None:
+        if body.mass is None and body.inertial is None:
             yield (
                 "bodies",
                 key,

@@ -51,7 +51,8 @@ def _vec(values: tuple[float, ...]) -> str:
 def implausible_density(model: CompiledModel, options: Options) -> Iterator[Match]:
     low, high = options["min_density"], options["max_density"]
     for key, body in model.bodies.items():
-        if not body.mass:
+        mass = body.inertial.mass if body.inertial is not None else body.mass
+        if not mass:
             continue  # missing or zero mass has its own rules
         role, geometry = next(
             (
@@ -64,13 +65,13 @@ def implausible_density(model: CompiledModel, options: Options) -> Iterator[Matc
         volume = _volume(geometry) if geometry is not None else None
         if geometry is None or volume is None:
             continue  # a mesh has no measurable volume
-        density = body.mass / volume
+        density = mass / volume
         if not low <= density <= high:
             yield (
                 "bodies",
                 key,
                 f"Body {key!r} has density {density:.4g} kg/m3 "
-                f"(mass {body.mass:g} kg over the {role} {geometry.type} "
+                f"(mass {mass:g} kg over the {role} {geometry.type} "
                 f"volume {volume:.4g} m3), outside the plausible range "
                 f"[{low:g}, {high:g}] kg/m3",
             )

@@ -194,3 +194,21 @@ def test_json_report_carries_the_measurements():
     data = json.loads(run_rules(model).to_json())
     (finding,) = [f for f in data["findings"] if f["code"] == "KFL507"]
     assert "5 kg/m3" in finding["message"]
+
+
+def test_a_body_with_an_inertial_and_no_mass_uses_the_inertial_mass():
+    from dataclasses import replace
+
+    from kinforge.model.inertia import Inertial
+
+    def with_inertial(mass):
+        model = model_with([body(mass=None, collision=BOX)])
+        key = next(iter(model.bodies))
+        model.bodies[key] = replace(model.bodies[key], inertial=Inertial(mass, 1, 1, 1))
+        return model
+
+    plausible = run_rules(with_inertial(500.0))
+    assert not [f for f in plausible.findings if f.code in ("KFL501", "KFL507")]
+    # the 1 m3 box with a 5 kg inertial has a density of 5 kg/m3
+    (light,) = findings(with_inertial(5.0), "KFL507")
+    assert "5 kg/m3" in light.message

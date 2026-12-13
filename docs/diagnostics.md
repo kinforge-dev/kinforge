@@ -136,7 +136,11 @@ mapping as JSON:
 
 ```json
 {
-  "rules": {"KFL501": {"severity": "error"}, "KFL504": {"enabled": false}},
+  "rules": {
+    "KFL501": {"severity": "error"},
+    "KFL504": {"enabled": false},
+    "KFL507": {"options": {"min_density": 100, "max_density": 9000}}
+  },
   "suppressions": [
     {"code": "KFL501", "selector": "left_arm", "reason": "Uses the SDF default mass"}
   ]
@@ -150,7 +154,7 @@ invalid model or configuration (`KF106` for unknown rules and bad settings),
 2 a usage error and 3 an internal error. Compilation runs first, so
 `KF1xx` to `KF4xx` errors fail the command whatever the configuration says.
 
-A selector can be an instance name, which covers everything that instance
+Every suppression needs all three keys (`code`, `selector`, `reason`), and `options` goes inside the rule's own object. A selector can be an instance name, which covers everything that instance
 places, and can also use a finding's source pointer, flattened entity pointer,
 or placement pointer. A shared template pointer can match several placements.
 Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede

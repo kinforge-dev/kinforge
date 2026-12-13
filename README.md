@@ -115,6 +115,8 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
 
+`kinforge lint` also exits 1 when an error-severity finding remains (with `--warnings-as-errors`, any finding). Then the report is on stdout; an invalid model or configuration exits 1 with an empty stdout and the diagnostic on stderr.
+
 ### Target capabilities
 
 SDF and URDF cannot represent every model exactly, for example a URDF has no
