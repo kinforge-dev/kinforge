@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -274,6 +275,103 @@ def test_hostile_paths_and_model_names_are_escaped(repo, tmp_path):
             # every pipe that is not escaped is a column separator
             assert line.replace("\\|", "").count("|") in (3, 4, 5, 6, 7), line
     assert "a|<b>" not in summary
+
+
+def mergebase(repo):
+    return git(repo, "merge-base", "main", "feature")
+
+
+HOSTILE = "x](https://evil.example/phish) <img src=x onerror=alert(1)> *b* |c|"
+
+
+def test_names_in_invalid_model_messages_are_escaped(repo, tmp_path):
+    def twice(data):
+        bodies = data["model"]["bodies"]
+        bodies.extend([{"name": HOSTILE, "mass": 1.0}] * 2)
+
+    commit(repo, {"cell/dual_arm.json": moved(twice)})
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 1 and "Invalid model" in summary
+    # nothing can open a link or a tag: every markup character is escaped
+    assert "x\\](https://evil.example/phish)" in summary
+    for char in ("]", "<", ">", "*", "|"):
+        assert not re.search(
+            r"(?<!\\)" + re.escape(char), summary.split("Invalid model**")[1]
+        )
+
+
+def test_unavailable_messages_are_escaped(repo, tmp_path):
+    hostile_rev = "main](https://evil.example/x)"
+    status, summary, _ = run(repo, tmp_path, base=hostile_rev)
+    assert status == 1 and "unavailable" in summary.lower()
+    assert "](https://evil.example/x)" not in summary.replace("\\](", "")
+
+
+@pytest.mark.parametrize(
+    "text, path, expected",
+    [
+        ("expected 2.0 in cell/dual_arm.json", "cell/dual_arm.json", True),
+        ("see ./cell/dual_arm.json:12", "cell/dual_arm.json", True),
+        ("tests/test_x.py::test[cell/dual_arm.json]", "cell/dual_arm.json", True),
+        ("fails on tests/data.json", "a.json", False),
+        ("fails on tests/a.json", "a.json", False),
+        ("fails on a.json.bak", "a.json", False),
+        ("fails on a.jsonl", "a.json", False),
+        ("fails on xa.json", "a.json", False),
+        ("fails on a.json", "a.json", True),
+        ("(a.json)", "a.json", True),
+    ],
+)
+def test_failing_tests_match_whole_paths_only(text, path, expected):
+    assert review.names_path(text, path) is expected
+
+
+def test_an_unrelated_failing_test_does_not_fail_a_root_model(repo, tmp_path):
+    commit(repo, {"a.json": DUAL})
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--ff-only", "feature")
+    git(repo, "checkout", "-q", "-b", "edit")
+    commit(repo, {"a.json": moved(right_moved)})
+    junit = tmp_path / "tests.xml"
+    junit.write_text(
+        '<testsuite><testcase classname="t" name="uses tests/data.json">'
+        '<failure message="boom"/></testcase></testsuite>'
+    )
+    status, summary, _ = run(
+        repo, tmp_path, "--tests-junit", str(junit), base="main", head="edit"
+    )
+    assert status == 0 and "failing test" not in summary
+
+
+def test_an_oversized_directory_is_refused_before_it_is_archived(
+    repo, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(review, "MAX_EXTRACT_BYTES", 4000)
+    archived = []
+    real = review.git
+
+    def spy(*args, **kwargs):
+        archived.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(review, "git", spy)
+    commit(
+        repo, {"cell/blob.bin": "x" * 5000, "cell/dual_arm.json": moved(right_moved)}
+    )
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 1 and "too large to extract" in summary
+    # Only the small base directory was archived; the oversized head was refused
+    # from the tree listing, before git archive could load it into memory.
+    assert [a[:3] for a in archived if a[0] == "archive"] == [
+        ("archive", "--format=tar", mergebase(repo))
+    ]
+
+
+def test_the_file_count_limit_applies_before_archiving(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "MAX_EXTRACT_FILES", 3)
+    files = {f"cell/f{i}.txt": "x" for i in range(4)}
+    commit(repo, {**files, "cell/dual_arm.json": moved(right_moved)})
+    assert "too large to extract" in run(repo, tmp_path)[1]
 
 
 def test_links_in_an_archive_directory_are_not_extracted(repo, tmp_path):

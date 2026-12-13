@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import subprocess  # nosec B404
 import sys
 import tarfile
@@ -155,6 +156,25 @@ def path_is_json_like(data: bytes) -> bool:
 # --- extraction -----------------------------------------------------------------
 
 
+def check_tree_size(rev: str, directory: str, cwd: Path) -> None:
+    """Refuse a directory over the extraction limits before git archives it.
+
+    ``git archive`` output is collected in memory, so the sizes come from the
+    tree listing first (links and submodules have no extractable size).
+    """
+    raw = git("ls-tree", "-r", "-l", "-z", rev, "--", directory, cwd=cwd)
+    files = size = 0
+    for entry in raw.split(b"\0"):
+        meta, _, _name = entry.partition(b"\t")
+        parts = meta.split()
+        if len(parts) != 4 or parts[0] not in (b"100644", b"100755"):
+            continue
+        files += 1
+        size += int(parts[3])
+        if files > MAX_EXTRACT_FILES or size > MAX_EXTRACT_BYTES:
+            raise Unavailable(f"{directory} is too large to extract for review")
+
+
 def extract(rev: str, path: str, dest: Path, cwd: Path) -> Path:
     """Write the model file, and its directory tree for components, under ``dest``.
 
@@ -171,6 +191,7 @@ def extract(rev: str, path: str, dest: Path, cwd: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return target
+    check_tree_size(rev, str(parent), cwd)
     archive = git("archive", "--format=tar", rev, "--", str(parent), cwd=cwd)
     files = size = 0
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
@@ -210,6 +231,11 @@ def counts(model: Any) -> str:
     )
 
 
+def _failure_markdown(label: str, message: str) -> str:
+    """Diagnostics quote names from the pull request, so they are escaped."""
+    return f"**{label}** ({escape_markdown(message)})\n"
+
+
 def review_file(
     change: FileChange, base: str, head: str, mb: str, cwd: Path, limit: int
 ) -> FileReport | None:
@@ -245,16 +271,26 @@ def review_file(
         except ComparisonInputError as exc:
             report.ok = False
             report.message = f"invalid model on the {exc.side} side: {_error_text(exc)}"
-            report.markdown = f"**Invalid model** ({report.message})\n"
+            report.markdown = _failure_markdown("Invalid model", report.message)
         except KinforgeError as exc:
             report.ok = False
             report.message = f"invalid model: {_error_text(exc)}"
-            report.markdown = f"**Invalid model** ({report.message})\n"
+            report.markdown = _failure_markdown("Invalid model", report.message)
         except Unavailable as exc:
             report.ok = False
             report.message = str(exc)
-            report.markdown = f"**Comparison unavailable** ({exc})\n"
+            report.markdown = _failure_markdown(
+                "Comparison unavailable", report.message
+            )
     return report
+
+
+def names_path(text: str, path: str) -> bool:
+    """Whether ``text`` mentions ``path`` as a whole path, not as the end or
+    start of a longer one (``a.json`` is not in ``tests/data.json``)."""
+    text = re.sub(r"(?<![\w./-])\./", "", text)  # a leading ``./`` is the same path
+    pattern = r"(?<![\w./-])" + re.escape(path) + r"(?![\w/-])(?!\.\w)"
+    return re.search(pattern, text) is not None
 
 
 def failing_tests(junit: Path | None) -> list[tuple[str, str]]:
@@ -347,8 +383,8 @@ def run(
         tests = failing_tests(junit)
         for item in reports:
             for test_id, text in tests:
-                if item.change.path in text or (
-                    item.change.old_path and item.change.old_path in text
+                if names_path(text, item.change.path) or (
+                    item.change.old_path and names_path(text, item.change.old_path)
                 ):
                     item.failing_tests.append(test_id)
                     item.ok = False
