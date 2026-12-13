@@ -191,6 +191,7 @@ def _compile(
         doc.validate_body_references()
         model = _expand(doc)
         if states is not None:
+            model.version = "1.0"
             for name, inst in model.instances.items():
                 model.instances[name] = replace(inst, initial_joints=states[name])
         model.validate()
