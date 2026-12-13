@@ -13,11 +13,13 @@ array in the same order. Each record carries a code, severity, message,
 pointer, related pointers and remedy. Absent related locations serialize as
 `[]` and an absent remedy as `""`. Severity is `error` or `warning`.
 
-Pointers follow RFC 6901. The empty string identifies the root. Encode
+JSON pointers follow RFC 6901. The empty string identifies the root. Encode
 `~` as `~0` and `/` as `~1` in each segment. Indices start at zero.
 Records sort lexicographically by encoded pointer, code, message, related
 pointers, remedy and severity. Templates retain their source paths in
 `/model` during v1 conversion. Per-placement errors point into `/instances`.
+URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
+`/robot/joint[3]/limit/@effort`, with one-based sibling indices.
 
 ## Codes
 
@@ -26,9 +28,10 @@ pointers in tooling because human messages and remedies can change.
 
 | Code | Meaning |
 | --- | --- |
-| KF101 | Input file or JSON decoding failed |
+| KF101 | Input file could not be read or decoded |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
+| KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
