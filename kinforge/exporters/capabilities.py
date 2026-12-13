@@ -289,7 +289,19 @@ def _limited(model: CompiledModel, has_limits: bool) -> Iterable[_Item]:
 
 
 def _limit_defaults(model: CompiledModel, target: Target) -> Iterable[_Item]:
-    return _limited(model, True)
+    """Joints with limits whose effort or velocity the source does not give."""
+    for key, joint in model.joints.items():
+        if joint.type not in ("revolute", "prismatic") or joint.limits is None:
+            continue
+        missing = [
+            name
+            for name in ("effort", "velocity")
+            if getattr(joint.limits, name) is None
+        ]
+        if missing:
+            yield _Item(
+                pointer("joints", key), f"joint {key!r}: {' and '.join(missing)}"
+            )
 
 
 def _unlimited_joint(model: CompiledModel, target: Target) -> Iterable[_Item]:

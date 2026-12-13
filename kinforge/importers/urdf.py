@@ -288,7 +288,12 @@ def _joint(node: _Node, name: str, notes: list[Diagnostic]) -> Joint | None:
     if source_type in ("revolute", "prismatic"):
         limit = node.child("limit")
         if limit is not None:
-            limits = JointLimits(_number(limit, "lower"), _number(limit, "upper"))
+            limits = JointLimits(
+                _number(limit, "lower"),
+                _number(limit, "upper"),
+                _number(limit, "effort"),
+                _number(limit, "velocity"),
+            )
     return Joint(name, joint_type, parent, child, pose, axis, limits)
 
 

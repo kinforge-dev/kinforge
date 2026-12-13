@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import _compile
 from kinforge.errors import CompileError
+from kinforge.model.joint import JointLimits
 from kinforge.parser.diagnostics import validation_diagnostics
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v1 import DocumentV1
@@ -23,6 +24,9 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     # strip the fields v0 does not know; 1.0 and 1.1 fields lower below
     for body in v0_like["model"]["bodies"]:
         body.pop("inertial", None)
+    for joint in v0_like["model"].get("joints", []):
+        for name in ("effort", "velocity"):
+            (joint.get("limits") or {}).pop(name, None)
     for inst in v0_like.get("instances", []):
         inst.pop("initial_joints", None)
         inst.pop("static", None)
@@ -41,20 +45,42 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
 
 
 def _lower_v11(compiled: CompiledModel, doc: DocumentV11) -> None:
-    """Attach ``inertial`` to every instantiated body and ``static`` to instances."""
+    """Attach ``inertial``, joint effort and velocity limits, and ``static``."""
     inertials = {
         body.name: body.inertial.to_model()
         for body in doc.model.bodies
         if body.inertial is not None
     }
+    dynamics = {
+        joint.name: (joint.limits.effort, joint.limits.velocity)
+        for joint in doc.model.joints
+        if joint.limits is not None
+        and (joint.limits.effort is not None or joint.limits.velocity is not None)
+    }
+
+    def add_dynamics(key: str, local: str) -> None:
+        if local in dynamics:
+            effort, velocity = dynamics[local]
+            joint = compiled.joints[key]
+            compiled.joints[key] = replace(
+                joint,
+                limits=replace(
+                    joint.limits or JointLimits(), effort=effort, velocity=velocity
+                ),
+            )
+
     if not compiled.instances:  # an implicit model keeps the local names
         for local, inertial in inertials.items():
             compiled.bodies[local] = replace(compiled.bodies[local], inertial=inertial)
+        for local in doc.model.joints:
+            add_dynamics(local.name, local.name)
         return
     for inst in doc.instances:
         compiled.instances[inst.name] = replace(
             compiled.instances[inst.name], static=inst.static
         )
+        for local, key in compiled.members_for(inst.name).joints.items():
+            add_dynamics(key, local)
         for local, key in compiled.members_for(inst.name).bodies.items():
             if local in inertials:
                 compiled.bodies[key] = replace(

@@ -29,7 +29,7 @@ filenames as strings, including relative paths and `package://` URIs.
 | `<inertial>` with a mass but no `<inertia>` | Mass only, with a `KF104` warning at the `<inertial>` |
 | Visual and collision | First geometry in the first visual and collision, with box, cylinder, sphere, and mesh support |
 | Joint origin | Parent-relative XYZ and roll, pitch, yaw. Omitted components behave as identity |
-| Revolute and prismatic joints | Joint axis and optional lower and upper position limits. The default axis is +X |
+| Revolute and prismatic joints | Joint axis and optional lower and upper position limits, plus the `effort` and `velocity` of `<limit>` when present (read into `JointLimits`, not reported). The default axis is +X |
 | Continuous joint | Revolute joint with no position limits, with a `KF104` warning at the joint's `type` attribute |
 | Fixed joint | Fixed connection |
 | Bare leaf link and matching `<link>__fixed` joint | Frame attached to the joint's parent, following Kinforge's exporter convention |
@@ -52,7 +52,7 @@ whitespace, raise `KF204`. A `/` is allowed because Kinforge's own URDF
 export qualifies instance members with it (`robot1/base`).
 
 Warnings use `KF104` with an XML location. They cover extra geometry,
-geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin), effort and velocity limits,
+geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin),
 and extensions such as `transmission`, `gazebo`, `mimic`,
 `safety_controller`, `calibration`, and `dynamics`. A warning on a skipped
 element covers its subtree. Warnings describe gaps in the analysis model,

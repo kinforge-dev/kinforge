@@ -198,13 +198,16 @@ def _emit_joint(
         SubElement(axis, "xyz").text = xyz_str(joint.axis)
 
         if joint.limits:
-            # Only export limits if at least one bound is set
-            if joint.limits.lower is not None or joint.limits.upper is not None:
+            # Only export limits if at least one value is set
+            lims = joint.limits
+            if any(v is not None for v in (lims.lower, lims.upper)) or any(
+                v is not None for v in (lims.effort, lims.velocity)
+            ):
                 lim = SubElement(axis, "limit")
-                if joint.limits.lower is not None:
-                    SubElement(lim, "lower").text = number_str(joint.limits.lower)
-                if joint.limits.upper is not None:
-                    SubElement(lim, "upper").text = number_str(joint.limits.upper)
+                for tag in ("lower", "upper", "effort", "velocity"):
+                    value = getattr(lims, tag)
+                    if value is not None:
+                        SubElement(lim, tag).text = number_str(value)
 
 
 # ============================================================

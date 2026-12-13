@@ -23,7 +23,7 @@ SCHEMAS = {
     ),
     "1.1": (
         "v1.1.json",
-        "b87c114376aba689874cf05119e2b6bf77583ee8580b761e8ffcb5a71c3109fd",
+        "3ad1e8c5890058624225b6837a38fa256444ebb064eed9495b0978ebc24ff7b9",
     ),
 }
 
@@ -235,3 +235,50 @@ def test_inertial_and_body_mass_must_agree(tmp_path, validators):
     differ = with_inertial("1.1", INERTIA, mass=3)
     # The schema cannot compare two fields.
     run_case(tmp_path, validators, differ, True, "/model/bodies/0/inertial/mass")
+
+
+def _limit_doc(version, limits):
+    return {
+        "version": version,
+        "model": {
+            "bodies": [{"name": "a"}, {"name": "b"}],
+            "joints": [
+                {
+                    "name": "j",
+                    "type": "revolute",
+                    "parent": "a",
+                    "child": "b",
+                    "axis": [0, 0, 1],
+                    "limits": limits,
+                }
+            ],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "limits,schema_ok,error_pointer",
+    [
+        ({"lower": -1, "upper": 1, "effort": 5, "velocity": 2}, True, None),
+        ({"effort": 0}, True, None),
+        ({"velocity": 2.5}, True, None),
+        ({"effort": -1}, False, "/model/joints/0/limits/effort"),
+        ({"velocity": -0.5}, False, "/model/joints/0/limits/velocity"),
+        ({"effort": "5"}, False, "/model/joints/0/limits/effort"),
+        ({"velocity": True}, False, "/model/joints/0/limits/velocity"),
+        ({"effort": None}, False, None),
+    ],
+)
+def test_joint_effort_and_velocity_contract(
+    tmp_path, validators, limits, schema_ok, error_pointer
+):
+    run_case(tmp_path, validators, _limit_doc("1.1", limits), schema_ok, error_pointer)
+
+
+@pytest.mark.parametrize("version", ["0.1", "1.0"])
+def test_older_versions_reject_effort_and_velocity(tmp_path, version):
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps(_limit_doc(version, {"effort": 5})))
+    with pytest.raises(SchemaValidationError) as exc:
+        load_document(path)
+    assert "/model/joints/0/limits/effort" in [d.pointer for d in exc.value.diagnostics]
