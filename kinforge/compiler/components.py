@@ -66,8 +66,8 @@ def geometry_origins(bodies: Any) -> Dict[str, Dict[str, Pose]]:
             origin = getattr(geometry, "origin", None)
             if origin is not None:
                 found.setdefault(body.name, {})[role] = Pose(
-                    xyz=tuple(origin.xyz) if origin.xyz is not None else None,  # type: ignore[arg-type]
-                    rpy=tuple(origin.rpy) if origin.rpy is not None else None,  # type: ignore[arg-type]
+                    xyz=tuple(origin.xyz) if origin.xyz is not None else None,
+                    rpy=tuple(origin.rpy) if origin.rpy is not None else None,
                 )
     return found
 
