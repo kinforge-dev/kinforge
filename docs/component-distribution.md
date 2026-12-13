@@ -40,7 +40,7 @@ resolve them on either machine. [Components (#47)][components],
   in the distribution checklist. The Kinforge project's Apache 2.0 notice
   applies to the project. Each third-party asset needs its own licence review.
   Maintainers must agree how licence texts and attribution will ship before
-  the first third-party bundle. [Project licence](../License),
+  the first third-party bundle. [Project licence](../LICENSE),
   [asset manifest (#50)][assets].
 - **Data only.** Treat definitions and archives as untrusted data. Parameter
   binding, repeats, attachments, and fixture checks use built-in declarative
