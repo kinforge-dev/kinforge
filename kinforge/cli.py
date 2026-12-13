@@ -110,6 +110,8 @@ def _run_build(args) -> int:
     fmt = args.format or out.suffix.lstrip(".").lower()
     if fmt not in ("sdf", "urdf"):
         raise KinforgeError(f"Unknown output format {fmt!r}")
+    if fmt == "sdf" and args.instance is not None:
+        raise UsageError("--instance applies only to URDF output")
     selection = None
     if fmt == "urdf":
         selection = select_robot(compiled, args.instance)
@@ -121,8 +123,6 @@ def _run_build(args) -> int:
         if blocked:
             raise ExportError(diagnostics=tuple(blocked))
     if fmt == "sdf":
-        if args.instance is not None:
-            raise UsageError("--instance applies only to URDF output")
         xml = render_sdf(compiled)
     else:
         assert selection is not None

@@ -86,22 +86,43 @@ def test_implicit_model_check_for_sdf(capsys):
     assert "error KF401 /instances" in capsys.readouterr().out
 
 
-def test_strict_dual_arm_urdf_fails_and_leaves_existing_file(tmp_path, capsys, caplog):
+def test_strict_urdf_of_a_cell_needs_an_instance_and_leaves_existing_file(
+    tmp_path, capsys, caplog
+):
+    cell = tmp_path / "cell.urdf"
+    cell.write_bytes(b"previous")
+    src = str(EXAMPLES / "dual_arm.json")
+    assert main(["build", src, "--out", str(cell), "--strict"]) == 1
+    assert "KF402" in caplog.text + capsys.readouterr().err
+    assert cell.read_bytes() == b"previous"
+    assert [p.name for p in tmp_path.iterdir()] == ["cell.urdf"]
+
+
+def test_strict_dual_arm_instance_fails_naming_its_pose_only(tmp_path, capsys, caplog):
     cell = tmp_path / "cell.urdf"
     cell.write_bytes(b"previous")
     status = main(
-        ["build", str(EXAMPLES / "dual_arm.json"), "--out", str(cell), "--strict"]
+        [
+            "build",
+            str(EXAMPLES / "dual_arm.json"),
+            "--out",
+            str(cell),
+            "--instance",
+            "right",
+            "--strict",
+        ]
     )
     assert status == 1
     err = caplog.text + capsys.readouterr().err
     assert "KF403 /instances/right/pose" in err
+    assert "left" not in err.replace("left_arm", "")
+    assert "KF404" not in err and "KF402" not in err
     roots = [
         d
         for d in preflight(_compile(EXAMPLES / "dual_arm.json"), "urdf")
         if d.code == "KF404"
     ]
     assert [d.related for d in roots] == [("/bodies/left~1base", "/bodies/right~1base")]
-    assert "KF404 /bodies" in err
     assert cell.read_bytes() == b"previous"
     assert [p.name for p in tmp_path.iterdir()] == ["cell.urdf"]
 
@@ -110,12 +131,43 @@ def test_strict_allow_covers_findings_and_matches_default_bytes(tmp_path):
     plain = tmp_path / "plain" / "cell.urdf"
     strict = tmp_path / "strict" / "cell.urdf"
     src = str(EXAMPLES / "dual_arm.json")
-    assert main(["build", src, "--out", str(plain)]) == 0
-    args = ["build", src, "--out", str(strict), "--strict"]
+    assert main(["build", src, "--out", str(plain), "--instance", "right"]) == 0
+    args = ["build", src, "--out", str(strict), "--instance", "right", "--strict"]
     for feature in FEATURES:
         args += ["--allow", feature]
     assert main(args) == 0
     assert strict.read_bytes() == plain.read_bytes()
+    assert sorted(p.name for p in strict.parent.iterdir()) == [
+        "cell.right.joint_states.json",
+        "cell.urdf",
+    ]
+
+
+def test_strict_with_an_instance_checks_only_that_instance(tmp_path):
+    src = str(EXAMPLES / "dual_arm.json")
+    out = tmp_path / "left.urdf"
+    base = ["build", src, "--out", str(out), "--instance", "left_arm", "--strict"]
+    # the right arm's dropped pose (an error) is out of scope for the left arm
+    assert main(base) == 1
+    assert not out.exists()
+    allowed = ["initial-joints", "frames", "limit-defaults"]
+    args = base + [x for f in allowed for x in ("--allow", f)]
+    assert main(args) == 0
+    assert out.exists()
+    # the same allowances do not cover the right arm, whose pose is dropped
+    right = tmp_path / "right.urdf"
+    swapped = [a if a != "left_arm" else "right" for a in args]
+    swapped[swapped.index(str(out))] = str(right)
+    assert main(swapped) == 1
+    assert not right.exists()
+
+
+def test_instance_with_sdf_is_a_usage_error_even_under_strict(tmp_path, capsys):
+    out = tmp_path / "cell.sdf"
+    src = str(EXAMPLES / "dual_arm.json")
+    status = main(["build", src, "--out", str(out), "--instance", "right", "--strict"])
+    assert status == 2
+    assert not out.exists()
 
 
 def test_allow_without_strict_is_a_usage_error(tmp_path, capsys):

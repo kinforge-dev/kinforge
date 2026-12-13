@@ -24,6 +24,7 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 | `limit-defaults` | KF409 | exact | approximated |
 | `unlimited-joint` | KF410 | exact | unsupported |
 | `mesh-uri` | KF411 | approximated | approximated |
+| `instance-static` | KF413 | exact | approximated |
 
 ## Reasons
 
@@ -81,3 +82,8 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 
 - SDF, approximated: SDF does not resolve package:// mesh URIs.
 - URDF, approximated: URDF does not resolve model:// mesh URIs.
+
+### `instance-static` (KF413)
+
+- SDF, exact: The static flag is written on the SDF model.
+- URDF, approximated: URDF drops the instance's static flag. Use SDF output to preserve static behavior.

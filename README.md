@@ -124,7 +124,7 @@ the target would drop or change and exits 1 if any finding is an error. Like
 including when the model is invalid.
 
 `kinforge build --strict` fails before writing anything on any finding. Pass
-`--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. See
+`--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. For URDF output only the findings about the robot chosen with `--instance` count. See
 [docs/target-capabilities.md](docs/target-capabilities.md) for the features.
 
 ## Documentation and project files
