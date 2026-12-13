@@ -9,7 +9,7 @@ Thank you for your interest in contributing to Kinforge! This document provides 
 ```bash
 git clone https://github.com/kinforge-dev/kinforge.git
 cd kinforge
-python -m pip install -e ".[test]" pre-commit
+python -m pip install -e ".[test]" -r .github/quality.txt
 ```
 
 ### 2. Install Pre-commit Hooks
@@ -86,14 +86,14 @@ We use:
 - **black** for code formatting
 - **isort** for import sorting
 - **flake8** for linting
-- **mypy** for type checking (optional)
+- **mypy** for strict type checking of the core model and utilities
 
-All enforced via pre-commit hooks.
+Run the style checks with pre-commit and the type checks with `python -m mypy`.
 
 ### Testing
 
 - All new features must include tests
-- Aim for >75% code coverage
+- Maintain at least 94% statement and 82% branch coverage
 - Test files should be named `test_*.py`
 - Use descriptive test names and docstrings
 
@@ -139,7 +139,7 @@ chore: update dependencies
 
 3. **CI Checks:**
    Your PR will trigger automated checks:
-   - Tests on Python 3.10, 3.11, 3.12
+   - Tests on Python 3.10 through 3.15
    - Linting and formatting
    - Security scans
    - Coverage reports
@@ -170,36 +170,8 @@ kinforge/
 
 ## Running CI Locally
 
-### Run All Checks
-
-```bash
-# Tests
-pytest tests/ --cov=kinforge --cov-report=term-missing -v
-
-# Linting
-pre-commit run --all-files
-
-# Build check
-python -m build
-twine check dist/*
-
-# Integration tests
-kinforge build examples/simple_arm.json --out /tmp/test.sdf
-```
-
-### Type Checking (Optional)
-
-```bash
-pip install mypy
-mypy kinforge/ --ignore-missing-imports
-```
-
-### Security Scan
-
-```bash
-pip install bandit
-bandit -r kinforge/ -ll
-```
+See the [workflow guide](.github/workflows/README.md) for the exact test,
+coverage, lint, type, package and security commands.
 
 ## Common Tasks
 
