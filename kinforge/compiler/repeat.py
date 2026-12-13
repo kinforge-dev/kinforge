@@ -1,0 +1,263 @@
+"""Bounded expansion of repeated members of a component.
+
+A component file may hold ``repeats``: groups of body, joint and frame
+templates with ``{i}`` in their names, a ``count`` and a ``spacing``. After the
+parameters are bound the groups expand into ordinary members appended to the
+component's model, so every later check (names, references, graph) treats them
+like hand-written ones. The limits are checked before anything is allocated.
+See docs/design/components.md.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from kinforge.errors import CompileError, Diagnostic, pointer
+from kinforge.parser.components import (
+    NAME_FIELDS,
+    ComponentFile,
+    RepeatGroup,
+    file_pointer,
+    is_integer,
+    is_reference_candidate,
+)
+from kinforge.parser.models_v0 import Pose
+from kinforge.parser.models_v1_1 import DocumentV11, InstanceV11
+
+MAX_REPEAT = 1024
+MAX_GENERATED = 100_000
+INDEX_WIDTH = 4  # fixed, so appending an item never renames the others
+_KINDS = ("bodies", "joints", "frames")
+
+
+@dataclass
+class Expansion:
+    """The model with every group expanded, and where each member came from."""
+
+    model: Dict[str, Any]
+    # "/model/bodies/5" -> "/repeats/0/bodies/0": expanded slot to template slot
+    origins: Dict[str, str] = field(default_factory=dict)
+    # "bodies/roller_0003" -> (template pointer in the file, index)
+    provenance: Dict[str, Tuple[str, int]] = field(default_factory=dict)
+    generated: Dict[str, List[str]] = field(
+        default_factory=lambda: {kind: [] for kind in _KINDS}
+    )
+
+
+def _value(item: Any, values: Mapping[str, Any]) -> float:
+    if is_reference_candidate(item):
+        scaled = float(values[item["param"]]) * item.get("scale", 1)
+        return float(scaled + item.get("offset", 0))
+    return float(item)
+
+
+def _count(
+    group: RepeatGroup,
+    values: Mapping[str, Any],
+    where: str,
+    related: Tuple[str, ...],
+) -> int:
+    raw = group.count
+    value = values[raw["param"]] if is_reference_candidate(raw) else raw
+    if not is_integer(value) or not 1 <= value <= MAX_REPEAT:
+        raise CompileError(
+            diagnostics=(
+                Diagnostic(
+                    where,
+                    "KF308",
+                    f"repeat count must be an integer from 1 to {MAX_REPEAT}, "
+                    f"got {value!r}",
+                    related=related,
+                ),
+            )
+        )
+    return int(value)
+
+
+def _shift(container: Any, delta: List[float]) -> None:
+    """Add ``delta`` to ``container['xyz']``, keeping a reference a reference."""
+    if not isinstance(container, dict):
+        return
+    xyz = container.setdefault("xyz", [0, 0, 0])
+    if not isinstance(xyz, list) or len(xyz) != 3:
+        return  # model validation reports it
+    for axis, step in enumerate(delta):
+        item = xyz[axis]
+        if is_reference_candidate(item):
+            xyz[axis] = {**item, "offset": item.get("offset", 0) + step}
+        elif isinstance(item, (int, float)) and not isinstance(item, bool):
+            xyz[axis] = item + step
+
+
+def expand_members(
+    definition: ComponentFile,
+    model: Mapping[str, Any],
+    values: Mapping[str, Any],
+    relpath: str,
+    binding_pointers: Mapping[str, str],
+) -> Expansion:
+    """Append the generated members of every group to a copy of ``model``.
+
+    ``model`` is the component's raw model and ``values`` the bound parameters.
+    Raises ``CompileError`` (KF308) when a count or the total is out of bounds.
+    """
+    result = Expansion(model=copy.deepcopy(dict(model)))
+    plan: List[Tuple[int, RepeatGroup, int, List[float]]] = []
+    total = 0
+    for n, group in enumerate(definition.repeats):
+        where = file_pointer(relpath, pointer("repeats", n, "count"))
+        related = (
+            (binding_pointers[group.count["param"]],)
+            if is_reference_candidate(group.count)
+            else ()
+        )
+        count = _count(group, values, where, related)
+        total += count * sum(len(getattr(group, kind)) for kind in _KINDS)
+        if total > MAX_GENERATED:
+            raise CompileError(
+                diagnostics=(
+                    Diagnostic(
+                        where,
+                        "KF308",
+                        f"the repeats generate more than {MAX_GENERATED} members",
+                        related=related,
+                    ),
+                )
+            )
+        plan.append((n, group, count, [_value(s, values) for s in group.spacing]))
+    for kind in _KINDS:
+        slots = result.model.setdefault(kind, [])
+        for n, group, count, spacing in plan:
+            for m, template in enumerate(getattr(group, kind)):
+                _expand_template(
+                    result, kind, slots, n, m, group, count, spacing, template
+                )
+    return result
+
+
+def _expand_template(
+    result: Expansion,
+    kind: str,
+    slots: List[Any],
+    n: int,
+    m: int,
+    group: RepeatGroup,
+    count: int,
+    spacing: List[float],
+    template: Mapping[str, Any],
+) -> None:
+    holder = {"bodies": None, "joints": "origin", "frames": "pose"}[kind]
+    anchor = {"bodies": None, "joints": "parent", "frames": "attached_to"}[kind]
+    # Members attached inside the group move with it; the others are placed.
+    outside = anchor is not None and group.placeholder not in str(
+        template.get(anchor, "")
+    )
+    source = pointer("repeats", n, kind, m)
+    for k in range(count):
+        text = f"{k:0{INDEX_WIDTH}d}"
+        member = copy.deepcopy(dict(template))
+        for name in NAME_FIELDS[kind]:
+            if isinstance(member.get(name), str):
+                member[name] = member[name].replace(group.placeholder, text)
+        if outside and holder is not None and k:
+            _shift(member.setdefault(holder, {}), [k * step for step in spacing])
+        result.origins[pointer("model", kind, len(slots))] = source
+        result.provenance[f"{kind}/{member['name']}"] = (source, k)
+        result.generated[kind].append(member["name"])
+        slots.append(member)
+
+
+# --- repeated placements ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Placement:
+    """One instance after expansion, with the authored placement it came from."""
+
+    instance: InstanceV11  # never carries ``repeat``
+    source: int  # index in ``document.instances``
+    authored: InstanceV11
+    repeat_index: Optional[int]
+
+
+def expand_placements(
+    doc: DocumentV11, size_of: Callable[[InstanceV11], int]
+) -> List[Placement]:
+    """Expand ``repeat`` on instances into ``<name>_0000``, ``<name>_0001``, ...
+
+    Counts and the total number of bodies are checked before anything is
+    generated (KF308). ``size_of`` gives the bodies one copy of a placement adds.
+    """
+    plan: List[Tuple[int, InstanceV11, int]] = []
+    total = 0
+    for i, inst in enumerate(doc.instances):
+        if inst.repeat is None:
+            plan.append((i, inst, 0))
+            total += size_of(inst)
+            continue
+        where = pointer("instances", i, "repeat", "count")
+        count = inst.repeat.count
+        if not is_integer(count) or not 1 <= count <= MAX_REPEAT:
+            raise CompileError(
+                diagnostics=(
+                    Diagnostic(
+                        where,
+                        "KF308",
+                        f"repeat count must be an integer from 1 to {MAX_REPEAT}, "
+                        f"got {count!r}",
+                    ),
+                )
+            )
+        total += count * size_of(inst)
+        if total > MAX_GENERATED:
+            raise CompileError(
+                diagnostics=(
+                    Diagnostic(
+                        where,
+                        "KF308",
+                        f"the placements generate more than {MAX_GENERATED} bodies",
+                    ),
+                )
+            )
+        plan.append((i, inst, int(count)))
+    placed: List[Placement] = []
+    for i, inst, count in plan:
+        if inst.repeat is None:
+            placed.append(Placement(inst, i, inst, None))
+            continue
+        spacing = inst.repeat.spacing
+        base = inst.pose.xyz if inst.pose and inst.pose.xyz else (0.0, 0.0, 0.0)
+        rpy = inst.pose.rpy if inst.pose else None
+        for k in range(count):
+            text = f"{k:0{INDEX_WIDTH}d}"
+            pose = Pose(
+                xyz=[
+                    base[0] + k * spacing[0],
+                    base[1] + k * spacing[1],
+                    base[2] + k * spacing[2],
+                ],
+                rpy=rpy,
+            )
+            member = inst.model_copy(
+                update={
+                    "name": f"{inst.name}_{text}",
+                    "namespace": f"{inst.namespace}_{text}" if inst.namespace else None,
+                    "pose": pose,
+                    "repeat": None,
+                }
+            )
+            placed.append(Placement(member, i, inst, k))
+    return placed
+
+
+def remap_pointer(ptr: str, placed: Sequence[Placement]) -> str:
+    """Point an ``/instances/<expanded index>`` pointer at the authored instance."""
+    parts = ptr.split("/")
+    if len(parts) > 2 and parts[1] == "instances" and parts[2].isdigit():
+        index = int(parts[2])
+        if index < len(placed):
+            parts[2] = str(placed[index].source)
+            return "/".join(parts)
+    return ptr

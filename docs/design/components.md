@@ -51,8 +51,8 @@ compiler runs. Everything is data: no scripts, no expressions, no network.
   component.
 - `ports` maps a port name to an existing frame of the component; #49 mates
   placements through ports.
-- Reserved but rejected in this version: `includes` (nested components, #48 cycle
-  detection) and `repeat` (#48).
+- Reserved but rejected in this version: `includes` (nested components; the cycle
+  detection of #48 waits for it). Repetition is `repeats`, below.
 
 ### Parameters
 
@@ -85,7 +85,7 @@ the parameters typed:
 | --- | --- | --- |
 | length | `xyz` of poses and joint origins, geometry `size`, `radius`, `length`, prismatic joint limits | `length` |
 | angle | `rpy`, revolute joint limits | `angle` |
-| count | none yet (`repeat.count` in #48) | `integer` |
+| count | `count` of a repeat group (a bare reference, no `scale` or `offset`) | `integer` |
 | none | `mass`, `inertial`, joint `axis`, mesh `scale`, `scale` and `offset` of a reference | not allowed |
 
 A mismatch (a `length` in `rpy`, an `angle` in `size`, any reference in a "none"
@@ -213,14 +213,60 @@ component file's pointer.
   a component file changed is a follow-up; the digest record is the cause for now.
 - `lint` and the viewer use the compiled objects and need no change.
 
+## Repeats
+
+Two forms, both bounded and deterministic. Generated names use a fixed four-digit
+index (`roller_0003`), so appending an item never renames the others.
+
+**Members of a component** (`repeats` in the component file, beside `model`):
+
+```json
+"repeats": [{
+  "index": "i",
+  "count": { "param": "rollers" },
+  "spacing": [{ "param": "pitch" }, 0, 0],
+  "bodies": [{ "name": "roller_{i}", "mass": 0.5 }],
+  "joints": [{ "name": "roller_{i}_joint", "type": "revolute",
+               "parent": "frame", "child": "roller_{i}", "origin": { "xyz": [0, 0, 0.1] } }]
+}]
+```
+
+- Order: bind the parameters, resolve `count` and `spacing`, check the limits,
+  expand, substitute the remaining references, then validate and lower as for any
+  component. Generated members are ordinary templates, so a clash with a
+  hand-written name is KF205 and every graph check applies.
+- `count` is an integer or a bare reference to an `integer` parameter; `spacing` is
+  three lengths (numbers or references, in the parent frame). Spacing cannot be
+  computed from other parameters (no arithmetic), so a conveyor takes `pitch` as its
+  own parameter.
+- `{index}` must appear exactly once in a member's `name` and is replaced in `name`,
+  `parent`, `child` and `attached_to`. Generated bodies and joints join the
+  component's assembly automatically. A port may name a generated frame
+  (`tag_0002`); it is checked after expansion (KF201).
+- Offset: copy `k` adds `k * spacing` to the `origin.xyz` of each joint and the
+  `pose.xyz` of each frame whose `parent` or `attached_to` does not contain the
+  placeholder (attached outside the group). A member attached to another member of
+  the group is relative to it and is not shifted. Rotations never change.
+- Groups do not nest, so there is no depth to bound. A validation error on a
+  generated member points at its template, for example
+  `parts/rack.component.json#/repeats/0/bodies/0/mass`.
+
+**Placements** (`repeat` on an instance of a 1.1 document):
+`{"count": 3, "spacing": [0, 0.8, 0]}` expands to `<name>_0000`, `<name>_0001`, ...
+with `pose.xyz + k * spacing`; a `namespace` becomes `<namespace>_0000`. Each copy
+goes through the ordinary placement checks (KF301, KF303). A component is lowered
+once per authored placement, not once per copy. The compiled instances carry
+`source` (the authored `/instances/N`) and `repeat_index`; they are `None` for
+placements that are not generated. `kinforge diff` compares `repeat/count` and
+`repeat/spacing/x|y|z` of the authored placement.
+
+**Limits** (KF308, at the `count` pointer, before anything is generated): a count is
+an integer from 1 to 1024, and the whole document generates at most 100000 bodies.
+
 ## How it composes
 
-- **#48 repeat.** Pipeline: load, validate shape, bind, substitute, *expand repeat*,
-  validate the lowered model, instantiate. `repeat.count` may be an
-  `{"param": ...}` reference to an `integer` parameter, which is why integers exist.
-  Generated names are `roller_003`-style, qualified by the same namespace rule.
-  Placement-level repeat feeds `_build_instances`. Cycle detection runs over the
-  `includes` graph.
+- **#48 repeat (implemented, see [Repeats](#repeats)).** Cycle detection waits for
+  `includes`, which does not exist yet.
 - **#49 mating.** `attach.port` names a key of `ports`; the port's frame pose comes
   from the lowered component, so a mated placement needs no extra file access.
 - **#50 assets.** A mesh `uri` inside a component is resolved against the directory

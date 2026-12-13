@@ -115,6 +115,25 @@
                 "boolean"
               ]
             }
+          },
+          "repeat": {
+            "type": "object",
+            "required": [
+              "count",
+              "spacing"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "count": {},
+              "spacing": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
           }
         },
         "oneOf": [
