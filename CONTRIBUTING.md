@@ -122,6 +122,7 @@ chore: update dependencies
 - Update README.md if adding new features
 - Add examples for new functionality
 - Keep CONTRIBUTING.md up to date
+- Record user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
 
 ## Pull Request Process
 
@@ -207,6 +208,8 @@ coverage, lint, type, package and security commands.
 ## Code of Conduct
 
 Be respectful, inclusive, and collaborative. We're all here to build something great together!
+
+Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## License
 
