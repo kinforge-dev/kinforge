@@ -7,12 +7,13 @@ from math import hypot, isfinite
 from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.compiler.kinematics import StateMode, forward_kinematics
+from kinforge.compiler.kinematics import Kinematics, StateMode, forward_kinematics
 from kinforge.model.body import Geometry, geometry_origin
 from kinforge.model.pose import Transform, Vec3
 
 _CONVENTION = "link-centered-box-sphere-positive-z-cylinder"
 GeometrySource = Literal["collision", "visual"]
+GeometryRole = Literal["any", "collision", "visual"]
 UnresolvedReason = Literal["mesh", "primitive_scale", "no_geometry"]
 Pair = tuple[str, str]
 
@@ -78,6 +79,7 @@ class BoundsReport:
     margin: float
     include_connected: bool
     geometry_convention: str = _CONVENTION
+    role: GeometryRole = "any"
 
     def to_json(self) -> str:
         """Serialize a report with sorted keys and a single units declaration."""
@@ -250,15 +252,26 @@ def world_bounds(
     margin: float = 0.0,
     exclude: Iterable[Pair] = (),
     include_connected: bool = False,
+    role: GeometryRole = "any",
+    kinematics: Kinematics | None = None,
 ) -> BoundsReport:
-    """Bound collision geometry in world space, with a visual fallback.
+    """Bound geometry in world space.
+
+    ``role`` chooses the geometry: ``"collision"`` or ``"visual"`` bounds only
+    that role (a body without it has no geometry), and the default ``"any"``
+    uses collision geometry with a visual fallback, as the narrow phase does.
+    Pass ``kinematics`` to reuse a configuration already resolved for the same
+    model, mode and overrides.
 
     Padding expands each known AABB by the given distance on all sides.
     Margin admits candidates within that distance of the padded AABBs.
     Unknown extents remain visible in body and aggregate records.
     """
     _nonnegative(padding, "padding")
-    kinematics = forward_kinematics(model, mode=mode, overrides=overrides)
+    if role not in ("any", "collision", "visual"):
+        raise ValueError(f"role must be 'any', 'collision' or 'visual', got {role!r}")
+    if kinematics is None:
+        kinematics = forward_kinematics(model, mode=mode, overrides=overrides)
     membership = {
         name: sorted(model.members_for(name).bodies.values())
         for name in sorted(model.instances)
@@ -267,8 +280,10 @@ def world_bounds(
     bodies = {}
     for key, body in sorted(model.bodies.items()):
         owner = owners.get(key)
-        geometry = body.collision or body.visual
-        source: GeometrySource = "collision" if body.collision is not None else "visual"
+        collision = body.collision if role in ("any", "collision") else None
+        visual = body.visual if role in ("any", "visual") else None
+        geometry = collision or visual
+        source: GeometrySource = "collision" if collision is not None else "visual"
         if geometry is None:
             record = BodyBounds(key, owner, None, None, "no_geometry")
         elif geometry.type == "mesh":
@@ -300,4 +315,5 @@ def world_bounds(
         padding,
         margin,
         include_connected,
+        role=role,
     )

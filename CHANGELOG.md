@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Broad-phase benchmark and role selection (#43):** `scripts/bench_broadphase.py` prints candidate and all-pair counts for sparse and dense grids of warehouse carts. `world_bounds` gains `role=` (`any`, `collision`, `visual`) and `kinematics=`. The geometry placement rule is stated in `docs/transforms.md` and the differences from the original plan are recorded in `docs/geometry.md`.
 - **Local components with typed parameters (#47):** a schema 1.1 document can declare `components` (a pinned `name`, `version` and relative `path`) and place one with `"component": "name@version"` and `parameters`. The component file (`kinforge.component/1`, schema `kinforge/schema/component-v1.json`) declares `length`, `angle`, `integer` and `boolean` parameters with defaults and bounds, a model whose numbers may reference them (`{"param": ..., "scale": ..., "offset": ...}`), one assembly and named ports. Bindings are strictly typed and record their source; each placement gets its own templates, so keys are `<namespace>/<local>`. New diagnostics KF209 to KF216; pointers into a component file read `<path>#<pointer>`. `load_document` reads the files, `parse_object` and `migrate` take `base_dir`, `diff` compares pins, file digests and parameter values, and `impact` attributes their motion. See `docs/design/components.md` and `examples/conveyor_component.json`. `0.1` and `1.0` documents and all goldens are unchanged.
 ### Fixed
 

@@ -536,7 +536,7 @@ def pair_distances(
     cleared: inspect ``world_bounds(...).bodies`` for unresolved bodies.
     """
     kinematics = forward_kinematics(model, mode=mode, overrides=overrides)
-    report = world_bounds(model, mode=mode, overrides=overrides)
+    report = world_bounds(model, kinematics=kinematics)
     pairs = candidate_pairs(
         model,
         report.bodies,

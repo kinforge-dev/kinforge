@@ -40,10 +40,46 @@ Same-instance pairs otherwise participate, and `exclude` can suppress
 specific pairs in either order. A separate `candidate_pairs(model, report.bodies,
 ...)` call can apply a different pair policy to existing bounds.
 
-In a local check with a 10 × 10 grid of warehouse carts, a 2 m spacing
-retained zero of 19,900 possible body pairs. A 0.01 m spacing retained
-19,800 pairs. The 100 excluded pairs in the dense grid were the directly
-connected cart and payload links.
+`scripts/bench_broadphase.py [--grid N] [--spacing M ...] [--margin M]` reproduces
+the pair counts on an `N × N` grid of the warehouse carts (two bodies each) and
+prints the body pairs, the connected pairs that are excluded by default, the
+candidates and their share. With the defaults (10 × 10, spacings 2 m and 0.01 m)
+a 2 m spacing keeps zero of 19,900 body pairs, and a 0.01 m spacing keeps
+19,800 pairs; the 100 excluded pairs are the directly connected cart and payload
+links. The output is deterministic and `cart_grid` can be reused by a scaling
+harness. Candidates are an upper bound on contacts, never proof of one.
+
+`world_bounds(..., role=...)` chooses the geometry: `"collision"` or `"visual"`
+bounds only that role (a body without it has no geometry), and the default
+`"any"` uses collision geometry with a visual fallback, which is what the narrow
+phase measures. Pass `kinematics=` to reuse a configuration that is already
+resolved. The report records the role.
+
+### Differences from the original plan (#43)
+
+The issue sketched `kinforge/geometry/{bounds,broadphase}.py` with `local_aabb`,
+`world_aabb` and an `Unresolved` type. The implementation differs on purpose:
+
+- **Location.** It lives in `kinforge/analysis/bounds.py`, next to the narrow
+  phase and the overlap explanation, because those are the package's other
+  consumers and none of them needs a second geometry package.
+- **Cylinder bound.** The issue's `world_aabb` (centre plus `|R| · h` of a local
+  box) bounds a cylinder by its enclosing box, which is looser. The shipped bound
+  projects the disk and the half-length separately, which is exact for the
+  cylinder's axis-aligned extent and still conservative. `local_aabb` and
+  `world_aabb` are therefore private (`_primitive_aabb`); nothing outside the
+  module needs them.
+- **Unresolved bodies.** `BodyBounds` carries the reason (`mesh`,
+  `primitive_scale` or `no_geometry`) instead of a separate `Unresolved` value, so
+  a report can list every body, resolved or not.
+- **Candidate pairs.** `candidate_pairs(model, bodies, ...)` takes the compiled
+  model because the default policy needs its joints to exclude connected links,
+  and it returns a sorted tuple instead of yielding lazily. The sweep still
+  touches only neighbouring intervals, so a sparse scene does not enumerate all
+  pairs; only the candidates are materialized.
+- **Connected links.** Directly jointed links and fixed-joint groups are excluded
+  by default (`include_connected=True` keeps them), which the issue's "keep
+  same-instance pairs" does not say; unrelated same-instance pairs are kept.
 
 ## Narrow-phase distance
 

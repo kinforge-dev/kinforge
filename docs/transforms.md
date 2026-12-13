@@ -44,6 +44,22 @@ an absolute tolerance of `1e-10` metres per translation component and
 below `1e-9` radians for proper rotations. Matrices remain well-defined at
 pitch ±π/2, where Euler angles can be ambiguous.
 
+## Geometry placement in the link frame
+
+Geometry is placed relative to its link by one rule, whatever the target. A
+box, sphere or mesh is centred on the link origin. A cylinder starts at the
+link origin and extends along the link's +Z axis, so a cylinder of length `L`
+has its centre at `(0, 0, L / 2)` in the link frame. There is no offset that
+depends on a link's name or on the target format; `kinforge.model.body.geometry_origin`
+is the single definition. SDF, URDF and the world bounds use it, the narrow-phase
+distance places geometry by the same rule, and the bounds report records the convention name
+`link-centered-box-sphere-positive-z-cylinder`. A geometry's own `<origin>` is
+not part of the model: it is not authored, and the URDF reader reports any other
+than this rule as a coverage gap. This is the owner decision recorded on
+[#43](https://github.com/kinforge-dev/kinforge/issues/43), with the exporter work
+in [#33](https://github.com/kinforge-dev/kinforge/issues/33); see
+[geometry.md](geometry.md) for the bounds built on it.
+
 ## Forward kinematics
 
 ```python
