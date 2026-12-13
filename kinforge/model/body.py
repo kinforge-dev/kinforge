@@ -51,6 +51,18 @@ class Geometry:
                 raise ValueError("Mesh geometry requires uri")
 
 
+def geometry_origin(geom: Geometry) -> Optional[Vec3]:
+    """Offset of a geometry from its link origin, or None when centred.
+
+    One rule for every exporter: boxes, spheres and meshes are centred on the
+    link origin. A cylinder starts at the link origin and extends along +Z, so
+    its centre is half its length up.
+    """
+    if geom.type == "cylinder" and geom.length is not None:
+        return (0.0, 0.0, geom.length / 2)
+    return None
+
+
 @dataclass(frozen=True)
 class Body:
     """

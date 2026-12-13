@@ -11,9 +11,15 @@
 
 </div>
 
+<div align="center">
+
+![The industrial arm example moving from zero to its initial joint positions, drawn by kinforge view](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif)
+
+</div>
+
 ## What is it?
 
-Kinforge is an offline compiler for robot and workcell descriptions. It loads a JSON document in schema version `0.1` or `1.0` (`bodies`, `joints`, `frames`, `assemblies`, and `instances`), validates names, kinematic trees, and physical bounds into a canonical `CompiledModel`, and exports SDF 1.8, URDF, and per-instance `<stem>.<instance>.joint_states.json` sidecar files.
+Kinforge is an offline compiler for robot and workcell descriptions. It loads a JSON document in schema version `0.1`, `1.0` or `1.1` (`bodies`, `joints`, `frames`, `assemblies`, and `instances`), validates names, kinematic trees, and physical bounds into a canonical `CompiledModel`, and exports SDF 1.8, URDF, and per-instance `<stem>.<instance>.joint_states.json` sidecar files. With the optional viewer, `kinforge view` shows the result in 3D.
 
 ## Is it for me?
 
@@ -48,6 +54,19 @@ git clone https://github.com/kinforge-dev/kinforge.git
 cd kinforge
 python -m pip install -e .
 ```
+
+## See it in 3D
+
+Install the optional viewer and open a model in your browser, with a slider for every joint:
+
+```bash
+pip install "kinforge[viewer]"
+kinforge view examples/industrial_arm.json
+```
+
+`kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints` and opens directly in a browser. See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
+
+![Two arms from examples/dual_arm.json, one per instance](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png)
 
 ## Quick start
 
@@ -96,10 +115,13 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 
 | Command | Arguments | Description |
 | --- | --- | --- |
-| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints` |
+| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}] [--strict [--allow FEATURE]...]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints`. `--strict` fails before writing on target capability findings (see below) |
+| `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
+| `kinforge diff` | `BASE HEAD [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on` |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
+| `kinforge view` | `INPUT [--port N] [--html OUT]` | Show the model in 3D in a browser with a slider per joint, or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
 | `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to schema `1.0`, preserving key order; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed and writes nothing) |
 
@@ -113,6 +135,26 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | 1 | Invalid model, export failure, or `migrate --check` found changes (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+| 4 | `diff` found changes that match `--fail-on` (default `any`) |
+
+`diff` lists direct authored edits first, then the bodies and frames they move,
+grouped by instance. A malformed `BASE` or `HEAD` exits 1 with the diagnostics
+labelled `base` or `head` on stderr and prints no report. Text and Markdown stop
+at `--limit` rows (default 50) and say how many were left out; `--format json`
+always holds every record, in metres and radians. Color is used only on a
+terminal with `NO_COLOR` unset.
+
+### Target capabilities
+
+SDF and URDF cannot represent every model exactly, for example a URDF has no
+place for instance poses. `kinforge check FILE --target sdf|urdf` lists what
+the target would drop or change and exits 1 if any finding is an error. Like
+`validate`, `check --format json` prints only a diagnostics array on stdout,
+including when the model is invalid.
+
+`kinforge build --strict` fails before writing anything on any finding. Pass
+`--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. For URDF output only the findings about the robot chosen with `--instance` count. See
+[docs/target-capabilities.md](docs/target-capabilities.md) for the features.
 
 ## Documentation and project files
 
@@ -120,6 +162,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 - [Architecture and compiler design](https://github.com/kinforge-dev/kinforge/blob/master/docs/design.md)
 - [Pose, RPY, and forward kinematics conventions](https://github.com/kinforge-dev/kinforge/blob/master/docs/transforms.md)
 - [Diagnostic codes (`KF1xx`–`KF4xx`) and JSON pointers](https://github.com/kinforge-dev/kinforge/blob/master/docs/diagnostics.md)
+- [3D viewer and media regeneration](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md)
 - [Deterministic build outputs and atomic replacement](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md)
 - [Contributing guide](https://github.com/kinforge-dev/kinforge/blob/master/CONTRIBUTING.md)
 - [Contribution workflow and checks for agents and new contributors](https://github.com/kinforge-dev/kinforge/blob/master/AGENTS.md)

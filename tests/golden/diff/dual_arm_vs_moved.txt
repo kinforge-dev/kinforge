@@ -1,0 +1,9 @@
+Kinforge diff: 1 direct change(s), 4 derived (lengths in mm)
+Direct changes:
+  ~ instance right  pose/xyz/0: 2000 -> 2250 mm  [/instances/1/pose/xyz/0]
+Derived motion:
+  right:
+    right/arm_link moved  geometry (250, 0, 0) mm, 0 rad  <- instance/right/pose/xyz/0
+    right/base moved  geometry (250, 0, 0) mm, 0 rad  <- instance/right/pose/xyz/0
+    right/marker moved  geometry (250, 0, 0) mm, 0 rad  <- instance/right/pose/xyz/0
+    right/tool0 moved  geometry (250, 0, 0) mm, 0 rad  <- instance/right/pose/xyz/0

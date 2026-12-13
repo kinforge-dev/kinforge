@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 completion = ["argcomplete>=3"]
+viewer = ["viser>=1.1.1,<1.2"]
 test = ["pytest>=7", "pytest-cov>=7", "jsonschema>=4.18,<5"]
 
 [project.scripts]
@@ -30,9 +31,24 @@ Issues = "https://github.com/kinforge-dev/kinforge/issues"
 include = ["kinforge", "kinforge.*"]
 
 [tool.setuptools.package-data]
-"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json"]
+"kinforge.schema" = ["v0.json", "v1.json", "v1.1.json", "test-v1.json"]
 "kinforge.demo" = ["*.json"]
 
 [tool.mypy]
-files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis"]
+files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["viser", "viser.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+# Drawn only when the optional viser extra is installed; its logic lives in
+# kinforge/viewer/scene.py, which is covered.
+omit = ["kinforge/viewer/viser_app.py"]
+
+[tool.pytest.ini_options]
+addopts = '-m "not ros"'
+markers = [
+    "ros: compares URDF output with urdfdom and Pinocchio; needs check_urdf and pin (set KINFORGE_REQUIRE_ROS=1 to fail instead of skip)",
+]

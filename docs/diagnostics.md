@@ -55,17 +55,18 @@ pointers in tooling because human messages and remedies can change.
 | KF405 | Initial joint positions are written only to a sidecar file |
 | KF406 | A frame is lowered to a link and a fixed joint |
 | KF407 | A body without mass gets a target default |
-| KF408 | SDF shifts a cylinder or base box by half its extent |
+| KF408 | Retired: both exporters now place geometry by the same rule, so nothing reports it. The code is not reused |
 | KF409 | URDF writes effort and velocity defaults the source lacks |
 | KF410 | URDF has no limit element for a joint without limits |
 | KF411 | A mesh URI uses a scheme the target does not resolve |
 | KF412 | The instance selected for URDF export is unknown |
 | KF413 | URDF drops a static instance's static flag (warning) |
+| KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
 
-KF402 to KF411 and KF413 come from `kinforge.exporters.capabilities.preflight`. They are
+KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
@@ -82,6 +83,43 @@ nesting deeper than 64 levels (`MAX_JSON_DEPTH`), and integer literals over
 the object that repeats the key and naming the key), and schema or field
 constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 `1e400`).
+
+## Library lint rules
+
+`kinforge.lint.run_rules(model, config)` evaluates a compiled model and
+returns a report with an evaluated rule count and sorted diagnostic findings.
+The `KFL5xx` range identifies optional lint diagnostics.
+
+| Code | Default severity | Meaning |
+| --- | --- | --- |
+| KFL500 | Warning | A scoped suppression matched no finding |
+| KFL501 | Warning | A body has no explicit mass |
+| KFL502 | Warning | A movable joint has neither a lower nor an upper position limit |
+| KFL503 | Warning | A joint axis has a norm that differs from 1 by more than the relative tolerance of 1e-6 |
+| KFL504 | Warning | A body has no collision geometry |
+| KFL505 | Error | The child of a movable joint has zero mass |
+| KFL506 | Warning | A frame and a body in the same namespace differ only in case |
+
+All six rules are enabled by default. A caller can pass an already parsed
+mapping, such as the contents of this TOML table.
+
+```toml
+[tool.kinforge.lint.rules.KFL501]
+severity = "error"
+
+[tool.kinforge.lint.rules.KFL504]
+enabled = false
+
+[[tool.kinforge.lint.suppressions]]
+code = "KFL501"
+selector = "left/base"
+reason = "This placement uses the SDF default mass."
+```
+
+A selector can also use a finding's source pointer, flattened entity pointer,
+or placement pointer. A shared template pointer can match several placements.
+Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
+lint configuration.
 
 ## CLI exit statuses
 

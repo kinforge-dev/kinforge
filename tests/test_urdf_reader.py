@@ -1,6 +1,7 @@
 """Compare imported URDF models with source models and check reader diagnostics."""
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.errors import SchemaValidationError
 from kinforge.importers import read_urdf
 from kinforge.model.body import Geometry
+from kinforge.model.inertia import derive_uniform
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -59,7 +61,17 @@ def test_golden_round_trip(golden: Path) -> None:
     assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
-    assert model.bodies == expected.bodies
+    # A mass without a tensor is exported with a derived uniform-density tensor
+    # when the body has one primitive geometry (KF414), so its mass survives.
+    # Only a body without such geometry loses its mass.
+    assert model.bodies == {
+        key: (
+            body
+            if body.inertial is not None or derive_uniform(body) is not None
+            else replace(body, mass=None)
+        )
+        for key, body in expected.bodies.items()
+    }
     assert model.joints.keys() == expected.joints.keys()
     for name, joint in model.joints.items():
         source = expected.joints[name]
@@ -373,3 +385,21 @@ def test_number_syntax_accepted(tmp_path: Path, text: str, mass: float) -> None:
         assert mass < 0 and "Expected a number" not in str(exc)
     else:
         assert body.mass == mass
+
+
+def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
+    urdf = tmp_path / "cyl.urdf"
+    urdf.write_text(
+        """<robot name="r">
+  <link name="a"><inertial><mass value="1"/></inertial>
+    <visual><origin xyz="0 0 0.2" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.1" length="0.4"/></geometry></visual>
+    <collision><origin xyz="0 0 0.3"/>
+      <geometry><cylinder radius="0.1" length="0.4"/></geometry></collision>
+  </link>
+</robot>""",
+        encoding="utf-8",
+    )
+    result = read_urdf(urdf, allow_partial=True)
+    # The visual origin follows the rule; the collision origin does not.
+    assert [d.pointer for d in result.coverage] == ["/robot/link[1]/collision/origin"]

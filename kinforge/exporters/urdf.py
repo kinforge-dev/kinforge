@@ -8,8 +8,9 @@ from kinforge.errors import Diagnostic, ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import feature_code, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
-from kinforge.model.body import Body, Geometry
+from kinforge.model.body import Body, Geometry, geometry_origin
 from kinforge.model.frame import Frame
+from kinforge.model.inertia import derive_uniform
 from kinforge.model.joint import Joint
 from kinforge.utils.names import frame_joint_name
 from kinforge.utils.ordering import sorted_items
@@ -126,20 +127,52 @@ def _owned(
 _LIMITED = ("revolute", "prismatic")
 
 
+def _emit_geometry_origin(parent: Element, geom: Geometry) -> None:
+    offset = geometry_origin(geom)
+    if offset is not None:
+        SubElement(parent, "origin", xyz=f"0 0 {number_str(offset[2])}", rpy="0 0 0")
+
+
 def _emit_link(robot: Element, name: str, body: Body) -> None:
     link = SubElement(robot, "link", name=name)
 
-    if body.mass is not None:
+    # urdfdom rejects an <inertial> without <inertia>. A mass alone therefore
+    # becomes a uniform-density tensor of the body's single primitive geometry,
+    # or no element at all; capabilities.preflight reports both (KF414).
+    spec = body.inertial
+    if spec is None:
+        derived = derive_uniform(body)
+        spec = derived[0] if derived else None
+    if spec is not None:
         inertial = SubElement(link, "inertial")
-        SubElement(inertial, "mass", value=number_str(body.mass))
+        pose = spec.com
+        SubElement(
+            inertial,
+            "origin",
+            xyz=xyz_str(pose.xyz if pose else None),
+            rpy=rpy_str(pose.rpy if pose else None),
+        )
+        SubElement(inertial, "mass", value=number_str(spec.mass))
+        SubElement(
+            inertial,
+            "inertia",
+            ixx=number_str(spec.ixx),
+            ixy=number_str(spec.ixy),
+            ixz=number_str(spec.ixz),
+            iyy=number_str(spec.iyy),
+            iyz=number_str(spec.iyz),
+            izz=number_str(spec.izz),
+        )
 
     if body.visual:
         vis = SubElement(link, "visual")
+        _emit_geometry_origin(vis, body.visual)
         geom = SubElement(vis, "geometry")
         _emit_urdf_geometry(geom, body.visual)
 
     if body.collision:
         col = SubElement(link, "collision")
+        _emit_geometry_origin(col, body.collision)
         geom = SubElement(col, "geometry")
         _emit_urdf_geometry(geom, body.collision)
 
