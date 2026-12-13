@@ -12,6 +12,7 @@ from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.errors import SchemaValidationError
 from kinforge.importers import read_urdf
 from kinforge.model.body import Geometry
+from kinforge.model.inertia import Inertial
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -154,6 +155,7 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
     assert [w.pointer for w in warnings] == [
         "/robot/joint[2]/@type",
         "/robot/joint[2]/limit",
+        "/robot/link[1]/inertial",
     ]
     assert all(w.code == "KF104" and w.severity == "warning" for w in warnings)
     assert "continuous" in warnings[0].message
@@ -165,7 +167,6 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
     source.write_text(
         """<robot name="extensions">
           <link name="base">
-            <inertial><mass value="1"/><inertia ixx="1"/><origin xyz="0 0 1"/></inertial>
             <visual><origin xyz="0 0 1"/><geometry><mesh filename="base.stl"/></geometry></visual>
             <visual><geometry><sphere radius="1"/></geometry></visual>
           </link>
@@ -192,8 +193,6 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
             "/robot",
             "/robot/gazebo",
             "/robot/transmission",
-            "/robot/link[1]/inertial/inertia",
-            "/robot/link[1]/inertial/origin",
             "/robot/link[1]/visual[1]/origin",
             "/robot/link[1]/visual[2]",
             "/robot/joint[1]/limit/@effort",
@@ -315,6 +314,62 @@ def test_input_size_bound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     with pytest.raises(SchemaValidationError, match="10-byte input limit") as caught:
         read_urdf(source)
     assert caught.value.diagnostics[0].code == "KF101"
+
+
+FULL_INERTIAL = """<robot name="r"><link name="base"><inertial>
+  <origin xyz="0.1 0.2 0.3" rpy="0.4 0.5 0.6"/>
+  <mass value="5.5"/>
+  <inertia ixx="2" ixy="0.1" ixz="-0.2" iyy="3" iyz="0.3" izz="4"/>
+</inertial></link></robot>"""
+
+
+def test_complete_inertial_is_preserved(tmp_path: Path) -> None:
+    source = tmp_path / "complete.urdf"
+    source.write_text(FULL_INERTIAL, encoding="utf-8")
+    result = read_urdf(source)
+    body = result.model.bodies["base"]
+    assert body.mass == 5.5
+    assert body.inertial == Inertial(
+        mass=5.5,
+        ixx=2,
+        iyy=3,
+        izz=4,
+        ixy=0.1,
+        ixz=-0.2,
+        iyz=0.3,
+        com=Pose(xyz=(0.1, 0.2, 0.3), rpy=(0.4, 0.5, 0.6)),
+    )
+    assert not result.coverage
+
+
+def test_invalid_tensor_reports_its_xml_location(tmp_path: Path) -> None:
+    source = tmp_path / "invalid.urdf"
+    source.write_text(FULL_INERTIAL.replace('izz="4"', 'izz="10"'), encoding="utf-8")
+    with pytest.raises(SchemaValidationError, match="triangle inequalities") as caught:
+        read_urdf(source)
+    (diagnostic,) = caught.value.diagnostics
+    assert (diagnostic.code, diagnostic.pointer) == (
+        "KF103",
+        "/robot/link[1]/inertial/inertia",
+    )
+
+
+def test_mass_without_tensor_is_retained_with_warning(tmp_path: Path) -> None:
+    source = tmp_path / "partial.urdf"
+    source.write_text(
+        '<robot name="r"><link name="base"><inertial><mass value="2"/></inertial></link></robot>',
+        encoding="utf-8",
+    )
+    result = read_urdf(source)
+    body = result.model.bodies["base"]
+    assert body.mass == 2
+    assert body.inertial is None
+    (warning,) = result.coverage
+    assert (warning.code, warning.severity, warning.pointer) == (
+        "KF104",
+        "warning",
+        "/robot/link[1]/inertial",
+    )
 
 
 TWO_ROOTS = '<robot name="two"><link name="b"/><link name="a"/></robot>'
