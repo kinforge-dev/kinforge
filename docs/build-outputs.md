@@ -87,4 +87,4 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
 | Static instance flag | not written | Reported (KF413) for a static instance |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
-| Geometry origin | no shift | SDF shifts some primitives (#33) |
+| Geometry origin | `<origin>` on visual and collision for cylinders | none: both targets use one rule, boxes, spheres and meshes are centred on the link origin and a cylinder starts at the link origin and extends along +Z |

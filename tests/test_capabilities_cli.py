@@ -195,11 +195,11 @@ def test_strict_sdf_needs_every_finding_allowed(tmp_path):
     out = tmp_path / "arm.sdf"
     src = str(EXAMPLES / "simple_arm.json")
     base = ["build", src, "--out", str(out), "--strict"]
-    assert main(base + ["--allow", "frames"]) == 1
+    assert main(base) == 1  # the tool frame is lowered to a link and a fixed joint
     assert not out.exists()
-    assert main(base + ["--allow", "frames", "--allow", "geometry-offset"]) == 1
-    allow = ["--allow", "frames", "--allow", "geometry-offset"]
-    assert main(base + allow + ["--allow", "unknown-inertia"]) == 0
+    # Geometry placement is the same in both targets, so it is no longer a finding.
+    assert main(base + ["--allow", "frames"]) == 1  # the mass-only body is reported
+    assert main(base + ["--allow", "frames", "--allow", "unknown-inertia"]) == 0
     assert out.exists()
 
 

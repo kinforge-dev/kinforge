@@ -9,15 +9,10 @@ from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import blocking, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
-from kinforge.model.body import Body, Geometry
+from kinforge.model.body import Body, Geometry, geometry_origin
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
-from kinforge.utils.names import (
-    frame_joint_name,
-    is_base_link,
-    ns_join,
-    validate_sdf_name,
-)
+from kinforge.utils.names import frame_joint_name, ns_join, validate_sdf_name
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
@@ -169,16 +164,13 @@ def _emit_link(
         SubElement(link, "pose", relative_to=parent_joint).text = "0 0 0 0 0 0"
     _emit_inertial(link, body)
 
-    # Check if this is a base link (affects geometry positioning)
-    is_base = is_base_link(name)
-
     if body.visual:
         visual = SubElement(link, "visual", name="visual")
-        _emit_geometry_block(visual, body.visual, body_name=name, is_base=is_base)
+        _emit_geometry_block(visual, body.visual, body_name=name)
 
     if body.collision:
         collision = SubElement(link, "collision", name="collision")
-        _emit_geometry_block(collision, body.collision, body_name=name, is_base=is_base)
+        _emit_geometry_block(collision, body.collision, body_name=name)
 
 
 def _emit_joint(
@@ -307,7 +299,6 @@ def _emit_geometry_block(
     geom: Geometry,
     *,
     body_name: str,
-    is_base: bool,
 ) -> None:
     """Emit geometry block with pose and geometry element."""
     # Validate geometry before exporting
@@ -316,33 +307,12 @@ def _emit_geometry_block(
     except ValueError as e:
         raise ExportError(f"Invalid geometry for body {body_name!r}: {e}") from e
 
-    pose = _geometry_pose(geom, is_base=is_base)
-    if pose:
-        SubElement(parent, "pose").text = pose
+    offset = geometry_origin(geom)
+    if offset is not None:
+        SubElement(parent, "pose").text = f"0 0 {number_str(offset[2])} 0 0 0"
 
     geometry = SubElement(parent, "geometry")
     _emit_geometry(geometry, geom, body_name=body_name)
-
-
-def _geometry_pose(geom: Geometry, *, is_base: bool) -> Optional[str]:
-    """
-    Calculate geometry pose offset for SDF export.
-
-    Some geometries need centering adjustments based on type and position.
-    """
-    if geom.type == "cylinder":
-        # Cylinders need to be shifted by half their length
-        if geom.length is not None:
-            return f"0 0 {geom.length / 2} 0 0 0"
-        return None
-
-    if geom.type == "box" and is_base:
-        # Base boxes need to be shifted by half their height
-        if geom.size is not None:
-            return f"0 0 {geom.size[2] / 2} 0 0 0"
-        return None
-
-    return None
 
 
 def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> None:

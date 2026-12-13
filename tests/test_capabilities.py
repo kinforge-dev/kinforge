@@ -59,7 +59,7 @@ def single(body, joints=None, pose=None, initial=None, name="solo"):
 def test_table_is_complete_and_consistent():
     assert CAPABILITIES_VERSION == 1
     features = {c.feature for c in CAPABILITIES}
-    assert len(features) == 13
+    assert len(features) == 12
     for feature in features:
         assert sorted(c.target for c in CAPABILITIES if c.feature == feature) == [
             "sdf",
@@ -128,17 +128,18 @@ def test_instance_pose_dropped_only_when_not_identity():
         assert "KF403" not in codes(preflight(single(base, pose=pose), "urdf"))
 
 
-def test_missing_mass_frames_and_geometry_offset():
+def test_missing_mass_and_frames():
     cyl = Geometry("cylinder", radius=0.1, length=0.4)
     box = Geometry("box", size=(1.0, 1.0, 0.2))
     model = single(Body("base", visual=box, collision=cyl))
     sdf = preflight(model, "sdf")
-    assert codes(sdf) == ["KF407", "KF408"]
-    assert [d.pointer for d in sdf] == ["/bodies/base", "/bodies/base"]
+    assert codes(sdf) == ["KF407"]
+    assert [d.pointer for d in sdf] == ["/bodies/base"]
     assert codes(preflight(model, "urdf")) == ["KF407"]
-    # a box off the base link and a mass-bearing body are not shifted
-    plain = single(Body("arm", inertial=KNOWN, visual=box))
+    # geometry placement is identical in both targets, so it is not a finding
+    plain = single(Body("arm", inertial=KNOWN, visual=box, collision=cyl))
     assert preflight(plain, "sdf") == []
+    assert preflight(plain, "urdf") == []
 
 
 def test_limits_findings_for_urdf_only():
@@ -178,7 +179,6 @@ def test_every_non_exact_row_is_triggered_by_some_fixture():
     seen |= {("missing-mass", "sdf"), ("missing-mass", "urdf")}
     seen |= {("mesh-uri", "sdf"), ("mesh-uri", "urdf")}
     seen |= {("limit-defaults", "urdf"), ("unlimited-joint", "urdf")}
-    seen |= {("geometry-offset", "sdf")}
     expected = {
         (c.feature, c.target) for c in CAPABILITIES if c.mapping is not Mapping.exact
     }

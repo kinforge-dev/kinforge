@@ -389,15 +389,14 @@ One rule applies to every exporter: a **cylinder starts at the link origin and
 extends along +Z** (from `z = 0` to `z = length`), and **boxes and spheres are
 centred** on the link origin. No geometry is shifted by the name of its link.
 
-This is the decided rule. **The exporters do not apply it yet**: the SDF exporter
-still shifts cylinders by half their length and boxes on links named `base` by
-half their height (capability row KF408), and the URDF exporter applies no shift.
-A follow-up change aligns both exporters and removes the `base` special case.
-No exporter writes `static` yet. A body `inertial` is exported: SDF gets
-`<inertial><pose>`, `<mass>` and `<inertia>` with the six tensor components, URDF
-gets `<origin>`, `<mass>` and `<inertia>`, both in the axes of the
-centre-of-mass `pose` and with the body frame as default. A body without an
-`inertial` exports as before in SDF. In URDF it gets an approximate
+Both exporters and the world bounds apply this rule
+(`kinforge.model.body.geometry_origin`). SDF writes the offset of a cylinder as a
+visual and collision pose, and URDF as an `<origin>`; boxes, spheres and meshes
+get none. The old SDF shift of boxes on links named `base` is gone.
+A body `inertial` is exported: SDF gets `<inertial><pose>`, `<mass>` and `<inertia>`
+with the six tensor components, URDF gets `<origin>`, `<mass>` and `<inertia>`, both
+in the axes of the centre-of-mass `pose` and with the body frame as default. A body
+without an `inertial` exports as before in SDF. In URDF it gets an approximate
 uniform-density `<inertial>` derived from its single primitive geometry, or none
 when it has no such geometry (see KF414).
 

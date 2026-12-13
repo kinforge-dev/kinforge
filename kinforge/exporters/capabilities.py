@@ -16,9 +16,7 @@ from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.errors import Diagnostic, pointer, render_text
-from kinforge.model.body import Geometry
 from kinforge.model.inertia import derive_uniform
-from kinforge.utils.names import is_base_link, ns_join
 
 CAPABILITIES_VERSION = 1
 
@@ -167,13 +165,6 @@ CAPABILITIES: tuple[Capability, ...] = (
         "single primitive geometry, or no inertial element at all",
         "Give the body an inertial (schema 1.1).",
     ),
-    _row(
-        "geometry-offset",
-        "sdf",
-        _T,
-        "SDF shifts cylinders and base boxes along z by half their extent",
-    ),
-    _row("geometry-offset", "urdf", _E, "Geometry is centered on its link"),
     _row("limit-defaults", "sdf", _E, "Effort and velocity are not written"),
     _row(
         "limit-defaults",
@@ -289,21 +280,6 @@ def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
         yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
-def _shifted(name: str, geom: Geometry) -> bool:
-    if geom.type == "cylinder":
-        return geom.length is not None
-    return geom.type == "box" and is_base_link(name) and geom.size is not None
-
-
-def _geometry_offset(model: CompiledModel, target: Target) -> Iterable[_Item]:
-    for name, inst in model.instances.items():
-        for local, key in model.members_for(name).bodies.items():
-            body = model.bodies[key]
-            link = ns_join(inst.namespace, local)
-            if any(g and _shifted(link, g) for g in (body.visual, body.collision)):
-                yield _Item(pointer("bodies", key), f"body {key!r}")
-
-
 def _limited(model: CompiledModel, has_limits: bool) -> Iterable[_Item]:
     for key, joint in model.joints.items():
         if joint.type in ("revolute", "prismatic") and (
@@ -341,7 +317,6 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "initial-joints": ("KF405", _initial_joints),
     "frames": ("KF406", _frames),
     "missing-mass": ("KF407", _missing_mass),
-    "geometry-offset": ("KF408", _geometry_offset),
     "limit-defaults": ("KF409", _limit_defaults),
     "unlimited-joint": ("KF410", _unlimited_joint),
     "mesh-uri": ("KF411", _mesh_uri),
