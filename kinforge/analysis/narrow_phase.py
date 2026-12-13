@@ -11,14 +11,15 @@ motion between configurations or about physical hardware.
 Spheres are handled as a point core plus a radius, so sphere queries are
 exact. A box and a cylinder are exact as far as floating point goes for
 separation. Penetration depth is exact for polytopes. For cylinders the depth
-is found by polytope expansion to a tolerance, and a result that did not reach
-it reports ``exact=False`` with a lower bound on the depth.
+is found by polytope expansion to a tolerance. A result that did not reach the
+solver tolerance reports ``exact=False``: an upper bound on a gap, or a lower
+bound on a depth.
 """
 
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
-from math import isfinite, sqrt
+from math import hypot, isfinite, sqrt
 from typing import Callable, Literal
 
 from kinforge.analysis.bounds import Pair, candidate_pairs, world_bounds
@@ -32,7 +33,8 @@ DEFAULT_TOLERANCE_M = 1e-9
 
 _CONVENTION = "link-centered-box-sphere-positive-z-cylinder"
 Status = Literal["separated", "touching", "penetrating", "unavailable"]
-_GJK_ITERATIONS = 200
+_GJK_ITERATIONS = 1000
+_GJK_TOLERANCE = 1e-10
 _EPA_ITERATIONS = 400
 _EPA_TOLERANCE = 1e-10
 
@@ -86,7 +88,9 @@ class _Shape:
 
 def _box(size: Vec3, transform: Transform) -> _Shape:
     center = transform.translation
-    axes = tuple(transform.apply_direction(e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+    axes = tuple(
+        transform.apply_direction(e) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    )
     half = (size[0] / 2, size[1] / 2, size[2] / 2)
 
     def support(direction: Vec3) -> Vec3:
@@ -105,16 +109,23 @@ def _sphere(radius: float, transform: Transform) -> _Shape:
 
 def _cylinder(radius: float, length: float, transform: Transform) -> _Shape:
     axis = transform.apply_direction((0, 0, 1))
+    # The disk plane is spanned by the link's own X and Y axes. They are exactly
+    # orthonormal to the axis, so a rim point is built from them directly and
+    # never leaves the cylinder, even for directions that are almost axial.
+    u = transform.apply_direction((1, 0, 0))
+    v = transform.apply_direction((0, 1, 0))
     half = length / 2
     center = transform.apply_point((0, 0, half))
 
     def support(direction: Vec3) -> Vec3:
-        along = _dot(direction, axis)
-        perpendicular = _sub(direction, _scale(axis, along))
-        size = _norm(perpendicular)
-        point = _add(center, _scale(axis, _sign(along) * half))
-        if size > 1e-300:
-            point = _add(point, _scale(perpendicular, radius / size))
+        point = _add(center, _scale(axis, _sign(_dot(direction, axis)) * half))
+        du, dv = _dot(direction, u), _dot(direction, v)
+        size = hypot(du, dv)
+        if size > 0.0:
+            point = _add(
+                point,
+                _add(_scale(u, radius * du / size), _scale(v, radius * dv / size)),
+            )
         return point
 
     return _Shape(support)
@@ -156,7 +167,7 @@ def _on_segment(a: Vec3, b: Vec3) -> _Closest:
 def _better(best: _Closest | None, found: _Closest, order: list[int]) -> _Closest:
     """Keep the closer point, mapping a subset's local indices to the simplex."""
     mapped: _Closest = (found[0], [order[i] for i in found[1]], found[2])
-    if best is None or _norm(mapped[0]) < _norm(best[0]) - 1e-15:
+    if best is None or _norm(mapped[0]) < _norm(best[0]) * (1.0 - 1e-12) - 1e-300:
         return mapped
     return best
 
@@ -228,6 +239,7 @@ class _Gjk:
     overlap: bool
     simplex: tuple[_Vertex, ...]
     witness: tuple[Vec3, Vec3] | None
+    converged: bool = True
 
 
 def _gjk(a: _Shape, b: _Shape) -> _Gjk:
@@ -235,15 +247,19 @@ def _gjk(a: _Shape, b: _Shape) -> _Gjk:
     simplex = [first]
     closest = first.point
     weights = [1.0]
+    converged = False
     for _ in range(_GJK_ITERATIONS):
         length = _norm(closest)
         if length < 1e-12:
             return _Gjk(0.0, True, tuple(simplex), None)
         new = _minkowski(a, b, _scale(closest, -1.0))
         # Converged when the support point makes no progress toward the origin.
-        if length * length - _dot(closest, new.point) <= 1e-14 * max(length, 1.0):
+        # (|v|^2 - v.w) / |v| bounds how far |v| is above the true distance.
+        if (length * length - _dot(closest, new.point)) / length <= _GJK_TOLERANCE:
+            converged = True
             break
         if any(_norm(_sub(new.point, v.point)) < 1e-15 for v in simplex):
+            converged = True  # no further progress is possible in floating point
             break
         simplex.append(new)
         closest, simplex, weights = _closest(simplex)
@@ -257,7 +273,7 @@ def _gjk(a: _Shape, b: _Shape) -> _Gjk:
     for w, v in zip(weights, simplex, strict=True):
         wa = _add(wa, _scale(v.a, w))
         wb = _add(wb, _scale(v.b, w))
-    return _Gjk(length, False, tuple(simplex), (wa, wb))
+    return _Gjk(length, False, tuple(simplex), (wa, wb), converged)
 
 
 # --- EPA -------------------------------------------------------------------------
@@ -308,7 +324,9 @@ def _outward(
     result = []
     for i, j, k in faces:
         normal = _cross(_sub(points[j], points[i]), _sub(points[k], points[i]))
-        result.append((i, j, k) if _dot(normal, _sub(points[i], center)) >= 0 else (i, k, j))
+        result.append(
+            (i, j, k) if _dot(normal, _sub(points[i], center)) >= 0 else (i, k, j)
+        )
     return result
 
 
@@ -359,9 +377,10 @@ class DistanceResult:
     """Signed clearance between two bodies at one configuration.
 
     ``distance_m`` is the gap in metres when separated, near zero when touching
-    and ``-depth`` when penetrating. ``exact`` is False when a penetration depth
-    did not reach the solver tolerance: ``distance_m`` is then a lower bound on
-    the depth, as a negative number. ``witness`` holds the closest world points
+    and ``-depth`` when penetrating. ``exact`` is False when the solver stopped
+    before reaching its tolerance: a separated ``distance_m`` is then an upper
+    bound on the gap, and a penetrating one a lower bound on the depth (as a
+    negative number). ``witness`` holds the closest world points
     on ``a`` and ``b`` for separated shapes. ``unavailable`` is never a pass:
     ``distance_m`` is None and ``reason`` says why.
     """
@@ -434,7 +453,9 @@ def _shape_of(
     return None, f"body {body!r} has unsupported geometry {geometry.type!r}"
 
 
-def _signed_distance(a: _Shape, b: _Shape) -> tuple[float, bool, tuple[Vec3, Vec3] | None]:
+def _signed_distance(
+    a: _Shape, b: _Shape
+) -> tuple[float, bool, tuple[Vec3, Vec3] | None]:
     """Signed distance, whether it is exact, and witness points if separated."""
     core = _gjk(a, b)
     rounding = a.radius + b.radius
@@ -447,7 +468,7 @@ def _signed_distance(a: _Shape, b: _Shape) -> tuple[float, bool, tuple[Vec3, Vec
             wa = _add(wa, _scale(toward_b, a.radius))
             wb = _sub(wb, _scale(toward_b, b.radius))
             witness = (wa, wb)
-        return distance, True, witness if distance > 0 else None
+        return distance, core.converged, witness if distance > 0 else None
     if a.point and b.point:  # concentric spheres: only the radii remain
         return -rounding, True, None
     depth, exact = _epa(a, b, core.simplex)
@@ -492,7 +513,9 @@ def distance(
     for body in (a, b):
         shape, reason = _shape_of(model, body, kin)
         if shape is None:
-            return DistanceResult(a, b, "unavailable", None, tolerance_m, False, None, reason)
+            return DistanceResult(
+                a, b, "unavailable", None, tolerance_m, False, None, reason
+            )
         shapes.append(shape)
     return distance_between(a, b, shapes[0], shapes[1], tolerance_m)
 
@@ -522,9 +545,7 @@ def pair_distances(
         include_connected=include_connected,
     )
     results = tuple(
-        distance(
-            model, p.a, p.b, kinematics=kinematics, tolerance_m=tolerance_m
-        )
+        distance(model, p.a, p.b, kinematics=kinematics, tolerance_m=tolerance_m)
         for p in pairs
     )
     return DistanceReport(

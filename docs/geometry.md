@@ -63,11 +63,16 @@ for penetration depth.
   `penetrating`. `witness` holds the closest world points on each body for a
   separated pair.
 - **Accuracy.** Sphere queries are exact (a point core plus a radius).
-  Separation between boxes and cylinders agrees with closed forms to about
-  `1e-11` m. Penetration depth is exact for boxes and spheres, and for
-  cylinders it matches closed forms to about `1e-9` m. `exact=False` marks a
-  depth that did not reach the solver tolerance: `distance_m` is then a lower
-  bound on the depth.
+  Separation is certified: GJK stops when its own bound says the gap is within
+  `1e-10` m of the true value. The cylinder support point is built from the
+  link's X and Y axes, so it stays on the cylinder for every direction,
+  including ones almost parallel to its axis. Penetration depth is exact for
+  boxes and spheres, and for cylinders it matches closed forms to about `1e-9` m.
+  Randomized tests check sphere-versus-tilted-cylinder results against the
+  point-to-cylinder closed form in both argument orders, and `d(a, b) = d(b, a)`
+  over random rotated pairs. `exact=False` marks a solver that stopped before
+  its tolerance: a separated `distance_m` is then an upper bound on the gap, and
+  a penetrating one a lower bound on the depth.
 - **Unavailable.** Meshes, scaled primitives, bodies without geometry and
   unknown bodies return `status="unavailable"` with a `reason` and no distance.
   `shortfall_m(minimum_m)` returns `None` for them, so they can never be read

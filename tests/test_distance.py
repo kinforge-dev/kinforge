@@ -57,14 +57,19 @@ def test_unit_cubes_1082_apart_leave_a_gap_that_fails_a_015_minimum() -> None:
 def test_unit_cubes_1_apart_touch_and_09_apart_penetrate() -> None:
     cube = Geometry("box", size=UNIT)
     touching = distance(pair(cube, cube, Pose((1.0, 0, 0))), "a", "b")
-    assert (touching.status, touching.distance_m) == ("touching", pytest.approx(0, abs=TOL))
+    assert (touching.status, touching.distance_m) == (
+        "touching",
+        pytest.approx(0, abs=TOL),
+    )
     deep = distance(pair(cube, cube, Pose((0.9, 0, 0))), "a", "b")
     assert deep.status == "penetrating"
     assert deep.distance_m == pytest.approx(-0.1, abs=1e-9)
     assert deep.shortfall_m(0.0) == pytest.approx(0.1, abs=1e-9)
 
 
-def test_sphere_near_the_corner_of_a_rotated_box_is_separated_though_bounds_overlap() -> None:
+def test_sphere_near_the_corner_of_a_rotated_box_is_separated_though_bounds_overlap() -> (
+    None
+):
     box = Geometry("box", size=UNIT)
     ball = Geometry("sphere", radius=0.1)
     model = pair(box, ball, Pose((0.6, 0.6, 0.0)))
@@ -72,7 +77,9 @@ def test_sphere_near_the_corner_of_a_rotated_box_is_separated_though_bounds_over
     rotated = CompiledModel(
         {"r": Body("r"), "a": Body("a", collision=box), "b": Body("b", collision=ball)},
         {
-            "turn": Joint("turn", "fixed", "r", "a", origin=Pose((0, 0, 0), (0, 0, pi / 4))),
+            "turn": Joint(
+                "turn", "fixed", "r", "a", origin=Pose((0, 0, 0), (0, 0, pi / 4))
+            ),
             "place": Joint("place", "fixed", "r", "b", origin=Pose((0.6, 0.6, 0.0))),
         },
         {},
@@ -98,8 +105,12 @@ def test_sphere_sphere() -> None:
     a, b = _sphere(0.5, at(0, 0, 0)), _sphere(0.25, at(1.2, 0, 0))
     assert signed(a, b) == pytest.approx(0.45, abs=1e-12)
     assert signed(b, a) == pytest.approx(0.45, abs=1e-12)
-    assert signed(_sphere(0.5, at(0, 0, 0)), _sphere(0.5, at(0.4, 0, 0))) == pytest.approx(-0.6)
-    assert signed(_sphere(0.5, at(0, 0, 0)), _sphere(0.5, at(0, 0, 0))) == pytest.approx(-1.0)
+    assert signed(
+        _sphere(0.5, at(0, 0, 0)), _sphere(0.5, at(0.4, 0, 0))
+    ) == pytest.approx(-0.6)
+    assert signed(
+        _sphere(0.5, at(0, 0, 0)), _sphere(0.5, at(0, 0, 0))
+    ) == pytest.approx(-1.0)
 
 
 @pytest.mark.parametrize(
@@ -134,7 +145,8 @@ def test_aligned_box_box_matches_the_axis_gap_formula() -> None:
             assert value == pytest.approx(sqrt(sum(g * g for g in gaps)), abs=1e-9)
         else:
             depth = min(
-                (sa + sb) / 2 - abs(o) for o, sa, sb in zip(offset, size_a, size_b, strict=True)
+                (sa + sb) / 2 - abs(o)
+                for o, sa, sb in zip(offset, size_a, size_b, strict=True)
             )
             assert value == pytest.approx(-depth, abs=1e-8)
 
@@ -155,15 +167,25 @@ def test_cylinders_end_side_and_sphere_cases() -> None:
         return _cylinder(0.1, 0.4, at(x, y, z))
 
     # A cylinder starts at the link origin and extends along +Z.
-    assert signed(cyl(0, 0, 0), cyl(0, 0, 0.5)) == pytest.approx(0.1, abs=1e-12)  # end to end
-    assert signed(cyl(0, 0, 0), cyl(0.5, 0, 0)) == pytest.approx(0.3, abs=1e-12)  # side by side
-    assert signed(cyl(0, 0, 0), cyl(0, 0, 0.4)) == pytest.approx(0.0, abs=1e-12)  # stacked
+    assert signed(cyl(0, 0, 0), cyl(0, 0, 0.5)) == pytest.approx(
+        0.1, abs=1e-12
+    )  # end to end
+    assert signed(cyl(0, 0, 0), cyl(0.5, 0, 0)) == pytest.approx(
+        0.3, abs=1e-12
+    )  # side by side
+    assert signed(cyl(0, 0, 0), cyl(0, 0, 0.4)) == pytest.approx(
+        0.0, abs=1e-12
+    )  # stacked
     ball = _sphere(0.05, at(0, 0, 0.4 + 0.05 + 0.02))
     assert signed(cyl(0, 0, 0), ball) == pytest.approx(0.02, abs=1e-12)  # above the end
     ball = _sphere(0.05, at(0.1 + 0.05 + 0.03, 0, 0.2))
-    assert signed(cyl(0, 0, 0), ball) == pytest.approx(0.03, abs=1e-12)  # beside the side
+    assert signed(cyl(0, 0, 0), ball) == pytest.approx(
+        0.03, abs=1e-12
+    )  # beside the side
     below = _sphere(0.05, at(0, 0, -0.07))
-    assert signed(cyl(0, 0, 0), below) == pytest.approx(0.02, abs=1e-12)  # below the start
+    assert signed(cyl(0, 0, 0), below) == pytest.approx(
+        0.02, abs=1e-12
+    )  # below the start
 
 
 def test_cylinder_penetration_and_edge_case() -> None:
@@ -209,7 +231,11 @@ def test_distance_is_symmetric_and_invariant_under_rotating_the_scene() -> None:
 
 def test_witness_points_lie_on_the_closest_features() -> None:
     result = distance(
-        pair(Geometry("sphere", radius=0.5), Geometry("box", size=UNIT), Pose((2.0, 0, 0))),
+        pair(
+            Geometry("sphere", radius=0.5),
+            Geometry("box", size=UNIT),
+            Pose((2.0, 0, 0)),
+        ),
         "a",
         "b",
     )
@@ -261,17 +287,145 @@ def test_warehouse_contacts_are_touching_and_pairs_are_deterministic() -> None:
     touching = {k for k, r in by_pair.items() if r.status == "touching"}
     # Every cart and shelf stands exactly on the floor.
     floor = "world/warehouse_floor"
-    standing = {b for (a, b) in touching if a == floor} | {a for (a, b) in touching if b == floor}
+    standing = {b for (a, b) in touching if a == floor} | {
+        a for (a, b) in touching if b == floor
+    }
     assert len(standing) >= 4, touching
     assert all(r.status != "penetrating" for r in report.results)
     json.loads(report.to_json())
 
 
-def test_every_candidate_pair_gets_a_result_and_overlapping_bounds_can_be_separated() -> None:
+def test_every_candidate_pair_gets_a_result_and_overlapping_bounds_can_be_separated() -> (
+    None
+):
     model = compile(load(ROOT / "examples" / "dual_arm.json"))
     bounds = world_bounds(model, margin=5.0)
     report = pair_distances(model, margin=5.0)
-    assert {(c.a, c.b) for c in bounds.candidates} == {(r.a, r.b) for r in report.results}
+    assert {(c.a, c.b) for c in bounds.candidates} == {
+        (r.a, r.b) for r in report.results
+    }
     for result, candidate in zip(report.results, bounds.candidates, strict=True):
         assert result.distance_m is not None
-        assert result.distance_m >= candidate.lower_bound_gap - 1e-9  # AABB gap is a lower bound
+        assert (
+            result.distance_m >= candidate.lower_bound_gap - 1e-9
+        )  # AABB gap is a lower bound
+
+
+# --- tilted cylinders: support point must stay on the cylinder --------------------
+
+
+def tilted(
+    radius: float, length: float, roll: float, pitch: float, at_xyz
+) -> Transform:
+    return Transform.from_pose(Pose(at_xyz, (roll, pitch, 0.3)))
+
+
+def point_to_cylinder(radius: float, length: float, pose: Transform, point) -> float:
+    """Signed distance from a point to a cylinder, from the closed form."""
+    local = pose.inverse().apply_point(point)
+    rho = hypot(local[0], local[1])
+    outside = max(0.0, rho - radius), max(0.0, -local[2], local[2] - length)
+    if outside != (0.0, 0.0):
+        return hypot(*outside)
+    return -min(radius - rho, local[2], length - local[2])
+
+
+def test_support_point_never_leaves_a_tilted_cylinder_near_the_axis() -> None:
+    radius, length = 0.723, 0.328
+    pose = tilted(radius, length, 0.281, 0.17, (0.4, -0.2, 0.9))
+    cylinder = _cylinder(radius, length, pose)
+    axis = pose.apply_direction((0, 0, 1))
+    u = pose.apply_direction((1, 0, 0))
+    rng = random.Random(3)  # nosec B311
+    for exponent in range(0, 17):
+        for sign in (1.0, -1.0):
+            angle = 10.0 ** (-exponent)
+            phi = rng.uniform(0, 2 * pi)
+            tangent = tuple(
+                cos(phi) * a + sin(phi) * b
+                for a, b in zip(u, pose.apply_direction((0, 1, 0)), strict=True)
+            )
+            direction = tuple(
+                sign * (c * 1.0 + angle * t) for c, t in zip(axis, tangent, strict=True)
+            )
+            local = pose.inverse().apply_point(cylinder.support(direction))
+            assert hypot(local[0], local[1]) <= radius + 1e-12
+            assert -1e-12 <= local[2] <= length + 1e-12
+
+
+def test_reported_reproduction_of_the_tilted_cylinder_distance() -> None:
+    radius, length = 0.723, 0.328
+    pose = Transform.from_pose(Pose((0, 0, 0), (0.281, 0, 0)))
+    point = (0.035, 0.534, -0.931)
+    expected = point_to_cylinder(radius, length, pose, point)
+    assert expected == pytest.approx(1.04258, abs=1e-5)
+    cylinder = _cylinder(radius, length, pose)
+    ball = _sphere(0.0, at(*point))
+    assert signed(cylinder, ball) == pytest.approx(expected, abs=1e-9)
+    assert signed(ball, cylinder) == pytest.approx(expected, abs=1e-9)
+
+
+def test_tilted_cylinders_against_the_point_closed_form_in_both_orders() -> None:
+    rng = random.Random(5)  # nosec B311
+    for _ in range(600):
+        radius, length = rng.uniform(0.05, 1.0), rng.uniform(0.05, 1.0)
+        pose = Transform.from_pose(
+            Pose(
+                (rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1)),
+                (rng.uniform(-pi, pi), rng.uniform(-pi, pi), rng.uniform(-pi, pi)),
+            )
+        )
+        point = tuple(rng.uniform(-2, 2) for _ in range(3))
+        ball_radius = rng.choice([0.0, 0.05, 0.3])
+        expected = point_to_cylinder(radius, length, pose, point) - ball_radius
+        cylinder = _cylinder(radius, length, pose)
+        ball = _sphere(ball_radius, at(*point))
+        for first, second in ((cylinder, ball), (ball, cylinder)):
+            value, exact, _ = _signed_distance(first, second)
+            if abs(expected) > 1e-6:  # the touching band is its own case
+                assert value == pytest.approx(expected, abs=1e-7), (expected, value)
+                assert (value > 0) == (expected > 0)
+            assert exact
+
+
+def test_random_rotated_pairs_are_symmetric() -> None:
+    rng = random.Random(9)  # nosec B311
+
+    def random_pose() -> Transform:
+        return Transform.from_pose(
+            Pose(
+                (
+                    rng.uniform(-1.2, 1.2),
+                    rng.uniform(-1.2, 1.2),
+                    rng.uniform(-1.2, 1.2),
+                ),
+                (rng.uniform(-pi, pi), rng.uniform(-pi, pi), rng.uniform(-pi, pi)),
+            )
+        )
+
+    def random_shape():
+        kind = rng.choice(["box", "sphere", "cylinder"])
+        pose = random_pose()
+        if kind == "box":
+            return _box(
+                (rng.uniform(0.2, 1), rng.uniform(0.2, 1), rng.uniform(0.2, 1)), pose
+            )
+        if kind == "sphere":
+            return _sphere(rng.uniform(0.1, 0.6), pose)
+        return _cylinder(rng.uniform(0.1, 0.6), rng.uniform(0.2, 1.0), pose)
+
+    for _ in range(400):
+        a, b = random_shape(), random_shape()
+        assert signed(a, b) == pytest.approx(signed(b, a), abs=1e-7)
+
+
+def test_a_solver_that_stops_early_does_not_claim_to_be_exact(monkeypatch) -> None:
+    from kinforge.analysis import narrow_phase
+
+    monkeypatch.setattr(narrow_phase, "_GJK_ITERATIONS", 1)
+    a = _cylinder(0.3, 0.5, Transform.from_pose(Pose((0, 0, 0), (0.4, 0.2, 0))))
+    b = _box((0.4, 0.4, 0.4), at(1.0, 0.3, 0.2, 0.5))
+    value, exact, _ = _signed_distance(a, b)
+    assert not exact
+    narrow_phase_value = narrow_phase.distance_between("a", "b", a, b)
+    assert narrow_phase_value.exact is False
