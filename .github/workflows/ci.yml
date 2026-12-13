@@ -302,7 +302,12 @@ jobs:
             cat "$RUNNER_TEMP/review/summary.md" >> "$GITHUB_STEP_SUMMARY"
             # Also in the log, so a failure is readable without the artifact.
             echo "::group::Model review summary"
+            # The summary contains text from the pull request, so stop the
+            # runner from reading workflow commands (lines starting with ::).
+            token=$(openssl rand -hex 16 || python3 -c 'import secrets;print(secrets.token_hex(16))')
+            echo "::stop-commands::$token"
             cat "$RUNNER_TEMP/review/summary.md"
+            echo "::$token::"
             echo "::endgroup::"
           fi
       - name: Upload the review files
