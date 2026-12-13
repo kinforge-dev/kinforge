@@ -16,8 +16,9 @@ from kinforge.errors import (
 )
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.sdf import render_sdf
-from kinforge.exporters.urdf import render_urdf
+from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.parser.loader import DocumentAny, load_document
+from kinforge.parser.models_v0 import DocumentV0
 
 __all__ = [
     "CompileError",
@@ -33,15 +34,15 @@ __all__ = [
 
 
 def load(path: str | PathLike[str]) -> DocumentAny:
-    """Read and validate a version 0.1 or 1.0 JSON document."""
+    """Read and validate a version 0.1, 1.0 or 1.1 JSON document."""
     return load_document(Path(path))
 
 
 def compile(document: DocumentAny) -> CompiledModel:
     """Compile a validated document with the compiler for its schema version."""
-    if document.version == "1.0":
-        return compile_v1(document)
-    return compile_v0(document)
+    if isinstance(document, DocumentV0):
+        return compile_v0(document)
+    return compile_v1(document)
 
 
 @overload
@@ -57,7 +58,11 @@ def render(
 
 @overload
 def render(
-    model: CompiledModel, target: Literal["urdf"], *, robot_name: str = "robot"
+    model: CompiledModel,
+    target: Literal["urdf"],
+    *,
+    robot_name: str = "robot",
+    instance: str | None = None,
 ) -> bytes:
     """Render a URDF robot."""
     ...
@@ -69,30 +74,46 @@ def render(
     *,
     world_name: str | None = None,
     robot_name: str | None = None,
+    instance: str | None = None,
 ) -> bytes:
-    """Render UTF-8 XML bytes with the naming option for the chosen target."""
+    """Render UTF-8 XML bytes with the naming option for the chosen target.
+
+    URDF describes one robot: ``instance`` selects it and is required when the
+    model has several instances.
+    """
     if target == "sdf":
         if robot_name is not None:
             raise TypeError("robot_name is only supported for URDF")
+        if instance is not None:
+            raise TypeError("instance is only supported for URDF")
         return render_sdf(model, world_name=world_name)
     if target == "urdf":
         if world_name is not None:
             raise TypeError("world_name is only supported for SDF")
         if robot_name is None:
-            return render_urdf(model)
-        return render_urdf(model, robot_name=robot_name)
+            return render_urdf(model, instance=instance)
+        return render_urdf(model, robot_name=robot_name, instance=instance)
     raise ExportError(f"Unknown output format {target!r}")
 
 
-def build(path: str | PathLike[str], out: str | PathLike[str]) -> None:
+def build(
+    path: str | PathLike[str],
+    out: str | PathLike[str],
+    *,
+    instance: str | None = None,
+) -> None:
     """Build to an SDF or URDF path and write any joint-state sidecars."""
     source, output = Path(path), Path(out)
     model = compile(load(source))
     target = output.suffix.lstrip(".").lower()
     if target == "sdf":
+        if instance is not None:
+            raise TypeError("instance is only supported for URDF")
         xml = render(model, "sdf")
     elif target == "urdf":
-        xml = render(model, "urdf", robot_name=output.stem)
+        selection = select_robot(model, instance)
+        instance = selection.instance
+        xml = render(model, "urdf", robot_name=output.stem, instance=instance)
     else:
         raise ExportError(f"Unknown output format {target!r}")
 
@@ -101,7 +122,7 @@ def build(path: str | PathLike[str], out: str | PathLike[str]) -> None:
             inst.initial_joints
         )
         for name, inst in sorted(model.instances.items())
-        if inst.initial_joints
+        if inst.initial_joints and (instance is None or name == instance)
     }
     files[output] = xml
     write_artifacts(files, source=source)

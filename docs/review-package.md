@@ -79,3 +79,61 @@ they are stored, never at render time. Each record carries typed values
 - Signed zero is normalized: `-0.0` is written as `0.0`.
 - No paths, timestamps or machine details appear in the output, so equal
   inputs give byte-identical output.
+
+## Impact (`impact.py`)
+
+`analyze(diff)` takes a `DiffResult` and uses the compiled `base` and `head`
+models it carries. It adds no CLI and no rendering.
+
+Forward kinematics is the oracle. Every body and frame is resolved on both
+revisions, and an entity is reported when its world pose differs by more
+than the diff tolerance (translation against `length`, orientation angle
+against `angle`) or when it exists on one side only (`added` or `removed`,
+never a zero pose). The seed rules below decide only which direct changes an
+entity cites.
+
+- **Geometry** resolves both revisions at the same joint positions: the
+  base defaults are applied to the head for every joint that exists in both
+  with the same type and a value inside the head's limits. Any other joint
+  keeps its head default and is listed in `notes`.
+- **State** compares the head at its own defaults with the head at those
+  carried positions. It is attributed to the instance `initial_joints`
+  changes of the joints that differ.
+- **Seeds**, expanded to descendants and attached frames through
+  `dependency_index()` on both revisions:
+  - instance pose, namespace or assembly, or instance add or remove: the
+    instance root;
+  - template joint origin, axis, type, parent, child, or add or remove: the
+    qualified child body in every instance;
+  - template frame pose, `attached_to`, or add or remove: the qualified frame
+    in every instance;
+  - template body add or remove: the qualified body;
+  - assembly change: the roots of its instances;
+  - limits, mass and geometry seed nothing.
+- A cause id is `kind/identity/field`, or `kind/identity#add` and
+  `#remove`. The pointer is carried separately. A cause is a `placement`
+  for kind `instance` and a `definition` otherwise. `ImpactResult.causes`
+  lists every direct change, including those that move nothing.
+- An entity reached by several causes is one `Impact` with sorted cause ids.
+  Every impact cites at least one cause. Below a joint whose base position
+  cannot be carried to the head, the `geometry` delta also contains the
+  state change, `notes` names the joint, and the cited causes are every
+  change to that joint's definition or initial value.
+- `Impact.local_before` and `local_after` are the authored local poses: the
+  instance pose for a root, the joint origin for another body, the frame
+  pose for a frame.
+- `to_json()` follows the conventions above, with `format`
+  `kinforge.impact/1`.
+
+## Report (`report.py`)
+
+`render_text`, `render_markdown` and `render_json` take a `DiffResult` and an
+`ImpactResult` and contain no comparison logic. Direct edits come first,
+then derived motion grouped by instance. Text and Markdown stop at `limit`
+rows and say how many were omitted; JSON always holds every record, in
+metres and radians whatever `units` says, under `kinforge.report/1` with the
+two result objects embedded. Markdown cells escape `\ | ` * _ [ ] < >`.
+
+`kinforge diff` exits 4 when `--fail-on` (`direct`, `derived` or `any`) finds
+a match. An invalid `BASE` or `HEAD` exits 1 through `ComparisonInputError`
+and prints no report.

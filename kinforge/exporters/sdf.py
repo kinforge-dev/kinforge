@@ -8,10 +8,11 @@ from kinforge.compiler.compiled import CompiledInstance, CompiledModel, Instance
 from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import blocking, log_findings, preflight
-from kinforge.model.body import Body, Geometry
+from kinforge.exporters.naming import check_frame_joint_names
+from kinforge.model.body import Body, Geometry, geometry_origin
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
-from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
+from kinforge.utils.names import frame_joint_name, ns_join, validate_sdf_name
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
@@ -113,7 +114,7 @@ def _export_instance_model(
     inst: CompiledInstance,
 ) -> None:
     sdf_model = SubElement(parent, "model", name=inst.name)
-    SubElement(sdf_model, "static").text = "false"
+    SubElement(sdf_model, "static").text = "true" if inst.static else "false"
 
     if inst.pose:
         SubElement(sdf_model, "pose").text = (
@@ -163,16 +164,13 @@ def _emit_link(
         SubElement(link, "pose", relative_to=parent_joint).text = "0 0 0 0 0 0"
     _emit_inertial(link, body)
 
-    # Check if this is a base link (affects geometry positioning)
-    is_base = is_base_link(name)
-
     if body.visual:
         visual = SubElement(link, "visual", name="visual")
-        _emit_geometry_block(visual, body.visual, body_name=name, is_base=is_base)
+        _emit_geometry_block(visual, body.visual, body_name=name)
 
     if body.collision:
         collision = SubElement(link, "collision", name="collision")
-        _emit_geometry_block(collision, body.collision, body_name=name, is_base=is_base)
+        _emit_geometry_block(collision, body.collision, body_name=name)
 
 
 def _emit_joint(
@@ -222,6 +220,14 @@ def _emit_frames_as_links(
     links: dict[str, str],
 ) -> None:
     """Emit this instance's frames as links with fixed joints."""
+    taken = [
+        ns_join(inst.namespace, local)
+        for group in (members.bodies, members.frames, members.joints)
+        for local in group
+    ]
+    check_frame_joint_names(
+        [ns_join(inst.namespace, local) for local in members.frames], taken
+    )
     for local, key in sorted(members.frames.items()):
         frame = model.frames[key]
         fname = ns_join(inst.namespace, local)
@@ -238,12 +244,10 @@ def _emit_frames_as_links(
 
         # Create a fixed joint to attach the frame
         # Use unique separator to avoid collision with user names
-        j = SubElement(
-            sdf_model,
-            "joint",
-            name=f"{fname}::frame_fixed",
-            type="fixed",
-        )
+        # "::" is the SDF scope delimiter and libsdformat rejects it in names
+        # from SDF 1.8, so use the same suffix as the URDF exporter.
+        joint_name = frame_joint_name(fname)
+        j = SubElement(sdf_model, "joint", name=joint_name, type="fixed")
         SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
 
@@ -254,13 +258,35 @@ def _emit_frames_as_links(
 
 
 def _emit_inertial(link: Element, body: Body) -> None:
-    """Emit inertial properties for a link."""
+    """Emit inertial properties for a link.
+
+    A body with an ``inertial`` gets its centre-of-mass ``<pose>``, ``<mass>``
+    and ``<inertia>``. The tensor is in the axes of that pose, as SDF expects.
+    A mass-only body keeps the legacy ``<mass>`` alone, and a body without a
+    mass gets 1.0 kg; capabilities.preflight reports both.
+    """
     inertial = SubElement(link, "inertial")
+    spec = body.inertial
+    if spec is None:
+        mass = body.mass if body.mass is not None else 1.0
+        SubElement(inertial, "mass").text = number_str(mass)
+        return
 
-    # A missing mass is reported by capabilities.preflight, not here.
-    mass = body.mass if body.mass is not None else 1.0
-
-    SubElement(inertial, "mass").text = number_str(mass)
+    pose = spec.com
+    SubElement(inertial, "pose").text = (
+        f"{xyz_str(pose.xyz if pose else None)} {rpy_str(pose.rpy if pose else None)}"
+    )
+    SubElement(inertial, "mass").text = number_str(spec.mass)
+    inertia = SubElement(inertial, "inertia")
+    for tag, value in (
+        ("ixx", spec.ixx),
+        ("ixy", spec.ixy),
+        ("ixz", spec.ixz),
+        ("iyy", spec.iyy),
+        ("iyz", spec.iyz),
+        ("izz", spec.izz),
+    ):
+        SubElement(inertia, tag).text = number_str(value)
 
 
 # ============================================================
@@ -273,7 +299,6 @@ def _emit_geometry_block(
     geom: Geometry,
     *,
     body_name: str,
-    is_base: bool,
 ) -> None:
     """Emit geometry block with pose and geometry element."""
     # Validate geometry before exporting
@@ -282,33 +307,12 @@ def _emit_geometry_block(
     except ValueError as e:
         raise ExportError(f"Invalid geometry for body {body_name!r}: {e}") from e
 
-    pose = _geometry_pose(geom, is_base=is_base)
-    if pose:
-        SubElement(parent, "pose").text = pose
+    offset = geometry_origin(geom)
+    if offset is not None:
+        SubElement(parent, "pose").text = f"0 0 {number_str(offset[2])} 0 0 0"
 
     geometry = SubElement(parent, "geometry")
     _emit_geometry(geometry, geom, body_name=body_name)
-
-
-def _geometry_pose(geom: Geometry, *, is_base: bool) -> Optional[str]:
-    """
-    Calculate geometry pose offset for SDF export.
-
-    Some geometries need centering adjustments based on type and position.
-    """
-    if geom.type == "cylinder":
-        # Cylinders need to be shifted by half their length
-        if geom.length is not None:
-            return f"0 0 {geom.length / 2} 0 0 0"
-        return None
-
-    if geom.type == "box" and is_base:
-        # Base boxes need to be shifted by half their height
-        if geom.size is not None:
-            return f"0 0 {geom.size[2] / 2} 0 0 0"
-        return None
-
-    return None
 
 
 def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> None:

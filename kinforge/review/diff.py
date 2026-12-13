@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from math import atan2, hypot
+from math import atan2, dist, hypot
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -17,7 +17,7 @@ from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError, pointer
 from kinforge.model.pose import ZERO, Matrix3, Pose, Transform, Vec3
 from kinforge.parser.loader import DocumentAny, load_document
-from kinforge.parser.models_v1 import DocumentV1
+from kinforge.parser.models_v0 import DocumentV0
 
 FORMAT = "kinforge.diff/1"
 UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
@@ -69,8 +69,8 @@ class DiffResult:
     def has_changes(self) -> bool:
         return bool(self.changes)
 
-    def to_json(self) -> str:
-        data = {
+    def _json_payload(self) -> dict[str, Any]:
+        return {
             "format": FORMAT,
             "units": UNITS,
             "tolerance": {
@@ -80,7 +80,9 @@ class DiffResult:
             },
             "changes": [_change_json(c) for c in self.changes],
         }
-        return json.dumps(data, indent=2, sort_keys=True) + "\n"
+
+    def to_json(self) -> str:
+        return json.dumps(self._json_payload(), indent=2, sort_keys=True) + "\n"
 
 
 class ComparisonInputError(KinforgeError):
@@ -117,10 +119,10 @@ def _change_json(change: Change) -> dict[str, Value]:
 def _load(path: str | Path, side: Side) -> tuple[DocumentAny, CompiledModel]:
     try:
         doc = load_document(path)
-        if isinstance(doc, DocumentV1):
-            model = compile_v1(doc)
-        else:
+        if isinstance(doc, DocumentV0):
             model = compile_v0(doc)
+        else:
+            model = compile_v1(doc)
     except KinforgeError as exc:
         raise ComparisonInputError(side, exc.diagnostics, str(exc)) from exc
     return doc, model
@@ -146,7 +148,7 @@ def _pointer(root: Any, parts: Sequence[str | int]) -> str:
     return pointer(*found)
 
 
-def _rotation_angle(a: Matrix3, b: Matrix3) -> float:
+def rotation_angle(a: Matrix3, b: Matrix3) -> float:
     """Angle of the relative rotation a^T b, stable near zero and pi."""
     r = Transform(a).inverse().compose(Transform(b)).rotation
     vee = (r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
@@ -192,8 +194,8 @@ class _Compare:
         self,
         kind: str,
         name: str,
-        base: tuple[DocumentAny, tuple[str | int, ...]],
-        head: tuple[DocumentAny, tuple[str | int, ...]],
+        base: tuple[DocumentAny, tuple[str | int, ...]] | None,
+        head: tuple[DocumentAny, tuple[str | int, ...]] | None,
         tol: Tolerance,
         out: list[Change],
     ) -> None:
@@ -207,7 +209,6 @@ class _Compare:
         after: Value,
         unit: Optional[str],
     ) -> None:
-        (bdoc, bparts), (hdoc, hparts) = self.base, self.head
         self.out.append(
             Change(
                 self.kind,
@@ -217,8 +218,8 @@ class _Compare:
                 before,
                 after,
                 unit,
-                _pointer(bdoc, (*bparts, *path)),
-                _pointer(hdoc, (*hparts, *path)),
+                _pointer(self.base[0], (*self.base[1], *path)) if self.base else None,
+                _pointer(self.head[0], (*self.head[1], *path)) if self.head else None,
             )
         )
 
@@ -257,12 +258,25 @@ class _Compare:
         for i, (b, a) in enumerate(zip(before, after, strict=True)):
             self.value((*path, i), b, a, unit, tol)
 
-    def pose(self, path: tuple[str | int, ...], before: Any, after: Any) -> None:
+    def pose(
+        self,
+        path: tuple[str | int, ...],
+        before: Any,
+        after: Any,
+        *,
+        euclidean: bool = False,
+    ) -> None:
         bxyz = before.xyz if before is not None else None
         axyz = after.xyz if after is not None else None
-        self.vector((*path, "xyz"), bxyz, axyz, "m", self.tol.length, True)
+        if euclidean:
+            bxyz = bxyz if bxyz is not None else ZERO
+            axyz = axyz if axyz is not None else ZERO
+            if dist(bxyz, axyz) > self.tol.length:
+                self.emit((*path, "xyz"), tuple(bxyz), tuple(axyz), "m")
+        else:
+            self.vector((*path, "xyz"), bxyz, axyz, "m", self.tol.length, True)
         brpy, arpy = _rpy(before), _rpy(after)
-        angle = _rotation_angle(
+        angle = rotation_angle(
             Transform.from_pose(Pose(rpy=brpy)).rotation,
             Transform.from_pose(Pose(rpy=arpy)).rotation,
         )
@@ -299,10 +313,10 @@ def _joint_unit(joint_type: Optional[str]) -> str:
     return "m" if joint_type == "prismatic" else "rad"
 
 
-def _compare_joint(c: _Compare, b: Any, h: Any) -> None:
+def _compare_joint(c: _Compare, b: Any, h: Any, *, euclidean: bool = False) -> None:
     for name in ("type", "parent", "child"):
         c.value((name,), getattr(b, name), getattr(h, name))
-    c.pose(("origin",), b.origin, h.origin)
+    c.pose(("origin",), b.origin, h.origin, euclidean=euclidean)
     c.vector(("axis",), b.axis, h.axis)
     tol = c.tol.length if h.type == "prismatic" else c.tol.angle
     unit = _joint_unit(h.type)
@@ -334,6 +348,7 @@ def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.pose(("pose",), b.pose, h.pose)
     before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
     after = dict(getattr(h, "initial_joints", {}))
+    assert c.base is not None and c.head is not None
     types = {**_joint_types(c.base[0]), **_joint_types(c.head[0])}
     for name in sorted(before.keys() | after.keys()):
         is_m = types.get(name) == "prismatic"
@@ -356,7 +371,10 @@ _COMPARERS = {
 }
 
 
-def _walk(base: DocumentAny, head: DocumentAny, tol: Tolerance) -> list[Change]:
+def compare_documents(
+    base: DocumentAny, head: DocumentAny, tolerance: Tolerance = DEFAULT_TOLERANCE
+) -> tuple[Change, ...]:
+    """Compare authored fields of two already validated documents."""
     out: list[Change] = []
     if base.version != head.version:
         out.append(
@@ -383,9 +401,9 @@ def _walk(base: DocumentAny, head: DocumentAny, tol: Tolerance) -> list[Change]:
             out.append(Change(kind, name, "add", head_pointer=_pointer(head, parts)))
         else:
             (bparts, bobj), (hparts, hobj) = old[key], new[key]
-            cmp = _Compare(kind, name, (base, bparts), (head, hparts), tol, out)
+            cmp = _Compare(kind, name, (base, bparts), (head, hparts), tolerance, out)
             _COMPARERS[kind](cmp, bobj, hobj)
-    return sorted(out, key=Change.sort_key)
+    return tuple(sorted(out, key=Change.sort_key))
 
 
 def compare(
@@ -400,7 +418,7 @@ def compare(
     """
     base, base_model = _load(base_path, "base")
     head, head_model = _load(head_path, "head")
-    changes = tuple(_walk(base, head, tolerance))
+    changes = compare_documents(base, head, tolerance)
     return DiffResult(changes, tolerance, base_model, head_model)
 
 
@@ -410,4 +428,6 @@ __all__ = [
     "DiffResult",
     "Tolerance",
     "compare",
+    "compare_documents",
+    "rotation_angle",
 ]

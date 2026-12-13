@@ -274,7 +274,7 @@ class TestExportSdfFeatures:
         export_sdf(model, str(out_path))
         content = out_path.read_text()
         assert '<link name="tool0">' in content
-        assert "::frame_fixed" in content  # Check for frame joint naming
+        assert "__fixed" in content  # Check for frame joint naming
 
     def test_joint_with_limits(self, tmp_path):
         """Test that joint limits are exported."""
@@ -340,8 +340,8 @@ class TestExportSdfFeatures:
         assert "<mesh>" in content
         assert "file://model.stl" in content
 
-    def test_base_link_geometry_positioning(self, tmp_path):
-        """Test that base links get proper geometry offsets."""
+    def test_base_link_box_is_centred_like_any_other(self, tmp_path):
+        """A box on a link named 'base' gets no hidden offset."""
         out_path = tmp_path / "base.sdf"
         # Create a body named 'base' with box geometry
         box_geom = Geometry(type="box", size=(1.0, 1.0, 0.5))
@@ -355,5 +355,5 @@ class TestExportSdfFeatures:
         )
         export_sdf(model, str(out_path))
         content = out_path.read_text()
-        # Base box should have pose offset
-        assert "0 0 0.25" in content  # Half the z-size
+        assert "<pose>0 0 0.25" not in content
+        assert "<pose>" not in content.split("<visual")[1].split("</visual>")[0]

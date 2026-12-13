@@ -1,0 +1,59 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "https://kinforge.dev/schema/v1.1.json",
+    "title": "Kinforge v1.1 Schema",
+    "type": "object",
+    "required": ["version", "model"],
+    "properties": {
+      "version": { "type": "string", "enum": ["1.1"] },
+      "model": {
+        "type": "object",
+        "required": ["bodies"],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "v0.json#/definitions/body" },
+                {
+                  "type": "object",
+                  "properties": { "inertial": { "$ref": "#/definitions/inertial" } }
+                }
+              ]
+            }
+          },
+          "joints": { "$ref": "v0.json#/properties/model/properties/joints" },
+          "frames": { "$ref": "v0.json#/properties/model/properties/frames" }
+        }
+      },
+      "assemblies": { "$ref": "v0.json#/properties/assemblies" },
+      "instances": {
+        "type": "array",
+        "items": {
+          "allOf": [
+            { "$ref": "v1.json#/properties/instances/items" },
+            {
+              "type": "object",
+              "properties": { "static": { "type": "boolean" } }
+            }
+          ]
+        }
+      }
+    },
+    "definitions": {
+      "inertial": {
+        "type": "object",
+        "required": ["mass", "ixx", "iyy", "izz"],
+        "properties": {
+          "mass": { "type": "number", "exclusiveMinimum": 0 },
+          "pose": { "$ref": "v0.json#/definitions/pose" },
+          "ixx": { "type": "number", "minimum": 0 },
+          "iyy": { "type": "number", "minimum": 0 },
+          "izz": { "type": "number", "minimum": 0 },
+          "ixy": { "type": "number" },
+          "ixz": { "type": "number" },
+          "iyz": { "type": "number" }
+        }
+      }
+    }
+  }

@@ -32,8 +32,8 @@ assert Path(kinforge.cli.__file__).is_relative_to(sys.prefix)
 assert util.find_spec("argcomplete") is None
 assert util.find_spec("pytest") is None
 assert dist.metadata["License-Expression"] == "Apache-2.0"
-assert any(str(p).endswith(".dist-info/licenses/License") for p in dist.files)
-for name, version in (("v0.json", "0.1"), ("v1.json", "1.0")):
+assert any(str(p).endswith(".dist-info/licenses/LICENSE") for p in dist.files)
+for name, version in (("v0.json", "0.1"), ("v1.json", "1.0"), ("v1.1.json", "1.1")):
     path = resources.files("kinforge.schema").joinpath(name)
     print(path)
     assert json.loads(path.read_text())["properties"]["version"]["enum"] == [version]

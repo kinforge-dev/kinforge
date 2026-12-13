@@ -165,12 +165,9 @@ def _assert_kinematics(model: CompiledModel, source: DocumentSpec) -> None:
 
 def _assert_xml(model: CompiledModel) -> None:
     sdf = render_sdf(model)
-    urdf = render_urdf(model)
     assert render_sdf(model) == sdf
-    assert render_urdf(model) == urdf
-    sdf_root, urdf_root = fromstring(sdf), fromstring(urdf)
+    sdf_root = fromstring(sdf)
     assert sdf_root.tag == "sdf"
-    assert urdf_root.tag == "robot"
     sdf_models = sdf_root.findall(".//model")
     assert Counter(node.attrib["name"] for node in sdf_models) == Counter(
         model.instances.keys()
@@ -179,7 +176,7 @@ def _assert_xml(model: CompiledModel) -> None:
         members = model.members_for(node.attrib["name"])
         links = set(members.bodies.values()) | set(members.frames.values())
         joints = set(members.joints.values()) | {
-            f"{key}::frame_fixed" for key in members.frames.values()
+            f"{key}__fixed" for key in members.frames.values()
         }
         assert Counter(link.attrib["name"] for link in node.findall("link")) == Counter(
             links
@@ -188,14 +185,23 @@ def _assert_xml(model: CompiledModel) -> None:
             joint.attrib["name"] for joint in node.findall("joint")
         ) == Counter(joints)
 
-    links = model.bodies.keys() | model.frames.keys()
-    joints = model.joints.keys() | {f"{key}__fixed" for key in model.frames}
-    assert Counter(
-        link.attrib["name"] for link in urdf_root.findall("link")
-    ) == Counter(links)
-    assert Counter(
-        joint.attrib["name"] for joint in urdf_root.findall("joint")
-    ) == Counter(joints)
+    # URDF holds one connected tree, so each instance is its own robot.
+    for name in model.instances:
+        urdf = render_urdf(model, instance=name)
+        assert render_urdf(model, instance=name) == urdf
+        urdf_root = fromstring(urdf)
+        assert urdf_root.tag == "robot"
+        members = model.members_for(name)
+        links = set(members.bodies.values()) | set(members.frames.values())
+        joints = set(members.joints.values()) | {
+            f"{key}__fixed" for key in members.frames.values()
+        }
+        assert Counter(
+            link.attrib["name"] for link in urdf_root.findall("link")
+        ) == Counter(links)
+        assert Counter(
+            joint.attrib["name"] for joint in urdf_root.findall("joint")
+        ) == Counter(joints)
 
 
 @pytest.mark.parametrize("seed", SEEDS, ids=lambda seed: f"seed-{seed}")

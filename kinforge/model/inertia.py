@@ -1,9 +1,17 @@
 """Inertia tensors in kg·m² with masses in kilograms and lengths in meters."""
 
+from __future__ import annotations
+
+from dataclasses import dataclass
 from fractions import Fraction
 from math import isfinite
+from typing import TYPE_CHECKING, Optional
 
 from kinforge.model.numeric import check_vector
+from kinforge.model.pose import Pose
+
+if TYPE_CHECKING:
+    from kinforge.model.body import Body
 
 Vector3 = tuple[float, float, float]
 InertiaTensor = tuple[Vector3, Vector3, Vector3]
@@ -66,8 +74,27 @@ def _determinant(
     return a * (b * c - f * f) - d * (d * c - e * f) + e * (d * f - b * e)
 
 
-def is_valid_inertia(tensor: InertiaTensor) -> bool:
-    """Check finite symmetry, positive definiteness and principal-moment bounds."""
+def _psd(
+    a: Fraction, b: Fraction, c: Fraction, d: Fraction, e: Fraction, f: Fraction
+) -> bool:
+    """Positive semidefinite iff every principal minor is nonnegative."""
+    return (
+        min(a, b, c) >= 0
+        and a * b >= d * d
+        and a * c >= e * e
+        and b * c >= f * f
+        and _determinant(a, b, c, d, e, f) >= 0
+    )
+
+
+def is_valid_inertia(tensor: InertiaTensor, *, allow_zero: bool = False) -> bool:
+    """Check finite symmetry, definiteness and principal-moment bounds.
+
+    By default the tensor must be positive definite, as for a solid body. With
+    ``allow_zero`` it may be positive semidefinite, so a principal moment of
+    exactly zero (a thin rod, a point mass) is accepted. The triangle
+    inequalities are required either way.
+    """
     if len(tensor) != 3 or any(len(row) != 3 for row in tensor):
         return False
     if any(not isfinite(value) for row in tensor for value in row):
@@ -78,17 +105,96 @@ def is_valid_inertia(tensor: InertiaTensor) -> bool:
 
     # Exact arithmetic keeps minor tests reliable near zero and at extreme scales.
     a, b, c, d, e, f = map(Fraction, (xx, yy, zz, xy, xz, yz))
-    if a <= 0 or a * b <= d * d or _determinant(a, b, c, d, e, f) <= 0:
+    if allow_zero:
+        if not _psd(a, b, c, d, e, f):
+            return False
+    elif a <= 0 or a * b <= d * d or _determinant(a, b, c, d, e, f) <= 0:
         return False
 
     # The triangle inequalities hold iff trace(I)/2 * Id - I is positive
     # semidefinite. All principal minors must then be nonnegative.
     half_trace = (a + b + c) / 2
     a, b, c = half_trace - a, half_trace - b, half_trace - c
-    return (
-        min(a, b, c) >= 0
-        and a * b >= d * d
-        and a * c >= e * e
-        and b * c >= f * f
-        and _determinant(a, b, c, -d, -e, -f) >= 0
+    return _psd(a, b, c, -d, -e, -f)
+
+
+@dataclass(frozen=True)
+class Inertial:
+    """Mass properties of a body about its centre of mass.
+
+    ``mass`` is in kilograms and the tensor components are in kg*m^2. They are
+    expressed in the axes of the centre-of-mass frame ``com``, which is
+    relative to the body frame (as in URDF ``<inertial><origin>``). An omitted
+    ``com`` is the body frame.
+    """
+
+    mass: float
+    ixx: float
+    iyy: float
+    izz: float
+    ixy: float = 0.0
+    ixz: float = 0.0
+    iyz: float = 0.0
+    com: Optional[Pose] = None
+
+    def tensor(self) -> InertiaTensor:
+        return (
+            (self.ixx, self.ixy, self.ixz),
+            (self.ixy, self.iyy, self.iyz),
+            (self.ixz, self.iyz, self.izz),
+        )
+
+    def validate(self) -> None:
+        if not isfinite(self.mass) or self.mass <= 0:
+            raise ValueError("inertial mass must be finite and positive")
+        if self.com is not None:
+            check_vector(self.com.xyz, "inertial pose xyz")
+            check_vector(self.com.rpy, "inertial pose rpy")
+        if not is_valid_inertia(self.tensor(), allow_zero=True):
+            raise ValueError(
+                "inertia tensor must be finite, symmetric, positive semidefinite "
+                "and satisfy the triangle inequalities"
+            )
+
+
+def derive_uniform(body: Body) -> tuple[Inertial, str] | None:
+    """Uniform-density inertial of a body's single primitive geometry, or None.
+
+    The geometry is the collision geometry, or the visual one when the body has
+    no collision geometry. A mesh, a missing geometry or a body without a
+    positive mass gives None. The centre of mass is the geometry centre under
+    the geometry-origin rule: a box or sphere is centred on the link origin and
+    a cylinder starts there and extends along +Z, so its centre is at
+    ``length / 2``. The tensor is about that centre, in the body axes. The
+    second item names the geometry used, for example ``"collision box"``.
+    """
+    role, geometry = (
+        ("collision", body.collision) if body.collision else ("visual", body.visual)
     )
+    mass = body.mass
+    if geometry is None or mass is None or not mass > 0:
+        return None
+    centre: Vector3 = (0.0, 0.0, 0.0)
+    if geometry.type == "box" and geometry.size is not None:
+        x, y, z = geometry.size
+        tensor = box(mass, x, y, z)
+    elif geometry.type == "sphere" and geometry.radius is not None:
+        tensor = solid_sphere(mass, geometry.radius)
+    elif (
+        geometry.type == "cylinder"
+        and geometry.radius is not None
+        and geometry.length is not None
+    ):
+        tensor = solid_cylinder_z(mass, geometry.radius, geometry.length)
+        centre = (0.0, 0.0, geometry.length / 2)
+    else:
+        return None
+    derived = Inertial(
+        mass,
+        tensor[0][0],
+        tensor[1][1],
+        tensor[2][2],
+        com=Pose(xyz=centre, rpy=None),
+    )
+    derived.validate()
+    return derived, f"{role} {geometry.type}"

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Literal, Optional, Tuple
 
+from kinforge.model.inertia import Inertial
 from kinforge.model.numeric import check_vector
 
 Vec3 = Tuple[float, float, float]
@@ -50,6 +51,18 @@ class Geometry:
                 raise ValueError("Mesh geometry requires uri")
 
 
+def geometry_origin(geom: Geometry) -> Optional[Vec3]:
+    """Offset of a geometry from its link origin, or None when centred.
+
+    One rule for every exporter: boxes, spheres and meshes are centred on the
+    link origin. A cylinder starts at the link origin and extends along +Z, so
+    its centre is half its length up.
+    """
+    if geom.type == "cylinder" and geom.length is not None:
+        return (0.0, 0.0, geom.length / 2)
+    return None
+
+
 @dataclass(frozen=True)
 class Body:
     """
@@ -67,6 +80,10 @@ class Body:
     visual: Optional[Geometry] = None
     collision: Optional[Geometry] = None
 
+    # Schema 1.1. Mass properties about the centre of mass; ``mass`` above is
+    # kept as authored and, when both are given, must equal ``inertial.mass``.
+    inertial: Optional[Inertial] = None
+
     def validate(self) -> None:
         if self.mass is not None and (not isfinite(self.mass) or self.mass < 0):
             raise ValueError(
@@ -76,3 +93,10 @@ class Body:
             self.visual.validate()
         if self.collision is not None:
             self.collision.validate()
+        if self.inertial is not None:
+            self.inertial.validate()
+            if self.mass is not None and self.mass != self.inertial.mass:
+                raise ValueError(
+                    f"Body {self.name!r} mass {self.mass} differs from "
+                    f"inertial mass {self.inertial.mass}"
+                )

@@ -13,11 +13,13 @@ array in the same order. Each record carries a code, severity, message,
 pointer, related pointers and remedy. Absent related locations serialize as
 `[]` and an absent remedy as `""`. Severity is `error` or `warning`.
 
-Pointers follow RFC 6901. The empty string identifies the root. Encode
+JSON pointers follow RFC 6901. The empty string identifies the root. Encode
 `~` as `~0` and `/` as `~1` in each segment. Indices start at zero.
 Records sort lexicographically by encoded pointer, code, message, related
 pointers, remedy and severity. Templates retain their source paths in
 `/model` during v1 conversion. Per-placement errors point into `/instances`.
+URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
+`/robot/joint[3]/limit/@effort`, with one-based sibling indices.
 
 ## Codes
 
@@ -26,16 +28,19 @@ pointers in tooling because human messages and remedies can change.
 
 | Code | Meaning |
 | --- | --- |
-| KF101 | Input file or JSON decoding failed |
+| KF101 | Input file could not be read or decoded |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
+| KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
+| KF105 | Unsupported migration target or unexpected change to model semantics during migration |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
-| KF204 | Invalid local name or namespace segment |
+| KF204 | Invalid local name or namespace segment, or a name ending in the reserved suffix `__fixed` |
 | KF205 | Repeated template identity or assembly member |
 | KF206 | An initial state references a joint outside the selected assembly |
 | KF207 | An unqualified local name matches members of more than one instance |
+| KF208 | An inspection query names an unknown member or sets an invalid joint state |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
@@ -44,24 +49,77 @@ pointers in tooling because human messages and remedies can change.
 | KF306 | Declared root cannot reach every assembly member |
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
 | KF401 | SDF requires an explicit instance |
-| KF402 | URDF merges several instances into one robot |
+| KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
 | KF403 | URDF drops an instance pose |
 | KF404 | URDF cannot hold several root bodies in one tree |
 | KF405 | Initial joint positions are written only to a sidecar file |
 | KF406 | A frame is lowered to a link and a fixed joint |
 | KF407 | A body without mass gets a target default |
-| KF408 | SDF shifts a cylinder or base box by half its extent |
+| KF408 | Retired: both exporters now place geometry by the same rule, so nothing reports it. The code is not reused |
 | KF409 | URDF writes effort and velocity defaults the source lacks |
 | KF410 | URDF has no limit element for a joint without limits |
 | KF411 | A mesh URI uses a scheme the target does not resolve |
+| KF412 | The instance selected for URDF export is unknown |
+| KF413 | URDF drops a static instance's static flag (warning) |
+| KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
 
-KF402 to KF411 come from `kinforge.exporters.capabilities.preflight`. They are
+KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
+
+`KF101` covers pre-schema input and JSON decoding failures at `<root>`:
+missing or unreadable files, inputs larger than 16 MiB (`MAX_INPUT_BYTES`,
+checked before parsing), non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32
+byte-order marks (save as UTF-8 without BOM), malformed JSON syntax, container
+nesting deeper than 64 levels (`MAX_JSON_DEPTH`), and integer literals over
+4,300 digits (`MAX_INT_DIGITS`).
+
+`KF103` covers structural and field-level failures: non-object root values
+(`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
+the object that repeats the key and naming the key), and schema or field
+constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
+`1e400`).
+
+## Library lint rules
+
+`kinforge.lint.run_rules(model, config)` evaluates a compiled model and
+returns a report with an evaluated rule count and sorted diagnostic findings.
+The `KFL5xx` range identifies optional lint diagnostics.
+
+| Code | Default severity | Meaning |
+| --- | --- | --- |
+| KFL500 | Warning | A scoped suppression matched no finding |
+| KFL501 | Warning | A body has no explicit mass |
+| KFL502 | Warning | A movable joint has neither a lower nor an upper position limit |
+| KFL503 | Warning | A joint axis has a norm that differs from 1 by more than the relative tolerance of 1e-6 |
+| KFL504 | Warning | A body has no collision geometry |
+| KFL505 | Error | The child of a movable joint has zero mass |
+| KFL506 | Warning | A frame and a body in the same namespace differ only in case |
+
+All six rules are enabled by default. A caller can pass an already parsed
+mapping, such as the contents of this TOML table.
+
+```toml
+[tool.kinforge.lint.rules.KFL501]
+severity = "error"
+
+[tool.kinforge.lint.rules.KFL504]
+enabled = false
+
+[[tool.kinforge.lint.suppressions]]
+code = "KFL501"
+selector = "left/base"
+reason = "This placement uses the SDF default mass."
+```
+
+A selector can also use a finding's source pointer, flattened entity pointer,
+or placement pointer. A shared template pointer can match several placements.
+Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
+lint configuration.
 
 ## CLI exit statuses
 

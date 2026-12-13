@@ -60,6 +60,35 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  sdformat-conformance:
+    # Advisory: not listed in the required job's needs until it has been stable.
+    name: libsdformat conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OSRF_KEY_FINGERPRINT: D2486D2DD83DB69272AFE98867170598AF249743
+      SDFORMAT_VERSION: 14.9.0-1~noble
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install libsdformat from the OSRF repository
+        run: |
+          curl -sSL https://packages.osrfoundation.org/gazebo.gpg -o osrf.gpg
+          actual=$(gpg --show-keys --with-colons osrf.gpg | awk -F: '/^fpr/ {print $10; exit}')
+          test "$actual" = "$OSRF_KEY_FINGERPRINT" || { echo "unexpected OSRF key $actual"; exit 1; }
+          sudo install -m 644 osrf.gpg /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            "libsdformat14=$SDFORMAT_VERSION" "python3-sdformat14=$SDFORMAT_VERSION" "sdformat14-sdf=$SDFORMAT_VERSION"
+          dpkg -l libsdformat14 python3-sdformat14 sdformat14-sdf
+      - name: Run conformance tests with the system Python
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          .venv/bin/pip install -q -e ".[test]"
+          .venv/bin/python -m pytest tests/conformance -q -rA
+
   quality:
     name: Lint and Format Check
     runs-on: ubuntu-latest
@@ -79,6 +108,8 @@ jobs:
       - run: pre-commit run --all-files --show-diff-on-failure
       - run: python -m mypy
       - run: python -m unittest discover -s scripts
+      - name: Check documentation links
+        run: python scripts/check_links.py
       - name: Documentation and metrics
         run: |
           test -s README.md && test -s examples/README.md
@@ -126,6 +157,110 @@ jobs:
       - run: python -m pip install bandit==1.9.4 pip-audit==2.10.1
       - run: bandit -r kinforge -ll
       - run: bash scripts/audit-dependencies.sh
+
+  gazebo:
+    # Advisory: not listed in the required job's needs until it has been stable.
+    name: Gazebo smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OSRF_KEY_FINGERPRINT: D2486D2DD83DB69272AFE98867170598AF249743
+      GZ_SIM_VERSION: 8.16.0-1~noble
+      GZ_TRANSPORT_VERSION: 13.7.1-1~noble
+      GZ_MSGS_VERSION: 10.4.0-1~noble
+      GZ_PHYSICS_VERSION: 7.9.0-1~noble
+      KINFORGE_REQUIRE_GAZEBO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Gazebo Harmonic server from the OSRF repository
+        run: |
+          curl -sSL https://packages.osrfoundation.org/gazebo.gpg -o osrf.gpg
+          actual=$(gpg --show-keys --with-colons osrf.gpg | awk -F: '/^fpr/ {print $10; exit}')
+          test "$actual" = "$OSRF_KEY_FINGERPRINT" || { echo "unexpected OSRF key $actual"; exit 1; }
+          sudo install -m 644 osrf.gpg /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            "gz-sim8-cli=$GZ_SIM_VERSION" "libgz-sim8=$GZ_SIM_VERSION" \
+            "libgz-sim8-plugins=$GZ_SIM_VERSION" "libgz-physics7-dartsim=$GZ_PHYSICS_VERSION" \
+            "python3-gz-transport13=$GZ_TRANSPORT_VERSION" "python3-gz-msgs10=$GZ_MSGS_VERSION"
+      - name: Run the smoke tests with the system Python
+        run: |
+          set -o pipefail
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          .venv/bin/pip install -q -e ".[test]"
+          .venv/bin/python -m pytest tests/integration/gazebo -m gazebo -q -rA \
+            --basetemp="$RUNNER_TEMP/gazebo" -o junit_family=xunit2 \
+            --junitxml="$RUNNER_TEMP/gazebo-junit.xml" | tee "$RUNNER_TEMP/gazebo-pytest.txt"
+      - name: Summarize versions and results
+        if: always()
+        run: |
+          {
+            echo "### Gazebo smoke"
+            echo '```'
+            gz sim --versions || true
+            dpkg -l gz-sim8-cli libgz-sim8 libgz-sim8-plugins libgz-physics7-dartsim python3-gz-transport13 python3-gz-msgs10 | tail -n +6 | awk '{print $2, $3}'
+            tail -n 30 "$RUNNER_TEMP/gazebo-pytest.txt" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload server logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gazebo-logs
+          path: |
+            ${{ runner.temp }}/gazebo
+            ${{ runner.temp }}/gazebo-junit.xml
+          retention-days: 14
+          if-no-files-found: warn
+
+  viewer:
+    name: Viewer (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[test,viewer]"
+      - name: Run viewer tests, including the serve and export smoke tests
+        # The main coverage floors omit viser_app.py; this run measures it.
+        run: >
+          python -m pytest tests/test_viewer_scene.py -q -rs
+          --cov=kinforge.viewer --cov-config=.github/coveragerc-viewer
+          --cov-report=term-missing --cov-fail-under=90
+
+  ros-urdf:
+    name: URDF cross-check (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install urdfdom check_urdf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends liburdfdom-tools=4.0.0-0ubuntu1
+      - name: Install Pinocchio in this job only
+        run: python -m pip install -e ".[test]" -c tests/integration/ros/constraints.txt pin==4.1.0
+      - name: Compare URDF output with check_urdf and Pinocchio
+        env:
+          KINFORGE_REQUIRE_ROS: "1"
+          KINFORGE_ROS_REPORT: ros-report.md
+        run: python -m pytest tests/integration/ros -m ros -q
+      - name: Publish the comparison table
+        if: always()
+        run: |
+          test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
 
   required:
     name: Required checks

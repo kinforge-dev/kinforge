@@ -54,3 +54,37 @@ The workflow makes no crash-durability guarantee.
 
 [Fault-injection tests](../tests/test_artifacts.py) cover serialization,
 partial writes, failed replacements, rollback and recovery.
+
+## SDF instance placement
+
+One instance is written as a `<model>` directly under `<sdf>`. Several
+instances are written as separate models under one `<world>`. A schema 1.1
+instance with `"static": true` writes `<static>true</static>` on its model.
+The default is `<static>false</static>`.
+
+## URDF robots and conversion losses
+
+URDF describes one connected tree and has no world link, so Kinforge never
+merges several instances into one file. A model with several instances
+requires `kinforge build FILE --out robot.urdf --instance NAME` (diagnostic
+KF402 lists the names otherwise; an unknown name is KF412). `render_urdf` and `export_urdf` behave the same way: they accept `instance=` and raise `ExportError` for several instances without one, where they used to write a multi-root forest. A model with one instance, or with no
+instances and a single root, needs no selection. Only the selected instance's
+`joint_states.json` is written. `--instance` with SDF output is a usage error (exit status 2).
+
+The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply, and every other finding is limited to the selected robot: findings under `/instances/<name>` (placement `KF403`, initial joints `KF405`, the static flag) are reported only for that instance, and findings about bodies, joints and frames only for its members.
+
+| Kinforge | URDF | Loss |
+| --- | --- | --- |
+| Body key (namespaced, for example `arm2/arm_base`) | `<link name>` | none |
+| Joint key, type, parent, child | `<joint name type>` with `<parent>`, `<child>` | none |
+| Joint origin | `<origin xyz rpy>` in the parent link frame | none |
+| Joint axis | `<axis xyz>` in the joint frame | none |
+| Limits lower and upper | `<limit lower upper>` | none; a joint without limits gets no `<limit>` (KF410) |
+| Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
+| Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
+| Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
+| Body mass without an `inertial` | `<inertial><origin><mass><inertia>` derived from the body's collision (else visual) box, sphere or cylinder at uniform density, centre at the geometry centre (a cylinder at `length / 2` on +Z) | Approximate (KF414). A body with no single primitive geometry gets no `<inertial>` and its mass is dropped |
+| Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
+| Static instance flag | not written | Reported (KF413) for a static instance |
+| Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
+| Geometry origin | `<origin>` on visual and collision for cylinders | none: both targets use one rule, boxes, spheres and meshes are centred on the link origin and a cylinder starts at the link origin and extends along +Z |
