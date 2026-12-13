@@ -142,6 +142,7 @@ def _instantiate_assembly(
     out_bodies: Dict[str, Body],
     out_joints: Dict[str, Joint],
     out_frames: Dict[str, Frame],
+    sources: Optional[Dict[str, str]] = None,
 ) -> CompiledInstance:
     namespace = inst.namespace or inst.name
     body_names = {name: _ns_name(namespace, name) for name in asm.bodies}
@@ -173,7 +174,23 @@ def _instantiate_assembly(
         root_body=body_names[asm.root],
         pose=inst.pose,
         members=InstanceMembers(body_names, joint_names, frame_names),
+        assembly=inst.assembly,
+        sources=_member_sources(sources or {}, body_names, joint_names, frame_names),
     )
+
+
+def _member_sources(
+    templates: Dict[str, str],
+    bodies: Dict[str, str],
+    joints: Dict[str, str],
+    frames: Dict[str, str],
+) -> Dict[str, str]:
+    found = {"instance": templates["instance"]} if "instance" in templates else {}
+    for kind, names in (("bodies", bodies), ("joints", joints), ("frames", frames)):
+        for local, key in names.items():
+            if f"{kind}/{local}" in templates:
+                found[f"{kind}/{key}"] = templates[f"{kind}/{local}"]
+    return found
 
 
 def compile_v0(doc: DocumentV0) -> CompiledModel:
@@ -224,6 +241,12 @@ def _expand(doc: DocumentV0) -> CompiledModel:
     out_frames: Dict[str, Frame] = {}
     out_instances: Dict[str, CompiledInstance] = {}
 
+    template_sources = {
+        f"{kind}/{item.name}": pointer("model", kind, i)
+        for kind in ("bodies", "joints", "frames")
+        for i, item in enumerate(getattr(doc.model, kind))
+    }
+    placements = {item.name: i for i, item in enumerate(doc.instances)}
     for inst in instances_in.values():
         asm = assemblies[inst.assembly]
         out_instances[inst.name] = _instantiate_assembly(
@@ -235,6 +258,10 @@ def _expand(doc: DocumentV0) -> CompiledModel:
             out_bodies,
             out_joints,
             out_frames,
+            {
+                **template_sources,
+                "instance": pointer("instances", placements[inst.name]),
+            },
         )
 
     return CompiledModel(

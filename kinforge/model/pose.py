@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import cos, sin
+from math import atan2, cos, hypot, sin
 
 from kinforge.model.numeric import check_vector
 
@@ -87,6 +87,19 @@ class Transform:
             ),
             pose.xyz if pose.xyz is not None else ZERO,
         )
+
+    def to_rpy(self) -> Vec3:
+        """Return fixed-axis roll, pitch and yaw, the inverse of ``from_pose``.
+
+        Pitch lies in [-pi/2, pi/2]. At the gimbal poles roll and yaw are not
+        separable, so roll is reported as zero and yaw carries the rotation.
+        """
+        r = self.rotation
+        cos_pitch = hypot(r[0][0], r[1][0])
+        pitch = atan2(-r[2][0], cos_pitch)
+        if cos_pitch < 1e-9:
+            return 0.0, pitch, atan2(-r[0][1], r[1][1])
+        return atan2(r[2][1], r[2][2]), pitch, atan2(r[1][0], r[0][0])
 
     def apply_direction(self, direction: Vec3) -> Vec3:
         check_vector(direction, "direction")

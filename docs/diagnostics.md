@@ -35,6 +35,7 @@ pointers in tooling because human messages and remedies can change.
 | KF204 | Invalid local name or namespace segment |
 | KF205 | Repeated template identity or assembly member |
 | KF206 | An initial state references a joint outside the selected assembly |
+| KF207 | An unqualified local name matches members of more than one instance |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |

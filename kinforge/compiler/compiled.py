@@ -32,6 +32,9 @@ class InstanceMembers:
 class CompiledInstance:
     """
     Metadata for an instantiated assembly.
+
+    ``sources`` maps ``"instance"`` and ``"<kind>/<flattened key>"`` (kind is
+    ``bodies``, ``joints`` or ``frames``) to JSON pointers in the input document.
     """
 
     name: str
@@ -40,8 +43,12 @@ class CompiledInstance:
     pose: Optional[InstancePose] = None
     initial_joints: Optional[Mapping[str, float]] = None
     members: InstanceMembers | None = None
+    assembly: Optional[str] = None
+    sources: Optional[Mapping[str, str]] = None
 
     def __post_init__(self) -> None:
+        if self.sources is not None:
+            object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         if self.initial_joints is not None:
             object.__setattr__(
                 self, "initial_joints", MappingProxyType(dict(self.initial_joints))
