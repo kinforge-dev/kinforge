@@ -57,7 +57,7 @@ class LintReport:
 
 def _bad_config(path: str, message: str) -> SchemaValidationError:
     """Invalid lint settings are user input: a coded error, never a bare ValueError."""
-    return SchemaValidationError(diagnostics=(Diagnostic(path, "KF106", message),))
+    return SchemaValidationError(diagnostics=(Diagnostic(path, "KF110", message),))
 
 
 def load_config(path: str | PathLike[str]) -> dict[str, object]:
@@ -364,7 +364,7 @@ def run_rules(
     be a flattened entity key, its JSON pointer, the placement source pointer or
     an instance name.
     An unmatched suppression of an enabled rule produces a KFL500 warning.
-    Invalid settings raise ``SchemaValidationError`` with code KF106.
+    Invalid settings raise ``SchemaValidationError`` with code KF110.
     """
     model.validate()
     config = {} if config is None else config

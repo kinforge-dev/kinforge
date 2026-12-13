@@ -590,7 +590,7 @@ class TestLintSubprocess:
         config = write_config(tmp_path, {"rules": {"KF201": {"enabled": False}}})
         r = run_cli("lint", str(BROKEN), "--config", str(config), "--format", "json")
         assert (r.returncode, r.stdout) == (1, "")
-        assert "KF201" in r.stderr or "KF106" in r.stderr
+        assert "KF201" in r.stderr or "KF110" in r.stderr
 
     def test_invalid_model_exits_one_on_stderr(self):
         r = run_cli("lint", str(BROKEN))
@@ -601,7 +601,7 @@ class TestLintSubprocess:
         config = write_config(tmp_path, {"rules": {"KFL999": {}}})
         r = run_cli("lint", str(DUAL_ARM), "--config", str(config))
         assert (r.returncode, r.stdout) == (1, "")
-        assert "KF106" in r.stderr and "KFL999" in r.stderr
+        assert "KF110" in r.stderr and "KFL999" in r.stderr
         assert "internal error" not in r.stderr
 
     def test_missing_or_malformed_config_file(self, tmp_path):

@@ -167,7 +167,7 @@ def test_invalid_options_are_coded_errors(options):
     model = model_with([body(collision=BOX)])
     with pytest.raises(SchemaValidationError) as caught:
         run_rules(model, {"rules": {"KFL507": {"options": options}}})
-    assert caught.value.diagnostics[0].code == "KF106"
+    assert caught.value.diagnostics[0].code == "KF110"
 
 
 def test_rules_without_options_reject_them():

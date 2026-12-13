@@ -202,7 +202,7 @@ def test_invalid_config(model, config, message):
     """Reject unknown rules and invalid settings."""
     with pytest.raises(SchemaValidationError, match=message) as caught:
         run_rules(model, config)
-    assert caught.value.diagnostics[0].code == "KF106"
+    assert caught.value.diagnostics[0].code == "KF110"
 
 
 def test_compile_errors_are_not_lint_findings():
@@ -284,7 +284,7 @@ def test_load_config(tmp_path):
     path = tmp_path / "lint.json"
     path.write_text('{"rules": {"KFL501": {"severity": "error"}}}')
     assert load_config(path) == {"rules": {"KFL501": {"severity": "error"}}}
-    for text, code in (("{", "KF101"), ("[]", "KF106")):
+    for text, code in (("{", "KF101"), ("[]", "KF110")):
         path.write_text(text)
         with pytest.raises(SchemaValidationError) as caught:
             load_config(path)

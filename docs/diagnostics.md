@@ -33,7 +33,7 @@ pointers in tooling because human messages and remedies can change.
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
-| KF106 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
+| KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -111,7 +111,7 @@ configuration can disable, re-grade or suppress. Match both families with
 All ten rules are enabled by default. Every finding states the measured value
 and the threshold it was compared with. KFL507 and KFL510 take numeric
 `options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
-anything else in `options` is a `KF106` error. Intentional simplified proxies are
+anything else in `options` is a `KF110` error. Intentional simplified proxies are
 the reason to use a scoped suppression with a `reason`. These rules measure the
 compiled model, where a primitive is centred on its link origin; they take no
 inertia and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
@@ -150,7 +150,7 @@ mapping as JSON:
 JSON output is `{"version": 1, "rules_evaluated": N, "findings": [...]}`, with
 findings in `Diagnostic` order. Exit 0 means no error-severity finding (or no
 finding at all with `--warnings-as-errors`), 1 means a remaining error or an
-invalid model or configuration (`KF106` for unknown rules and bad settings),
+invalid model or configuration (`KF110` for unknown rules and bad settings),
 2 a usage error and 3 an internal error. Compilation runs first, so
 `KF1xx` to `KF4xx` errors fail the command whatever the configuration says.
 
