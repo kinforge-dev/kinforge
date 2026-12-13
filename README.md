@@ -1,133 +1,128 @@
+<div align="center">
+
 # Kinforge
 
+**Compile versioned JSON robot and world specifications into deterministic SDF 1.8, URDF, and joint-state files.**
+
 [![CI](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml/badge.svg)](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/kinforge)](https://pypi.org/project/kinforge/)
+[![Python 3.10–3.15](https://img.shields.io/badge/python-3.10--3.15-blue)](https://github.com/kinforge-dev/kinforge/blob/master/pyproject.toml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/License)
 
-Kinforge is a compiler that generates robot and world models
-(SDF / URDF) from structured, versioned JSON specifications.
+</div>
 
-It is designed to:
-- separate *model intent* from *simulator formats*
-- produce deterministic, testable output
-- support multi-robot and multi-instance worlds
-- evolve safely via schema versioning
+## What is it?
 
----
+Kinforge is an offline compiler for robot and workcell descriptions. It loads a JSON document in schema version `0.1` or `1.0` (`bodies`, `joints`, `frames`, `assemblies`, and `instances`), validates names, kinematic trees, and physical bounds into a canonical `CompiledModel`, and exports SDF 1.8, URDF, and per-instance `<stem>.<instance>.joint_states.json` sidecar files.
 
-## Why Kinforge?
+## Is it for me?
 
-URDF and SDF are:
-- verbose
-- error-prone
-- hard to version
-- difficult to refactor
+- **Yes, if** you maintain robot arms or multi-instance workcells in JSON and want validated, byte-reproducible SDF and URDF exports for review, CI checks, or downstream simulators.
+- **You need** Python 3.10 or newer (tested in CI on CPython 3.10–3.15). Compiling and validating models requires no simulator, ROS installation, or network access.
+- **It is not** a physics simulator, motion planner, controller framework, or closed-chain mechanism solver. Kinematic graphs must be forests of directed trees; sensors, Gazebo plugins, and ROS launch files stay in downstream tooling.
 
-Kinforge lets you describe **what the robot is**, not **how SDF is written**.
+## What's different?
 
----
-
-## Features
-
-- Versioned JSON schemas (v0, v1)
-- Canonical internal representation (IR)
-- SDF exporter (Gazebo)
-- URDF exporter (ROS-compatible)
-- Deterministic output
-- Frame support (`tool0`, mounts)
-- Joint limits
-- Default joint states (v1)
-- Golden-file testing
-
----
+- **Templates, placements, and joint state stay separate:** reusable `assemblies` select subsets of `bodies` and `joints`, `instances` place them in a world with their own namespace and pose, and v1.0 `initial_joints` are written to JSON sidecar files instead of being embedded in structural XML.
+- **Structured diagnostics before touching disk:** validation and compilation errors report sorted `KF1xx`–`KF4xx` diagnostic codes and RFC 6901 JSON pointers on stderr, or as a JSON array on stdout via `validate --format json`.
+- **Deterministic, staged outputs:** XML elements and JSON keys are sorted by name, `-0.0` normalizes to `0.0`, generated XML is parsed back with `defusedxml` before writing, and sibling output files are staged and replaced atomically with rollback on failure.
 
 ## Installation
 
-Kinforge requires Python 3.10 or newer. Building models needs no simulator.
+Install the released package from PyPI:
 
 ```bash
 pip install kinforge
 ```
 
-For development:
+Optional shell tab completion (`argcomplete`):
 
 ```bash
-git clone https://github.com/kinforge-dev/kinforge
+pip install "kinforge[completion]"
+```
+
+For a local checkout (includes `examples/`, `tests/fixtures/`, and changes merged since PyPI `1.1.1`, such as `validate`):
+
+```bash
+git clone https://github.com/kinforge-dev/kinforge.git
 cd kinforge
-pip install -e .
+python -m pip install -e .
 ```
 
-## Shell Completion
+## Quick start
 
-Kinforge supports shell tab completion via `argcomplete`.
+From the repository root with Kinforge installed in your active Python 3.10+ environment, build the two-arm workcell in [`examples/dual_arm.json`](https://github.com/kinforge-dev/kinforge/blob/master/examples/dual_arm.json) to SDF and URDF and list the generated files:
 
-Run `kinforge completion [--shell bash|zsh]` to print the setup lines for your
-shell (detected from `$SHELL` when omitted; bash if unknown). Without
-`argcomplete` installed it also prints an install hint (still exit 0).
-
-### Bash
 ```bash
-pip install "kinforge[completion]"
-activate-global-python-argcomplete
-# or, per user, add to ~/.bashrc:
-eval "$(register-python-argcomplete kinforge)"
+python -m kinforge.cli build examples/dual_arm.json --out cell.sdf
+python -m kinforge.cli build examples/dual_arm.json --out cell.urdf
+ls -1 cell.*
 ```
 
-### Zsh
-```zsh
-pip install "kinforge[completion]"
-# add to ~/.zshrc:
-autoload -U bashcompinit && bashcompinit
-eval "$(register-python-argcomplete kinforge)"
+Output:
+
+```text
+✔ Wrote cell.sdf
+✔ Wrote cell.urdf
+cell.left_arm.joint_states.json
+cell.right.joint_states.json
+cell.sdf
+cell.urdf
+```
+
+`cell.sdf` writes an SDF 1.8 `<world>` containing two isolated `<model>` entries (`left_arm` under namespace `left` and `right` under namespace `right`). `cell.urdf` writes `<robot name="cell">`, and the two `.joint_states.json` sidecars record each arm's `shoulder` default angle in radians.
+
+Check a valid model and an intentionally broken fixture ([`tests/fixtures/dual_arm_broken.json`](https://github.com/kinforge-dev/kinforge/blob/master/tests/fixtures/dual_arm_broken.json), where frame `marker` attaches to undeclared body `missing_base`) without writing files:
+
+```bash
+python -m kinforge.cli validate examples/dual_arm.json
+echo "exit: $?"
+python -m kinforge.cli validate tests/fixtures/dual_arm_broken.json
+echo "exit: $?"
+```
+
+Output:
+
+```text
+✔ examples/dual_arm.json is valid
+exit: 0
+❌ error KF201 /model/frames/1/attached_to: frame 'marker' attached_to 'missing_base' not found in bodies. Use a declared body name.
+exit: 1
 ```
 
 ## Command line
 
-```bash
-kinforge build FILE --out OUT.sdf|OUT.urdf [--format sdf|urdf]
-kinforge validate FILE [--format text|json]   # compiles, writes nothing
-kinforge init DIR [--force]                   # copies the dual-arm demo models
-kinforge completion [--shell bash|zsh]
-```
+Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to print full tracebacks on internal errors. Results are written to stdout; progress and error messages go to stderr.
 
-Results go to stdout and logs go to stderr, so `validate --format json`
-prints only the diagnostics array (`[]` when valid). Exit statuses:
+| Command | Arguments | Description |
+| --- | --- | --- |
+| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints` |
+| `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
+| `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
+| `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
+
+<!-- Add the `kinforge inspect` subcommand row to the command table above when #24 lands. -->
+
+### Exit statuses
 
 | Status | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Invalid model or export failure |
-| 2 | Usage error (bad arguments) |
-| 3 | Internal error: one line on stderr; `--debug` or `KINFORGE_DEBUG=1` adds the traceback |
+| 1 | Invalid model or export failure (diagnostics on stderr) |
+| 2 | Usage error from argument parsing |
+| 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
 
-## Quick start
+## Documentation and project files
 
-From the repository root, build the [industrial arm](examples/industrial_arm.json).
+- [JSON schema reference (`0.1` and `1.0`)](https://github.com/kinforge-dev/kinforge/blob/master/docs/schema.md)
+- [Architecture and compiler design](https://github.com/kinforge-dev/kinforge/blob/master/docs/design.md)
+- [Pose, RPY, and forward kinematics conventions](https://github.com/kinforge-dev/kinforge/blob/master/docs/transforms.md)
+- [Diagnostic codes (`KF1xx`–`KF4xx`) and JSON pointers](https://github.com/kinforge-dev/kinforge/blob/master/docs/diagnostics.md)
+- [Deterministic build outputs and atomic replacement](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md)
+- [Contributing guide](https://github.com/kinforge-dev/kinforge/blob/master/CONTRIBUTING.md)
+- [Changelog](https://github.com/kinforge-dev/kinforge/blob/master/CHANGELOG.md)
+- [Security policy](https://github.com/kinforge-dev/kinforge/blob/master/SECURITY.md)
 
-```bash
-kinforge build examples/industrial_arm.json --out arm.sdf
-```
+## License
 
-This writes `arm.sdf` and the initial joint positions in
-`arm.arm1.joint_states.json`. Use `--out arm.urdf` for URDF instead.
-With Gazebo installed, inspect the generated SDF using `gz sdf -p arm.sdf`.
-
-## Philosophy
-
-Kinforge treats robot models as compiled artifacts, not hand-written XML.
-
-It is designed to be:
-
-- predictable
-
-- composable
-
-- testable
-
-- extensible
-
-## Schema Design
-
-More read [here](docs/schema.md).
-
-## Design Decisions
-
-More read [here](docs/design.md).
+Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/License).
