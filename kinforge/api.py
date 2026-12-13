@@ -18,6 +18,7 @@ from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
 from kinforge.parser.loader import DocumentAny, load_document
+from kinforge.parser.models_v0 import DocumentV0
 
 __all__ = [
     "CompileError",
@@ -33,15 +34,15 @@ __all__ = [
 
 
 def load(path: str | PathLike[str]) -> DocumentAny:
-    """Read and validate a version 0.1 or 1.0 JSON document."""
+    """Read and validate a version 0.1, 1.0 or 1.1 JSON document."""
     return load_document(Path(path))
 
 
 def compile(document: DocumentAny) -> CompiledModel:
     """Compile a validated document with the compiler for its schema version."""
-    if document.version == "1.0":
-        return compile_v1(document)
-    return compile_v0(document)
+    if isinstance(document, DocumentV0):
+        return compile_v0(document)
+    return compile_v1(document)
 
 
 @overload

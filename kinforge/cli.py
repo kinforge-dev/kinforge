@@ -51,7 +51,7 @@ _SHELLS = ("bash", "zsh")
 def _compile_file(path: str) -> CompiledModel:
     """Load and compile a document; shared by every command that needs a model."""
     doc = load_document(path)
-    if getattr(doc, "version", None) == "1.0":
+    if getattr(doc, "version", None) in ("1.0", "1.1"):
         logger.debug("Compiling v1 document")
         return compile_v1(doc)  # type: ignore[arg-type]
     logger.debug("Compiling v0 document")

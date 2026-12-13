@@ -8,8 +8,9 @@ from kinforge.errors import Diagnostic, SchemaValidationError
 from kinforge.parser.diagnostics import validation_diagnostics
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v1 import DocumentV1
+from kinforge.parser.models_v1_1 import DocumentV11
 
-DocumentAny = Union[DocumentV0, DocumentV1]
+DocumentAny = Union[DocumentV0, DocumentV1, DocumentV11]
 
 
 def read_object(path: str | Path) -> dict[str, Any]:
@@ -40,10 +41,14 @@ def parse_object(data: object) -> DocumentAny:
             return DocumentV0.model_validate(data)
         if ver == "1.0":
             return DocumentV1.model_validate(data)
+        if ver == "1.1":
+            return DocumentV11.model_validate(data)
     except ValidationError as e:
         raise SchemaValidationError(diagnostics=validation_diagnostics(e)) from e
 
     issue = Diagnostic(
-        "/version", "KF102", f"Unsupported version {ver!r} (expected '0.1' or '1.0')"
+        "/version",
+        "KF102",
+        f"Unsupported version {ver!r} (expected '0.1', '1.0' or '1.1')",
     )
     raise SchemaValidationError(diagnostics=(issue,))
