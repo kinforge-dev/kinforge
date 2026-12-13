@@ -9,6 +9,8 @@ from math import atan2, hypot
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+from pydantic import BaseModel
+
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError, pointer
@@ -129,6 +131,8 @@ def _pointer(root: Any, parts: Sequence[str | int]) -> str:
             nxt = node[part] if part < len(node) else None
         elif isinstance(node, dict):
             nxt = node.get(part)
+        elif isinstance(node, BaseModel) and part not in node.model_fields_set:
+            nxt = None  # filled by a default, never authored
         else:
             nxt = getattr(node, part, None)
         if nxt is None:

@@ -5,10 +5,10 @@ models. It has four modules, added by separate changes:
 
 | Module | Issue | Role |
 | --- | --- | --- |
-| `query.py` | #24 | Resolve names and poses at selected joint states |
+| `query.py` | #24 | Resolve a local or qualified name, and inspect ownership, joint states and frame transforms |
 | `diff.py` | #25 | Typed semantic diff of two authored files |
-| `impact.py` | #26 | Downstream effects of a change set |
-| `report.py` | #27 | Render results for people and for the CLI |
+| `impact.py` | #26 | Map each change to the frames it moves, and explain the cause |
+| `report.py` | #27 | Render `DiffResult` and impact results as text, Markdown and JSON |
 
 `__init__.py` is empty. Callers import from the module they need, so the
 package has no import side effects and no module has to load the others.
@@ -23,9 +23,9 @@ cli  ->  review  ->  compiler  ->  model
 
 `review` may import `compiler`, `model`, `parser`, `errors` and `utils`.
 Nothing under `review` imports `cli`, and nothing outside `cli` imports
-`review`. Within the package, `impact.py` and `report.py` may import
-`diff.py` and `query.py`; `diff.py` and `query.py` do not import each other
-or the later modules. The CLI owns argument parsing, exit statuses and
+`review`. Within the package, `impact.py` may import `diff.py` and `query.py`,
+and `report.py` may import `diff.py` and `impact.py`. `diff.py` and
+`query.py` import no other review module. The CLI owns argument parsing, exit statuses and
 printing. `review` raises `KinforgeError` subclasses and returns values.
 
 The package is type-checked under the strict mypy configuration, listed in
@@ -53,9 +53,16 @@ they are stored, never at render time. Each record carries typed values
 - Translations and vectors produce one record per component, for example
   `pose/xyz/0` at `/instances/1/pose/xyz/0`. An orientation produces one
   `pose/rpy` record holding both RPY triples.
+- `compare()` compiles both sides only to validate them and keeps no
+  compiled model. `impact.py` recompiles the two files it needs for
+  kinematics, and finds template members through `members_for()`.
+- Limits and initial joint values take their unit and tolerance from the
+  head joint's type. If the type changed, the type change is its own record
+  and the numeric records use the head's unit.
 - A pointer names the deepest authored location. When a field is omitted on
   one side, that side points at the nearest authored parent, for example
-  `/model/bodies/0` for a removed `mass`. Added and removed entities fill
+  `/model/bodies/0` for a removed `mass`. Values that a parser default
+  filled in, such as an empty `initial_joints`, count as not authored. Added and removed entities fill
   only the pointer of the side that has them.
 
 ## JSON conventions

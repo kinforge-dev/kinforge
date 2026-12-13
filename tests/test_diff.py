@@ -493,3 +493,27 @@ def test_tolerance_is_frozen():
         Tolerance().length = 1.0  # type: ignore[misc]
     with pytest.raises(AttributeError):
         Change("body", "b", "add").op = "remove"  # type: ignore[misc]
+
+
+def test_pointer_ignores_fields_filled_by_defaults(tmp_path, dual):
+    base = edited(dual, lambda d: d["instances"][1].pop("initial_joints"))
+    head = edited(
+        base, lambda d: d["instances"][1].update(initial_joints={"shoulder": 0.5})
+    )
+    change = only(run(tmp_path, base, head))
+    assert (change.field, change.before, change.after) == (
+        "initial_joints/shoulder",
+        None,
+        0.5,
+    )
+    assert change.base_pointer == "/instances/1"
+    assert change.head_pointer == "/instances/1/initial_joints/shoulder"
+
+
+def test_instance_rename_is_one_removal_and_one_addition(tmp_path, dual):
+    head = edited(dual, lambda d: d["instances"][1].update(name="right2"))
+    result = run(tmp_path, dual, head)
+    assert [(c.kind, c.identity, c.op) for c in result.changes] == [
+        ("instance", "right", "remove"),
+        ("instance", "right2", "add"),
+    ]
