@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import Literal, Optional, Tuple
+
+from kinforge.model.numeric import check_vector
 
 Vec3 = Tuple[float, float, float]
 
@@ -25,6 +28,13 @@ class Geometry:
     scale: Optional[Vec3] = None
 
     def validate(self) -> None:
+        check_vector(self.scale, "scale")
+        check_vector(self.size, "size")
+        if self.size is not None and any(value <= 0 for value in self.size):
+            raise ValueError("box dimensions must be positive")
+        for field, value in (("radius", self.radius), ("length", self.length)):
+            if value is not None and (not isfinite(value) or value <= 0):
+                raise ValueError(f"{field} must be finite and positive")
         t = self.type
         if t == "box":
             if self.size is None:
@@ -37,7 +47,7 @@ class Geometry:
                 raise ValueError("Geometry(cylinder) requires radius and length")
         elif t == "mesh":
             if not self.uri:
-                raise ValueError("Geometry(mesh) requires uri")
+                raise ValueError("Mesh geometry requires uri")
 
 
 @dataclass(frozen=True)
@@ -58,8 +68,10 @@ class Body:
     collision: Optional[Geometry] = None
 
     def validate(self) -> None:
-        if self.mass is not None and self.mass < 0:
-            raise ValueError(f"Body {self.name!r} mass must be >= 0.0, got {self.mass}")
+        if self.mass is not None and (not isfinite(self.mass) or self.mass < 0):
+            raise ValueError(
+                f"Body {self.name!r} mass must be >= 0.0 and finite, got {self.mass}"
+            )
         if self.visual is not None:
             self.visual.validate()
         if self.collision is not None:

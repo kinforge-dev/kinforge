@@ -8,6 +8,7 @@ from kinforge.model.frame import Frame
 from kinforge.model.graph import KinematicGraph
 from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint
+from kinforge.model.numeric import check_vector
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,28 @@ class CompiledModel:
     joints: Dict[str, Joint]
     frames: Dict[str, Frame]
     instances: Dict[str, CompiledInstance]
+
+    def validate_values(self) -> None:
+        """Validate canonical values even for models constructed directly in Python."""
+        for body in self.bodies.values():
+            body.validate()
+        for joint in self.joints.values():
+            joint.validate()
+        for frame in self.frames.values():
+            if frame.pose:
+                check_vector(frame.pose.xyz, "frame.xyz")
+                check_vector(frame.pose.rpy, "frame.rpy")
+        for inst in self.instances.values():
+            if inst.pose:
+                check_vector(inst.pose.xyz, "instance.xyz")
+                check_vector(inst.pose.rpy, "instance.rpy")
+            for name, value in (inst.initial_joints or {}).items():
+                key = f"{inst.namespace}/{name}" if inst.namespace else name
+                if "/" in name or key not in self.joints:
+                    raise ValueError(
+                        f"Unknown initial joint {name!r} for {inst.name!r}"
+                    )
+                self.joints[key].validate_state(value)
 
     def graph(self) -> KinematicGraph:
         g = KinematicGraph(bodies=self.bodies, joints=self.joints)

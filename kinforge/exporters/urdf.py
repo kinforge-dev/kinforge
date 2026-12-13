@@ -64,6 +64,7 @@ def _emit_frame(robot: Element, fname: str, fr: Frame) -> None:
 
 
 def export_urdf(model: CompiledModel, out_path: str, robot_name: str = "robot") -> None:
+    model.validate_values()
     robot = Element("robot", name=robot_name)
 
     for name, body in sorted_items(dict(model.bodies)):

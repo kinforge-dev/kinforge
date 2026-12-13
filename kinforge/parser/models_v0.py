@@ -1,14 +1,23 @@
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    field_validator,
+    model_validator,
+)
 
 from kinforge.errors import Diagnostic, pointer
+from kinforge.model.numeric import check_axis, check_limits
 from kinforge.parser.diagnostics import ReferenceIssues
 from kinforge.parser.identities import declaration_issues
 
-Vec3 = List[float]
+Vec3 = List[FiniteFloat]
+Dimension = Annotated[FiniteFloat, Field(gt=0)]
 
 
 class Pose(BaseModel):
@@ -39,10 +48,10 @@ class Geometry(BaseModel):
 
     type: GeometryType
     # box
-    size: Optional[Vec3] = None
+    size: Optional[List[Dimension]] = None
     # sphere / cylinder
-    radius: Optional[float] = None
-    length: Optional[float] = None
+    radius: Optional[Dimension] = None
+    length: Optional[Dimension] = None
     # mesh
     uri: Optional[str] = None
     scale: Optional[Vec3] = None  # mesh scale
@@ -79,7 +88,7 @@ class Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    mass: Optional[float] = Field(default=None, ge=0.0)
+    mass: Optional[FiniteFloat] = Field(default=None, ge=0.0)
 
     visual: Optional[Geometry] = None
     collision: Optional[Geometry] = None
@@ -93,8 +102,13 @@ JointType = Literal["fixed", "revolute", "prismatic"]
 class JointLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    lower: Optional[float] = None
-    upper: Optional[float] = None
+    lower: Optional[FiniteFloat] = None
+    upper: Optional[FiniteFloat] = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "JointLimits":
+        check_limits(self.lower, self.upper)
+        return self
 
 
 class Joint(BaseModel):
@@ -111,11 +125,10 @@ class Joint(BaseModel):
 
     @field_validator("axis")
     @classmethod
-    def _axis_len(cls, v: Optional[Vec3]) -> Optional[Vec3]:
+    def _validate_axis(cls, v: Optional[Vec3]) -> Optional[Vec3]:
         if v is None:
             return v
-        if len(v) != 3:
-            raise ValueError("axis must be a 3-element array")
+        check_axis(v)
         return v
 
     @model_validator(mode="after")
@@ -123,7 +136,6 @@ class Joint(BaseModel):
         # Axis required for revolute/prismatic (v0 rule)
         if self.type in ("revolute", "prismatic") and self.axis is None:
             raise ValueError(f"{self.type} joint requires 'axis'")
-        # Limits optional for v0; could enforce for revolute/prismatic later
         return self
 
 
