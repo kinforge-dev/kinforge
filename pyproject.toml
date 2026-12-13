@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,34 +7,27 @@ name = "kinforge"
 version = "1.1.1"
 description = "Forge robot and world models from structured JSON specs"
 readme = "README.md"
-requires-python = ">=3.9"
-license = { text = "Apache-2.0" }
-authors = [
-  { name = "Your Name", email = "you@example.com" }
-]
-
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["License"]
 dependencies = [
-    "pydantic",
-    "defusedxml",
-    "argcomplete>=3.0.0"
+    "pydantic>=2,<3",
+    "defusedxml>=0.7.1",
 ]
 
 [project.optional-dependencies]
-test = [
-    "pytest>=7.0",
-    "pytest-cov>=7.0",
-    "pytest-flake8>=7.3.0",
-    "pytest-isort>=7.0.0",
-    "pytest-black>=25.12.0",
-    "pytest-bandit>=1.9.0",
-    "pytest-autoflake>=1.0",
-]
+completion = ["argcomplete>=3"]
+test = ["pytest>=7", "pytest-cov>=7"]
 
 [project.scripts]
 kinforge = "kinforge.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/kinforge-dev/kinforge"
+Issues = "https://github.com/kinforge-dev/kinforge/issues"
 
-[tool.setuptools]
-package-dir = {"" = "."}
+[tool.setuptools.packages.find]
+include = ["kinforge", "kinforge.*"]
+
+[tool.setuptools.package-data]
+"kinforge.schema" = ["v0.json", "v1.json"]
