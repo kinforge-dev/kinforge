@@ -527,3 +527,114 @@ class TestInternalErrors:
         r = self.run(*args, env=env)
         assert r.returncode == 3
         assert "Traceback" in r.stderr
+
+
+# --- lint --------------------------------------------------------------------
+
+IMPLICIT = REPO / "tests" / "fixtures" / "implicit.json"  # one KFL504 warning
+BROKEN = REPO / "tests" / "fixtures" / "dual_arm_broken.json"
+
+
+def write_config(tmp_path, data):
+    path = tmp_path / "lint.json"
+    path.write_text(json.dumps(data))
+    return path
+
+
+class TestLintSubprocess:
+    def test_clean_model_exits_zero(self):
+        r = run_cli("lint", str(DUAL_ARM))
+        assert (r.returncode, r.stderr) == (0, "")
+        assert r.stdout == "6 rules evaluated, 0 findings\n"
+
+    def test_clean_model_json(self):
+        r = run_cli("lint", str(DUAL_ARM), "--format", "json")
+        assert (r.returncode, r.stderr) == (0, "")
+        assert json.loads(r.stdout) == {
+            "version": 1,
+            "rules_evaluated": 6,
+            "findings": [],
+        }
+
+    def test_warnings_alone_exit_zero(self):
+        r = run_cli("lint", str(IMPLICIT))
+        assert r.returncode == 0 and r.stderr == ""
+        assert "warning KFL504 /bodies/base" in r.stdout
+        assert r.stdout.endswith("6 rules evaluated, 1 findings\n")
+
+    def test_warnings_as_errors_exit_one(self):
+        r = run_cli("lint", str(IMPLICIT), "--warnings-as-errors")
+        assert r.returncode == 1 and "KFL504" in r.stdout
+
+    def test_error_severity_finding_exits_one_with_json_only_on_stdout(self, tmp_path):
+        config = write_config(tmp_path, {"rules": {"KFL504": {"severity": "error"}}})
+        r = run_cli("lint", str(IMPLICIT), "--config", str(config), "--format", "json")
+        assert r.returncode == 1 and r.stderr == ""
+        (finding,) = json.loads(r.stdout)["findings"]
+        assert (finding["code"], finding["severity"]) == ("KFL504", "error")
+
+    def test_suppression_with_reason_clears_the_finding(self, tmp_path):
+        config = write_config(
+            tmp_path,
+            {
+                "rules": {"KFL504": {"severity": "error"}},
+                "suppressions": [
+                    {"code": "KFL504", "selector": "base", "reason": "Visual only"}
+                ],
+            },
+        )
+        r = run_cli("lint", str(IMPLICIT), "--config", str(config))
+        assert r.returncode == 0 and "0 findings" in r.stdout
+
+    def test_config_cannot_disable_invalid_references(self, tmp_path):
+        config = write_config(tmp_path, {"rules": {"KF201": {"enabled": False}}})
+        r = run_cli("lint", str(BROKEN), "--config", str(config), "--format", "json")
+        assert (r.returncode, r.stdout) == (1, "")
+        assert "KF201" in r.stderr or "KF106" in r.stderr
+
+    def test_invalid_model_exits_one_on_stderr(self):
+        r = run_cli("lint", str(BROKEN))
+        assert (r.returncode, r.stdout) == (1, "")
+        assert "KF201" in r.stderr and "Traceback" not in r.stderr
+
+    def test_unknown_rule_in_config_is_a_coded_error(self, tmp_path):
+        config = write_config(tmp_path, {"rules": {"KFL999": {}}})
+        r = run_cli("lint", str(DUAL_ARM), "--config", str(config))
+        assert (r.returncode, r.stdout) == (1, "")
+        assert "KF106" in r.stderr and "KFL999" in r.stderr
+        assert "internal error" not in r.stderr
+
+    def test_missing_or_malformed_config_file(self, tmp_path):
+        r = run_cli("lint", str(DUAL_ARM), "--config", str(tmp_path / "none.json"))
+        assert r.returncode == 1 and "KF101" in r.stderr
+        bad = tmp_path / "bad.json"
+        bad.write_text("{")
+        r = run_cli("lint", str(DUAL_ARM), "--config", str(bad))
+        assert r.returncode == 1 and "KF101" in r.stderr
+
+    def test_usage_errors_exit_two(self):
+        assert run_cli("lint").returncode == 2
+        assert run_cli("lint", str(DUAL_ARM), "--format", "xml").returncode == 2
+        assert run_cli("lint", str(DUAL_ARM), "--bogus").returncode == 2
+
+    def test_json_is_byte_stable(self):
+        a = run_cli("lint", str(IMPLICIT), "--format", "json")
+        b = run_cli("lint", str(IMPLICIT), "--format", "json")
+        assert a.stdout == b.stdout and a.returncode == 0
+
+    def test_internal_error_exits_three(self, monkeypatch, capsys):
+        import kinforge.cli as cli
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("kaboom")
+
+        monkeypatch.setattr(cli, "run_rules", boom)
+        assert main(["lint", str(DUAL_ARM)]) == 3
+        assert capsys.readouterr().err.startswith("internal error: RuntimeError")
+
+
+@pytest.mark.parametrize("path", sorted((REPO / "examples").glob("*.json")))
+def test_shipped_examples_lint_clean(path):
+    r = run_cli("lint", str(path), "--format", "json", "--warnings-as-errors")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(r.stdout)["findings"] == []

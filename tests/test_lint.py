@@ -8,8 +8,8 @@ import pytest
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v1 import compile_v1
-from kinforge.errors import CompileError, pointer
-from kinforge.lint import RULES, run_rules
+from kinforge.errors import CompileError, SchemaValidationError, pointer
+from kinforge.lint import RULES, load_config, run_rules
 from kinforge.model.joint import JointLimits
 from kinforge.parser.models_v1 import DocumentV1
 
@@ -200,8 +200,9 @@ def test_stale_suppression(model):
 )
 def test_invalid_config(model, config, message):
     """Reject unknown rules and invalid settings."""
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(SchemaValidationError, match=message) as caught:
         run_rules(model, config)
+    assert caught.value.diagnostics[0].code == "KF106"
 
 
 def test_compile_errors_are_not_lint_findings():
@@ -228,3 +229,66 @@ def test_deterministic_order(model):
         instances=dict(reversed(list(model.instances.items()))),
     )
     assert run_rules(reordered) == original
+
+
+def strip(model, keys=None):
+    for key, body in model.bodies.items():
+        model.bodies[key] = replace(body, mass=None, collision=None)
+
+
+def test_instance_name_is_a_selector(model):
+    strip(model)
+    everything = len(run_rules(model).findings)
+    config = {
+        "suppressions": [
+            {"code": "KFL501", "selector": "left_arm", "reason": "Default mass"}
+        ]
+    }
+    report = run_rules(model, config)
+    assert [f.code for f in report.findings].count("KFL500") == 0
+    assert len(report.findings) == everything - 2  # left/base and left/arm_link
+    remaining = [f for f in report.findings if f.code == "KFL501"]
+    assert remaining and all("right/" in f.message for f in remaining)
+
+
+def test_unknown_instance_selector_is_stale(model):
+    config = {
+        "suppressions": [{"code": "KFL501", "selector": "nobody", "reason": "Test"}]
+    }
+    assert [f.code for f in run_rules(model, config).findings] == ["KFL500"]
+
+
+def test_suppressing_a_disabled_rule_is_not_stale(model):
+    config = {
+        "rules": {"KFL501": {"enabled": False}},
+        "suppressions": [
+            {"code": "KFL501", "selector": "left/base", "reason": "Kept for later"}
+        ],
+    }
+    report = run_rules(model, config)
+    assert report.findings == ()
+    assert report.rules_evaluated == 5
+
+
+def test_report_json_shape(model):
+    strip(model)
+    data = json.loads(run_rules(model).to_json())
+    assert list(data) == sorted(data) == ["findings", "rules_evaluated", "version"]
+    assert data["version"] == 1 and data["rules_evaluated"] == 6
+    assert {"code", "message", "pointer", "related", "remedy", "severity"} <= set(
+        data["findings"][0]
+    )
+
+
+def test_load_config(tmp_path):
+    path = tmp_path / "lint.json"
+    path.write_text('{"rules": {"KFL501": {"severity": "error"}}}')
+    assert load_config(path) == {"rules": {"KFL501": {"severity": "error"}}}
+    for text, code in (("{", "KF101"), ("[]", "KF106")):
+        path.write_text(text)
+        with pytest.raises(SchemaValidationError) as caught:
+            load_config(path)
+        assert caught.value.diagnostics[0].code == code
+    with pytest.raises(SchemaValidationError) as caught:
+        load_config(tmp_path / "missing.json")
+    assert caught.value.diagnostics[0].code == "KF101"

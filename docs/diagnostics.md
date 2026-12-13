@@ -33,6 +33,7 @@ pointers in tooling because human messages and remedies can change.
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
+| KF106 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -87,7 +88,11 @@ constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 
 `kinforge.lint.run_rules(model, config)` evaluates a compiled model and
 returns a report with an evaluated rule count and sorted diagnostic findings.
-The `KFL5xx` range identifies optional lint diagnostics.
+The `KFL5xx` range is its own namespace for optional lint findings. It is
+separate from `KF1xx` to `KF4xx` on purpose: those codes are errors that no
+configuration can suppress, while `KFL` findings are advisories that a
+configuration can disable, re-grade or suppress. Match both families with
+`KF[L]?\d{3}`.
 
 | Code | Default severity | Meaning |
 | --- | --- | --- |
@@ -115,7 +120,28 @@ selector = "left/base"
 reason = "This placement uses the SDF default mass."
 ```
 
-A selector can also use a finding's source pointer, flattened entity pointer,
+Run it from the command line with `kinforge lint FILE [--config FILE]
+[--format text|json] [--warnings-as-errors]`. The config file is the same
+mapping as JSON:
+
+```json
+{
+  "rules": {"KFL501": {"severity": "error"}, "KFL504": {"enabled": false}},
+  "suppressions": [
+    {"code": "KFL501", "selector": "left_arm", "reason": "Uses the SDF default mass"}
+  ]
+}
+```
+
+JSON output is `{"version": 1, "rules_evaluated": N, "findings": [...]}`, with
+findings in `Diagnostic` order. Exit 0 means no error-severity finding (or no
+finding at all with `--warnings-as-errors`), 1 means a remaining error or an
+invalid model or configuration (`KF106` for unknown rules and bad settings),
+2 a usage error and 3 an internal error. Compilation runs first, so
+`KF1xx` to `KF4xx` errors fail the command whatever the configuration says.
+
+A selector can be an instance name, which covers everything that instance
+places, and can also use a finding's source pointer, flattened entity pointer,
 or placement pointer. A shared template pointer can match several placements.
 Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
 lint configuration.
