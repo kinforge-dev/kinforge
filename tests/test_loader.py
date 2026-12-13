@@ -151,6 +151,22 @@ class TestLoaderHardening:
         assert "depth" in issue.message
         _assert_cli_rejects(tmp_path, doc_path, capsys, "KF101")
 
+    def test_brackets_in_strings_do_not_count_toward_depth(self, tmp_path):
+        """Brackets inside strings, including after escaped quotes, are ignored."""
+        text = "[" * 500 + '" ' + "{" * 500
+        doc_path = tmp_path / "strings.json"
+        doc_path.write_text(json.dumps({"a": text, "b": ["]", "}"]}), "utf-8")
+        data = read_object(doc_path)
+        assert data == {"a": text, "b": ["]", "}"]}
+
+    def test_depth_is_checked_before_syntax(self, tmp_path):
+        """Every Python version reports depth, not a syntax error, for deep input."""
+        doc_path = tmp_path / "unterminated.json"
+        doc_path.write_text("[" * (MAX_JSON_DEPTH + 1), encoding="utf-8")
+        with pytest.raises(SchemaValidationError) as exc:
+            read_object(doc_path)
+        assert "depth" in exc.value.diagnostics[0].message
+
     def test_nesting_depth_boundary(self, tmp_path):
         """Nesting at MAX_JSON_DEPTH succeeds; MAX_JSON_DEPTH + 1 fails with KF101."""
         at_limit = tmp_path / "at_limit.json"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import codecs
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NoReturn, Union
@@ -105,16 +106,28 @@ def _iter_children(
                 yield idx, item
 
 
-def _check_depth(root: Any, shadowed: dict[int, list[tuple[str, Any]]]) -> None:
-    if not isinstance(root, (dict, list)):
-        return
-    stack: list[tuple[int, Any]] = [(1, root)]
-    while stack:
-        depth, node = stack.pop()
-        if depth > MAX_JSON_DEPTH:
-            _fail_read(f"nesting depth exceeds maximum ({MAX_JSON_DEPTH})")
-        for _, child in _iter_children(node, shadowed):
-            stack.append((depth + 1, child))
+# A JSON string, or one bracket outside strings. Strings are matched whole so
+# brackets inside them and escaped quotes are ignored.
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.DOTALL)
+
+
+def _check_text_depth(text: str) -> None:
+    """Reject deep nesting before parsing.
+
+    The json module recurses in C, and how it fails on very deep input differs
+    between Python versions (RecursionError or a misleading syntax error). A
+    linear scan of the text gives the same answer everywhere. Counting
+    brackets also covers values hidden by duplicate keys.
+    """
+    depth = 0
+    for match in _TOKEN.finditer(text):
+        char = match.group()
+        if char in "[{":
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                _fail_read(f"nesting depth exceeds maximum ({MAX_JSON_DEPTH})")
+        elif char in "]}":
+            depth = max(depth - 1, 0)
 
 
 def _duplicate_key_issues(
@@ -136,6 +149,7 @@ def _duplicate_key_issues(
 
 def read_object(path: str | Path) -> dict[str, Any]:
     text = _read_utf8_text(Path(path))
+    _check_text_depth(text)
     tracker = _ObjectTracker()
     try:
         data = json.loads(
@@ -143,12 +157,9 @@ def read_object(path: str | Path) -> dict[str, Any]:
             object_pairs_hook=tracker.hook,
             parse_int=_parse_int,
         )
-    except RecursionError as e:
-        _fail_read("maximum JSON nesting depth exceeded", e)
     except ValueError as e:
         _fail_read(str(e), e)
 
-    _check_depth(data, tracker.shadowed)
     if not isinstance(data, dict):
         issue = Diagnostic("", "KF103", "Expected a JSON object")
         raise SchemaValidationError(diagnostics=(issue,))
