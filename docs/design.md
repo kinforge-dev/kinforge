@@ -245,3 +245,5 @@ and pose values contain tuples, so reusing a template cannot couple later
 edits to existing placements.
 
 See [pose and transform conventions](transforms.md) for composition order and units.
+
+See [reproducible build outputs](build-outputs.md) for byte comparisons and failure recovery.
