@@ -103,8 +103,18 @@ configuration can disable, re-grade or suppress. Match both families with
 | KFL504 | Warning | A body has no collision geometry |
 | KFL505 | Error | The child of a movable joint has zero mass |
 | KFL506 | Warning | A frame and a body in the same namespace differ only in case |
+| KFL507 | Warning | Mass over the collision (else visual) primitive volume gives a density outside `min_density` to `max_density`, default 50 to 25000 kg/m3. Meshes and massless bodies are skipped |
+| KFL508 | Warning | A box, sphere or cylinder has a scale other than (1, 1, 1); both exporters ignore it |
+| KFL509 | Warning | A mesh scale has a zero or negative component |
+| KFL510 | Warning | Visual and collision primitives on one body differ in axis-aligned extent by more than `max_extent_ratio`, default 1.5. Meshes are skipped because their bounds are unavailable |
 
-All six rules are enabled by default. A caller can pass an already parsed
+All ten rules are enabled by default. Every finding states the measured value
+and the threshold it was compared with. KFL507 and KFL510 take numeric
+`options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
+anything else in `options` is a `KF106` error. Intentional simplified proxies are
+the reason to use a scoped suppression with a `reason`. These rules measure the
+compiled model, where a primitive is centred on its link origin; they take no
+inertia and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml

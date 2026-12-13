@@ -267,14 +267,14 @@ def test_suppressing_a_disabled_rule_is_not_stale(model):
     }
     report = run_rules(model, config)
     assert report.findings == ()
-    assert report.rules_evaluated == 5
+    assert report.rules_evaluated == 9
 
 
 def test_report_json_shape(model):
     strip(model)
     data = json.loads(run_rules(model).to_json())
     assert list(data) == sorted(data) == ["findings", "rules_evaluated", "version"]
-    assert data["version"] == 1 and data["rules_evaluated"] == 6
+    assert data["version"] == 1 and data["rules_evaluated"] == 10
     assert {"code", "message", "pointer", "related", "remedy", "severity"} <= set(
         data["findings"][0]
     )

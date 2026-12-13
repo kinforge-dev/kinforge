@@ -545,14 +545,14 @@ class TestLintSubprocess:
     def test_clean_model_exits_zero(self):
         r = run_cli("lint", str(DUAL_ARM))
         assert (r.returncode, r.stderr) == (0, "")
-        assert r.stdout == "6 rules evaluated, 0 findings\n"
+        assert r.stdout == "10 rules evaluated, 0 findings\n"
 
     def test_clean_model_json(self):
         r = run_cli("lint", str(DUAL_ARM), "--format", "json")
         assert (r.returncode, r.stderr) == (0, "")
         assert json.loads(r.stdout) == {
             "version": 1,
-            "rules_evaluated": 6,
+            "rules_evaluated": 10,
             "findings": [],
         }
 
@@ -560,7 +560,7 @@ class TestLintSubprocess:
         r = run_cli("lint", str(IMPLICIT))
         assert r.returncode == 0 and r.stderr == ""
         assert "warning KFL504 /bodies/base" in r.stdout
-        assert r.stdout.endswith("6 rules evaluated, 1 findings\n")
+        assert r.stdout.endswith("10 rules evaluated, 1 findings\n")
 
     def test_warnings_as_errors_exit_one(self):
         r = run_cli("lint", str(IMPLICIT), "--warnings-as-errors")

@@ -8,7 +8,7 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
-from math import hypot, isclose
+from math import hypot, isclose, isfinite
 from os import PathLike
 from pathlib import Path
 from types import MappingProxyType
@@ -16,9 +16,10 @@ from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.errors import Diagnostic, SchemaValidationError, pointer
+from kinforge.lint import physical
 
 Severity = Literal["warning", "error"]
-Check = Callable[[CompiledModel], Iterable[Diagnostic]]
+Check = Callable[..., Iterable[Diagnostic]]
 Match = tuple[str, str, str]
 
 
@@ -31,6 +32,7 @@ class Rule:
     summary: str
     fix: str
     check: Check
+    options: Mapping[str, float] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -75,9 +77,12 @@ def _rule(
     severity: Severity,
     summary: str,
     fix: str,
-    matches: Callable[[CompiledModel], Iterable[Match]],
+    matches: Callable[..., Iterable[Match]],
+    options: Mapping[str, float] | None = None,
 ) -> Rule:
-    def check(model: CompiledModel) -> Iterator[Diagnostic]:
+    def check(
+        model: CompiledModel, overrides: Mapping[str, float] | None = None
+    ) -> Iterator[Diagnostic]:
         sources = {}
         for instance in model.instances.values():
             if instance.sources:
@@ -85,7 +90,12 @@ def _rule(
                 for key, source in instance.sources.items():
                     if key != "instance":
                         sources[key] = (source, placement)
-        for kind, key, message in matches(model):
+        found = (
+            matches(model)
+            if options is None
+            else matches(model, {**options, **(overrides or {})})
+        )
+        for kind, key, message in found:
             flat = pointer(kind, key)
             source, placement = sources.get(f"{kind}/{key}", (flat, None))
             related = tuple(
@@ -95,7 +105,9 @@ def _rule(
             )
             yield Diagnostic(source, code, message, related, fix, severity)
 
-    return Rule(code, severity, summary, fix, check)
+    return Rule(
+        code, severity, summary, fix, check, MappingProxyType(dict(options or {}))
+    )
 
 
 def _missing_mass(model: CompiledModel) -> Iterator[Match]:
@@ -199,6 +211,36 @@ RULES: Mapping[str, Rule] = MappingProxyType(
                 "Rename the frame or body to a distinct name.",
                 _case_only_frame_name,
             ),
+            _rule(
+                "KFL507",
+                "warning",
+                "Mass and primitive volume imply an implausible density.",
+                "Check the mass or the size, or suppress with a reason for a proxy.",
+                physical.implausible_density,
+                physical.DENSITY_OPTIONS,
+            ),
+            _rule(
+                "KFL508",
+                "warning",
+                "A scale on a box, sphere or cylinder is ignored by both exporters.",
+                "Fold the scale into the size, radius or length.",
+                physical.ignored_primitive_scale,
+            ),
+            _rule(
+                "KFL509",
+                "warning",
+                "A mesh scale with a zero or negative component collapses or mirrors it.",
+                "Use a positive scale on every axis.",
+                physical.degenerate_mesh_scale,
+            ),
+            _rule(
+                "KFL510",
+                "warning",
+                "Visual and collision geometry differ in extent on the same body.",
+                "Align the two geometries, or suppress with a reason for a proxy.",
+                physical.mismatched_visual_collision,
+                physical.EXTENT_OPTIONS,
+            ),
         )
     }
 )
@@ -225,7 +267,9 @@ class _Suppression:
         )
 
 
-def _rule_options(config: object) -> dict[str, tuple[bool, Severity]]:
+def _rule_options(
+    config: object,
+) -> dict[str, tuple[bool, Severity, dict[str, float]]]:
     if not isinstance(config, Mapping):
         raise _bad_config("/rules", "Lint rules must be a mapping")
     options = {}
@@ -237,10 +281,11 @@ def _rule_options(config: object) -> dict[str, tuple[bool, Severity]]:
         if not isinstance(settings, Mapping) or settings.keys() - {
             "enabled",
             "severity",
+            "options",
         }:
             raise _bad_config(
                 pointer("rules", code),
-                f"Expected enabled and/or severity settings for {code}",
+                f"Expected enabled, severity and/or options settings for {code}",
             )
         enabled = settings.get("enabled", True)
         severity = settings.get("severity", RULES[code].default_severity)
@@ -249,8 +294,32 @@ def _rule_options(config: object) -> dict[str, tuple[bool, Severity]]:
                 pointer("rules", code),
                 f"Expected boolean enabled and warning or error severity for {code}",
             )
-        options[code] = (enabled, severity)
+        options[code] = (enabled, severity, _thresholds(code, settings))
     return options
+
+
+def _thresholds(code: str, settings: Mapping[str, object]) -> dict[str, float]:
+    """Validate a rule's ``options`` against the thresholds it declares."""
+    given = settings.get("options", {})
+    where = pointer("rules", code, "options")
+    if not isinstance(given, Mapping) or given.keys() - RULES[code].options.keys():
+        known = ", ".join(sorted(RULES[code].options)) or "none"
+        raise _bad_config(where, f"Options for {code} must be a mapping of: {known}")
+    for name, value in given.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not isfinite(value)
+            or value <= 0
+        ):
+            raise _bad_config(
+                pointer("rules", code, "options", name),
+                f"Option {name!r} of {code} must be a positive finite number",
+            )
+    merged = {**RULES[code].options, **given}
+    if merged.get("min_density", 0) > merged.get("max_density", float("inf")):
+        raise _bad_config(where, f"min_density must not exceed max_density for {code}")
+    return {k: float(v) for k, v in given.items()}
 
 
 def _suppressions(config: object) -> list[_Suppression]:
@@ -290,7 +359,7 @@ def run_rules(
 ) -> LintReport:
     """Evaluate enabled rules and return findings in Diagnostic sort order.
 
-    Config accepts a `rules` mapping of codes to enabled/severity overrides and
+    Config accepts a `rules` mapping of codes to enabled/severity/options overrides and
     a `suppressions` list of code, selector and reason mappings. A selector may
     be a flattened entity key, its JSON pointer, the placement source pointer or
     an instance name.
@@ -313,12 +382,14 @@ def run_rules(
     evaluated = 0
     findings = []
     for code, rule in RULES.items():
-        enabled, severity = options.get(code, (True, rule.default_severity))
+        enabled, severity, overrides = options.get(
+            code, (True, rule.default_severity, {})
+        )
         if not enabled:
             disabled.add(code)
         else:
             evaluated += 1
-            for finding in rule.check(model):
+            for finding in rule.check(model, overrides):
                 matches = {
                     i
                     for i, suppression in enumerate(suppressions)
