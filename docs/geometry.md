@@ -73,6 +73,8 @@ for penetration depth.
   over random rotated pairs. `exact=False` marks a solver that stopped before
   its tolerance: a separated `distance_m` is then an upper bound on the gap, and
   a penetrating one a lower bound on the depth.
+  Witness points on curved rims are accurate to about `1e-7` m, looser than the
+  distance itself.
 - **Unavailable.** Meshes, scaled primitives, bodies without geometry and
   unknown bodies return `status="unavailable"` with a `reason` and no distance.
   `shortfall_m(minimum_m)` returns `None` for them, so they can never be read
