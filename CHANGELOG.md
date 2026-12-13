@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Licence file:** `LICENSE` now holds the full, unmodified Apache License 2.0 text (it previously held only the short notice under the name `License`), so GitHub and package tools recognise the licence. A new `NOTICE` file carries the copyright line (Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors). Wheels and source distributions ship both.
+
 ### Added
 
 - **Inertial export (#31):** a body `inertial` is written by both exporters: SDF `<inertial>` with `<pose>` (centre of mass), `<mass>` and `<inertia>`; URDF `<inertial>` with `<origin>`, `<mass>` and `<inertia>`, tensor in the axes of the centre-of-mass frame. A mass-only body keeps its legacy SDF `<mass>`; in URDF, where urdfdom rejects an `<inertial>` without `<inertia>`, it gets an approximate uniform-density tensor derived from its single primitive collision (else visual) geometry (`kinforge.model.inertia.derive_uniform`; a cylinder's centre is at `length / 2` on +Z), or no `<inertial>` when it has none. New preflight finding `KF414` reports both. **Changed output:** the five URDF goldens (`implicit.urdf`, `simple_arm.urdf`, `industrial_arm.urdf`, `two_arms.arm1.urdf`, `two_arms.arm2.urdf`) no longer contain `<inertial><mass/></inertial>`; every body with a primitive geometry now has an `<origin>` and `<inertia>`, and `implicit.urdf` (no geometry) has none. SDF goldens are unchanged. `KF407` no longer fires for a body that has an `inertial` but no `mass`.
