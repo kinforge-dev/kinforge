@@ -57,7 +57,7 @@ _SHELLS = ("bash", "zsh")
 def _compile_file(path: str) -> CompiledModel:
     """Load and compile a document; shared by every command that needs a model."""
     doc = load_document(path)
-    if getattr(doc, "version", None) == "1.0":
+    if getattr(doc, "version", None) in ("1.0", "1.1"):
         logger.debug("Compiling v1 document")
         return compile_v1(doc)  # type: ignore[arg-type]
     logger.debug("Compiling v0 document")
@@ -264,6 +264,77 @@ def _run_completion(args) -> int:
     return EXIT_OK
 
 
+# --- migrate ----------------------------------------------------------------
+
+
+def _add_migrate(sub) -> None:
+    m = sub.add_parser(
+        "migrate", help="Migrate a JSON model to schema 1.0", parents=[_common()]
+    )
+    m.add_argument("input", metavar="FILE", help="Input JSON file")
+    m.add_argument("--to", default="1.0", help="Target schema version (default: 1.0)")
+    destination = m.add_mutually_exclusive_group()
+    destination.add_argument("--out", metavar="OUT", help="Write to a separate file")
+    destination.add_argument(
+        "--in-place", action="store_true", help="Replace the input file"
+    )
+    m.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 if migration is needed, without writing",
+    )
+    m.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Format of the migration report on stderr",
+    )
+    m.set_defaults(func=_run_migrate)
+
+
+def _run_migrate(args) -> int:
+    import json
+    from dataclasses import asdict
+
+    from kinforge.migrate import migrate
+    from kinforge.parser.loader import read_object
+
+    source = Path(args.input)
+    try:
+        document, changes = migrate(read_object(source), args.to)
+        if not args.check:
+            payload = json.dumps(document, indent=2, allow_nan=False) + "\n"
+            if args.in_place:
+                if changes:
+                    write_artifacts({source: payload.encode("utf-8")})
+            elif args.out is not None:
+                write_artifacts(
+                    {Path(args.out): payload.encode("utf-8")}, source=source
+                )
+            else:
+                sys.stdout.write(payload)
+    except KinforgeError as exc:
+        if args.format != "json":
+            raise
+        report = (
+            exc.to_json() if exc.diagnostics else json.dumps([{"message": str(exc)}])
+        )
+        print(report, file=sys.stderr)
+        return EXIT_INVALID
+
+    if args.format == "json":
+        print(json.dumps([asdict(change) for change in changes]), file=sys.stderr)
+    elif changes:
+        for change in changes:
+            print(
+                f"{change.pointer}: {change.before!r} → {change.after!r}",
+                file=sys.stderr,
+            )
+    else:
+        print("No migration needed.", file=sys.stderr)
+    return EXIT_INVALID if args.check and changes else EXIT_OK
+
+
 # --- plumbing --------------------------------------------------------------
 
 SUBCOMMANDS: Sequence[Callable] = (
@@ -272,6 +343,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_inspect,
     _add_init,
     _add_completion,
+    _add_migrate,
 )
 
 

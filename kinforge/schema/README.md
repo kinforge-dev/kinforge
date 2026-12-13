@@ -18,6 +18,7 @@ Kinforge schemas are designed to be:
 
 - `v0.json` — Kinforge schema version `0.1` (initial public draft)
 - `v1.json` — version `1.0`, including per-instance joint defaults
+- `v1.1.json` — version `1.1`, adding optional body `inertial` and instance `static`
 
 See the [compatibility matrix](../../docs/schema.md#schema-and-runtime-compatibility)
 for the runtime rules and offline checks.
