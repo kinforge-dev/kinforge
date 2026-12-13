@@ -4,6 +4,7 @@ from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
+from kinforge.exporters.capabilities import log_findings, preflight
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
 from kinforge.model.joint import Joint
@@ -71,6 +72,7 @@ def export_urdf(model: CompiledModel, out_path: str, robot_name: str = "robot") 
 
 def render_urdf(model: CompiledModel, robot_name: str = "robot") -> bytes:
     model.validate()
+    log_findings(preflight(model, "urdf"))
     robot = Element("robot", name=robot_name)
 
     for name, body in sorted_items(dict(model.bodies)):
