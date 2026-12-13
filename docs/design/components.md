@@ -74,11 +74,24 @@ default is required.
 Anywhere the model takes a number, a component file may write
 `{"param": "<name>", "scale": s, "offset": o}` (`scale` default 1, `offset` default
 0, both finite numbers). The value is `bound * s + o`. That is the whole language:
-no arithmetic between parameters, no conditionals, no strings. A reference must
-name a declared `length`, `angle` or `integer` parameter and replaces the number
-before the model is validated, so every validation error keeps the pointer of the
-component file. `boolean` parameters are recorded and bound; they are consumed by
-#48 (`if`/repeat guards), not by number positions.
+no arithmetic between parameters, no conditionals, no strings. The reference
+replaces the number before the model is validated, so every validation error keeps
+the pointer of the component file.
+
+A reference must match the **kind of the position** it fills, which is what makes
+the parameters typed:
+
+| Kind | Positions | Parameter `type` |
+| --- | --- | --- |
+| length | `xyz` of poses and joint origins, geometry `size`, `radius`, `length`, prismatic joint limits | `length` |
+| angle | `rpy`, revolute joint limits | `angle` |
+| count | none yet (`repeat.count` in #48) | `integer` |
+| none | `mass`, `inertial`, joint `axis`, mesh `scale`, `scale` and `offset` of a reference | not allowed |
+
+A mismatch (a `length` in `rpy`, an `angle` in `size`, any reference in a "none"
+position) is KF216, and `scale` stays dimensionless. `boolean` parameters are
+recorded and bound; #48 consumes them (`if` and repeat guards), not number
+positions.
 
 ## Referencing components from a 1.1 document
 
@@ -103,8 +116,9 @@ component file. `boolean` parameters are recorded and bound; they are consumed b
   keys are joint names local to the component; `parameters` is for parameters only,
   so placement state and design parameters stay separate.
 - `path` is relative to the document's directory, uses `/`, and must stay inside
-  that directory tree after resolving symlinks. Absolute paths, drive letters,
-  URL schemes and `..` that escapes are errors. The file is read once per run.
+  that directory tree after resolving symlinks (the same confinement rule and
+  helper as the asset resolver of #50: resolve against the owner, reject absolute
+  paths, drive letters, URL schemes and escapes). The file is read once.
 - `model` and `assemblies` of the document keep working; the two forms can mix in
   one document.
 
@@ -118,27 +132,51 @@ override (`/instances/0/parameters/length`) or of the default
 (`parts/conveyor.component.json#/parameters/length/default`). The compiled
 instance carries `component` (`"conveyor@1"`) and `parameters` (name to value).
 
+## Loading: components are resolved when the document is loaded
+
+`load_document(path)` reads every declared component file once, validates its shape
+(strict model, parameter declarations, ports, substitution references) and keeps the
+parsed definitions on the document together with each file's relative POSIX path
+and the SHA-256 of the bytes it read. `parse_object(data, *, base_dir=None)` takes
+the directory explicitly; a document that declares components and gets no
+`base_dir` fails with KF210 ("cannot read component files without a base
+directory"), a document without components never needs one. Because the definitions
+travel with the document, **compile needs no path**: `api.compile`, the CLI,
+`migrate`, `diff`, `lint`, `inspect`, the assertions and the viewer are unchanged.
+`kinforge migrate` copies a 1.1 document with components as it copies any other.
+This is the same owner-path mechanism #50 plans (a loaded document knows its source),
+and #51 walks one list.
+
 ## Lowering and name scoping
 
 `bind_parameters(doc)` yields one `BoundComponent` per component placement;
 lowering turns it into the same objects the assembly path uses: body, joint and
 frame templates built from the substituted model, plus one `Assembly`. These
 templates are **per placement**, so two `conveyor` placements with different
-lengths never clash even though both define `frame`. Instantiation reuses
-`_instantiate_assembly` with those templates, so the compiled keys follow the
-existing rule `namespace/local` (`belt_a/frame`, `belt_a/in_port`), duplicate keys
+lengths never clash even though both define `frame`. `_expand` is refactored once to look up templates **per placement**: an assembly
+placement gets the document's global tables, a component placement gets its bound
+tables, and both go through `_instantiate_assembly`. There is no parallel
+`compile_v11`; the refactor is behaviour-preserving for 0.1 and 1.0. The compiled keys
+follow the existing rule `namespace/local` (`belt_a/frame`, `belt_a/in_port`), duplicate keys
 are caught by `_reserve_names` (KF301 and KF303), and the document-level `model`
 templates are untouched. Component-local names are checked with the same
-identity rules (KF204, KF205, reserved `__fixed`) per file. The v0 re-validation of
-`compile_v1` is bypassed for components (a `compile_v11` path), so diagnostics point
-at the author's files, not at a v0-shaped copy.
+identity rules (KF204, KF205, reserved `__fixed`) per file. Two validators that assume
+assemblies get a component branch: the 1.x reference check validates a placement's
+`initial_joints` against the *bound component's* joints (not the document's
+`model.joints`), and the v0 instance check accepts `component` placements. Component
+members are validated as their own small model, so diagnostics point at the
+author's files, not at a v0-shaped copy.
 
 ## Diagnostics
 
 Pointers are RFC 6901 pointers into the file that contains the error. For any file
 other than the root document the pointer is prefixed with the document-relative
 path and `#`: `parts/conveyor.component.json#/model/bodies/0/mass`. Root pointers
-stay unchanged, so existing outputs do not move. `related` points from an override
+stay unchanged, so existing outputs do not move. This extends the documented
+meaning of `Diagnostic.pointer` (a pointer into the source) instead of adding a field
+that would change every diagnostic's JSON; `docs/diagnostics.md` records the
+convention and consumers that split pointers (the lint selectors, `_owned`, the
+review package) are checked in the implementation. `related` points from an override
 to its declaration and from a substituted field to the binding that produced it.
 
 New codes (KF2xx input and reference; the next free numbers):
@@ -146,13 +184,13 @@ New codes (KF2xx input and reference; the next free numbers):
 | Code | Meaning |
 | --- | --- |
 | KF209 | `component` reference is malformed or names no declared (`name@version`) component; or a placement has both or neither of `assembly` and `component`; or `parameters` is used with `assembly` |
-| KF210 | A component file cannot be used: missing, unreadable, not JSON or wrong `format` (wraps KF101 and KF103 with the file prefix) |
+| KF210 | A component file is missing or unreadable, or components are declared without a base directory. A component file that is not JSON or violates its schema keeps KF101 and KF103, with the file prefix on the pointer |
 | KF211 | Declared `name` or `version` differs from the file, or the path is absolute, escapes the document tree or uses a scheme |
 | KF212 | Override names an undeclared parameter |
 | KF213 | Override has the wrong type (fractional integer, boolean for a number, number for a boolean) |
 | KF214 | Override or default is outside the declared bounds, or a default violates its own bounds |
 | KF215 | A required parameter has no override and no default |
-| KF216 | Invalid parameter declaration (unknown type, missing or wrong `unit`, bounds out of order) or invalid `{"param": ...}` reference (undeclared, boolean, bad `scale` or `offset`) |
+| KF216 | Invalid parameter declaration (unknown type, missing or wrong `unit`, bounds out of order) or invalid `{"param": ...}` reference (undeclared, boolean, wrong kind for its position, bad `scale` or `offset`) |
 
 Expansion failures after binding reuse the existing KF2xx and KF3xx codes at the
 component file's pointer.
@@ -166,12 +204,14 @@ component file's pointer.
   unreleased) with its digest updated in the compatibility test, and the component
   file has its own editor schema, `kinforge/schema/component-v1.json`. Both are
   packaged and covered by the same accepts-and-rejects corpus as the runtime.
-- `parse_object` stays a pure parse. `load_document(path)` remembers the document
-  path; compiling a document with components needs it (or an explicit `base_dir`).
-  Without one the compile fails with KF209 instead of guessing a directory.
-- `kinforge diff`, `impact`, `lint` and the viewer treat a component placement via
-  its compiled objects; comparing `component` and `parameters` themselves is a
-  follow-up (the same gap as `inertial` and `static` today).
+- **`diff` and `impact` are in scope.** Without them a parameter edit (`length` 2 to 5)
+  would move `belt_a/out_port` with no direct change and no cause, breaking the rule
+  that every impact cites one. `_compare_instance` compares `component` and
+  `parameters/<name>` (units from the declaration), a `component` change record is
+  added per declared (`name`, `version`) whose file SHA-256 differs, and `impact`
+  seeds the instance root of every placement of that component. Comparing *what* in
+  a component file changed is a follow-up; the digest record is the cause for now.
+- `lint` and the viewer use the compiled objects and need no change.
 
 ## How it composes
 
@@ -206,3 +246,31 @@ component file's pointer.
 - **Name mangling of component templates into the global template table.** Produces
   keys like `belt_a/conveyor_ab12/frame` and a hash in every name; per-placement
   template tables keep keys stable.
+
+## Tests, examples and consumers
+
+`examples/conveyor_component.json` with `examples/parts/conveyor.component.json`
+(the file is in a subdirectory so the `examples/*.json` globs only see documents).
+Those globs are consumers to check: the CI "compile every example" loop (the example
+must build to SDF), `tests/test_migrate.py` (1.1 documents migrate with target 1.1),
+`tests/test_inertial_export.py`, `tests/test_schema_1_1.py` and the lint sweep.
+Acceptance rows: length override 5.0 m gives an effective binding of 5.0 m with
+source `override`; a fractional roller count is rejected at the override with the
+expected integer type; no override uses the default or reports the missing required
+parameter. Also: bool for integer and for length, unknown parameter, version and path
+errors, a goldens-unchanged check and strict `StrictInt`/number checks (pydantic
+`StrictFloat` accepts the integer `5` and rejects `true`; `StrictInt` rejects `5.0`).
+
+## Decisions for the lead
+
+1. Components live in **local files** (as instructed) instead of the inline
+   `components` objects the issue sketches; the related pointer becomes
+   `parts/conveyor.component.json#/parameters/length`.
+2. **`scale` and `offset`** on a reference, or plain substitution only? The affine form
+   is what ports at +-length/2 need; plain substitution is the minimal alternative.
+3. **`v1.1.json` is extended in place** (1.1 is unreleased; its digest changes);
+   #48 and #49 edit the same file, so they land one at a time.
+4. **One assembly per component** and **exact version equality**.
+5. **Reserve KF209 to KF216** (taken from `docs/diagnostics.md` on master; the open
+   asset PR #142 uses KF106 to KF109, lint #143 also uses KF106 and should be
+   reconciled separately).
