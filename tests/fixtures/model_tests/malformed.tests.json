@@ -1,0 +1,8 @@
+{
+  "version": "1.0",
+  "model": "../../../examples/dual_arm.json",
+  "units": {"length": "m", "angle": "rad", "mass": "kg"},
+  "tests": [
+    {"name": "Missing expectation", "assertion": "pose", "subject": "right/marker"}
+  ]
+}

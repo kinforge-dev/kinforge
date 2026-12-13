@@ -249,3 +249,19 @@ def test_a_diff_with_changes_that_have_no_unit_still_renders_json():
         ).to_json()
     )
     assert data["units"] == {"kg": "kilogram", "m": "metre", "rad": "radian"}
+
+
+def test_a_component_file_can_give_effort_and_velocity(tmp_path):
+    import shutil
+
+    shutil.copytree(ROOT / "examples/parts", tmp_path / "parts")
+    shutil.copy(ROOT / "examples/conveyor_component.json", tmp_path / "doc.json")
+    part = tmp_path / "parts/conveyor.component.json"
+    data = json.loads(part.read_text(encoding="utf-8"))
+    data["model"]["joints"][0]["limits"].update(effort=9.0, velocity=1.5)
+    part.write_text(json.dumps(data), encoding="utf-8")
+    model = api.compile(api.load(tmp_path / "doc.json"))
+    for belt in ("belt_a", "belt_b"):
+        limits = model.joints[f"{belt}/end_roller_joint"].limits
+        assert (limits.lower, limits.upper) == (-3.14, 3.14)
+        assert (limits.effort, limits.velocity) == (9.0, 1.5)

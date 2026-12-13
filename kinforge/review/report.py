@@ -190,14 +190,17 @@ def _derived_line(row: Impact, result: ImpactResult, units: Units) -> str:
     return "  ".join(parts)
 
 
-def _escape(text: str) -> str:
+def escape_markdown(text: str) -> str:
+    """Escape a name, path or message for a Markdown table cell or heading."""
     text = text.replace("\n", " ").replace("\r", " ")
     return "".join("\\" + c if c in _MARKDOWN_SPECIAL else c for c in text)
 
 
 def _table(header: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> list[str]:
     lines = ["| " + " | ".join(header) + " |", "|" + " --- |" * len(header)]
-    lines += ["| " + " | ".join(_escape(cell) for cell in row) + " |" for row in rows]
+    lines += [
+        "| " + " | ".join(escape_markdown(cell) for cell in row) + " |" for row in rows
+    ]
     return lines
 
 
@@ -207,10 +210,16 @@ def render_markdown(
     *,
     units: Units = "m",
     limit: Optional[int] = DEFAULT_LIMIT,
+    heading: int = 2,
 ) -> str:
-    """Markdown report for pull request comments."""
+    """Markdown report for pull request comments.
+
+    ``heading`` is the level of the title; sections are one level deeper, so a
+    caller can nest several reports under its own heading.
+    """
+    top, sub = "#" * heading, "#" * (heading + 1)
     lines = [
-        "## Kinforge diff",
+        f"{top} Kinforge diff",
         "",
         f"{_counts(diff, impact)} (lengths in {units}).",
         "",
@@ -224,7 +233,7 @@ def render_markdown(
             field, text, pointer = _change_cells(change, units)
             rows.append((change.kind, change.identity, change.op, field, text, pointer))
         direct = ("Kind", "Identity", "Op", "Field", "Before -> after", "Pointer")
-        lines += ["### Direct changes", ""] + _table(direct, rows) + [""]
+        lines += [f"{sub} Direct changes", ""] + _table(direct, rows) + [""]
     for name, impacts in groups:
         derived: list[tuple[str, ...]] = [
             (
@@ -237,12 +246,14 @@ def render_markdown(
             for i in impacts
         ]
         header = ("Entity", "Status", "Geometry", "State", "Causes")
-        lines += [f"### Derived motion: {_escape(name)}", ""] + _table(header, derived)
+        lines += [f"{sub} Derived motion: {escape_markdown(name)}", ""] + _table(
+            header, derived
+        )
         lines.append("")
     if omitted:
         lines += [_omitted(omitted), ""]
-    lines += [f"Note: {_escape(note)}" for note in impact.notes]
-    lines += [f"Coverage: {_escape(line)}" for line in _coverage_lines(diff)]
+    lines += [f"Note: {escape_markdown(note)}" for note in impact.notes]
+    lines += [f"Coverage: {escape_markdown(line)}" for line in _coverage_lines(diff)]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -258,6 +269,7 @@ def render_json(diff: DiffResult, impact: ImpactResult) -> str:
 
 __all__ = [
     "DEFAULT_LIMIT",
+    "escape_markdown",
     "is_partial",
     "render_json",
     "render_markdown",

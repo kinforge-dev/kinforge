@@ -44,3 +44,41 @@ In a local check with a 10 × 10 grid of warehouse carts, a 2 m spacing
 retained zero of 19,900 possible body pairs. A 0.01 m spacing retained
 19,800 pairs. The 100 excluded pairs in the dense grid were the directly
 connected cart and payload links.
+
+## Narrow-phase distance
+
+`kinforge.analysis.distance(model, a, b, mode=..., overrides=...)` returns the
+exact signed clearance between two bodies at one named configuration, and
+`pair_distances(model, margin=...)` runs it on the broad-phase candidates.
+There is no dependency: the query is a pure-Python GJK for separation and EPA
+for penetration depth.
+
+- **Shapes and placement.** Boxes, spheres and cylinders, placed with the same
+  rule as the bounds and both exporters: boxes and spheres are centred on the
+  link origin, and a cylinder starts at the link origin and extends along +Z.
+  Collision geometry is used, with a visual fallback.
+- **Result.** `DistanceResult(a, b, status, distance_m, tolerance_m, exact,
+  witness, reason)`. `distance_m` is the gap in metres when `separated`, within
+  `tolerance_m` of zero when `touching` (default `1e-9` m), and `-depth` when
+  `penetrating`. `witness` holds the closest world points on each body for a
+  separated pair.
+- **Accuracy.** Sphere queries are exact (a point core plus a radius).
+  Separation is certified: GJK stops when its own bound says the gap is within
+  `1e-10` m of the true value. The cylinder support point is built from the
+  link's X and Y axes, so it stays on the cylinder for every direction,
+  including ones almost parallel to its axis. Penetration depth is exact for
+  boxes and spheres, and for cylinders it matches closed forms to about `1e-9` m.
+  Randomized tests check sphere-versus-tilted-cylinder results against the
+  point-to-cylinder closed form in both argument orders, and `d(a, b) = d(b, a)`
+  over random rotated pairs. `exact=False` marks a solver that stopped before
+  its tolerance: a separated `distance_m` is then an upper bound on the gap, and
+  a penetrating one a lower bound on the depth.
+  Witness points on curved rims are accurate to about `1e-7` m, looser than the
+  distance itself.
+- **Unavailable.** Meshes, scaled primitives, bodies without geometry and
+  unknown bodies return `status="unavailable"` with a `reason` and no distance.
+  `shortfall_m(minimum_m)` returns `None` for them, so they can never be read
+  as a passing clearance check.
+- **Scope.** Every result and report says `"scope": "single configuration"`.
+  It says nothing about motion between configurations or about hardware.
+  Distances are in metres.
