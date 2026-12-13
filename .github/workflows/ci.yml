@@ -227,11 +227,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[test,viewer]"
+      - run: python -m pip install -e ".[test,viewer]" yourdfpy xacro
       - name: Run viewer tests, including the serve and export smoke tests
         # The main coverage floors omit viser_app.py; this run measures it.
         run: >
-          python -m pytest tests/test_viewer_scene.py -q -rs
+          python -m pytest tests/test_viewer_scene.py tests/test_viewer_urdf.py
+          tests/test_viewer_roundtrip.py -q -rs
           --cov=kinforge.viewer --cov-config=.github/coveragerc-viewer
           --cov-report=term-missing --cov-fail-under=90
 
