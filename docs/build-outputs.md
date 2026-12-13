@@ -75,7 +75,8 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Limits lower and upper | `<limit lower upper>` | none; a joint without limits gets no `<limit>` (KF410) |
 | Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
-| Body mass | `<inertial><mass>` | No `<inertia>` yet, which some URDF parsers reject |
+| Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
+| Body mass without an `inertial` | not written | The mass is dropped because urdfdom rejects an `<inertial>` without `<inertia>` (KF413) |
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
 | Geometry origin | no shift | SDF shifts some primitives (#33) |

@@ -60,11 +60,12 @@ pointers in tooling because human messages and remedies can change.
 | KF410 | URDF has no limit element for a joint without limits |
 | KF411 | A mesh URI uses a scheme the target does not resolve |
 | KF412 | The instance selected for URDF export is unknown |
+| KF413 | A body has a mass but no inertia tensor: SDF writes the mass alone, URDF writes no inertial element |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
 
-KF402 to KF411 come from `kinforge.exporters.capabilities.preflight`. They are
+KF402 to KF411 and KF413 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.

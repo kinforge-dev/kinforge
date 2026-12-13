@@ -28,6 +28,10 @@ Changing shoulder pitch from 0.7 to 0.25 changes only that JSON value.
   `two_arms.arm2.urdf`) is one connected tree. Placements are not written
   to URDF (#36).
 
+- URDF writes `<inertial>` only for a body with a schema 1.1 `inertial`
+  (origin, mass and inertia). A mass without a tensor is not written and is
+  reported as KF413 (#31); the URDF goldens contain no `<inertial>` for it.
+
 ## Deliberate updates
 
 Build only the affected case in a temporary directory. For example, from the

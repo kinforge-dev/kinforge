@@ -69,17 +69,17 @@ def test_implicit_model_keeps_local_names(tmp_path):
     assert model.bodies["base"].inertial.mass == 5.0
 
 
-def test_exporter_output_is_unchanged(tmp_path):
-    new = api.compile(api.load(write(tmp_path, dual_arm_11())))
+def test_static_does_not_change_exporter_output_and_inertial_only_adds_inertia(
+    tmp_path,
+):
+    # `static` is not exported yet, and `inertial` changes only the body that has it.
+    plain = dual_arm_11()
+    del plain["model"]["bodies"][0]["inertial"]
     old = api.compile(api.load(DUAL_ARM))
-    assert render_sdf(new) == render_sdf(old)
-    single = deepcopy(dual_arm_11())
-    single["instances"] = single["instances"][:1]
-    old_data = json.loads(DUAL_ARM.read_text())
-    old_data["instances"] = old_data["instances"][:1]
-    assert render_urdf(api.compile(api.load(write(tmp_path, single, "s.json")))) == (
-        render_urdf(api.compile(api.load(write(tmp_path, old_data, "o.json"))))
-    )
+    assert render_sdf(api.compile(api.load(write(tmp_path, plain)))) == render_sdf(old)
+    with_inertial = render_sdf(api.compile(api.load(write(tmp_path, dual_arm_11()))))
+    assert b"<ixx>0.02</ixx>" in with_inertial and b"<ixy>0.001</ixy>" in with_inertial
+    assert with_inertial != render_sdf(old)
 
 
 def test_every_entry_point_accepts_a_1_1_document(tmp_path, capsys):
@@ -87,7 +87,7 @@ def test_every_entry_point_accepts_a_1_1_document(tmp_path, capsys):
     assert main(["validate", str(path)]) == 0
     out = tmp_path / "cell.sdf"
     assert main(["build", str(path), "--out", str(out)]) == 0
-    assert out.read_bytes() == render_sdf(api.compile(api.load(DUAL_ARM)))
+    assert out.read_bytes() == render_sdf(api.compile(api.load(path)))
     model = api.compile(api.load(path))
     assert forward_kinematics(model, mode="zero").world["right/tool0"].translation == (
         pytest.approx((2, 0, 0.25))

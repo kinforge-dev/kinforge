@@ -13,6 +13,7 @@ from kinforge.errors import ExportError
 from kinforge.exporters.urdf import export_urdf, render_urdf, select_robot
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame, Pose
+from kinforge.model.inertia import Inertial
 from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.pose import Transform
 from kinforge.parser.loader import load_document
@@ -24,7 +25,7 @@ class TestExportURDF:
     def test_simple_robot(self, tmp_path):
         """Test export of simple robot."""
         out_path = tmp_path / "robot.urdf"
-        body = Body(name="base", mass=1.0)
+        body = Body(name="base", inertial=Inertial(1.0, 0.1, 0.1, 0.1))
         instance = CompiledInstance(name="robot", namespace=None, root_body="base")
         model = CompiledModel(
             bodies={"base": body},

@@ -89,11 +89,14 @@ def _in_scope(
         return findings
     own_pose = pointer("instances", selection.instance, "pose")
     resolved = {feature_code("several-instances"), feature_code("several-roots")}
+    inertia = feature_code("unknown-inertia")
+    owned = {pointer("bodies", key) for key in selection.bodies}
     return [
         f
         for f in findings
         if f.code not in resolved
         and (f.code != feature_code("instance-pose") or f.pointer == own_pose)
+        and (f.code != inertia or f.pointer in owned)
     ]
 
 
@@ -103,9 +106,29 @@ _LIMITED = ("revolute", "prismatic")
 def _emit_link(robot: Element, name: str, body: Body) -> None:
     link = SubElement(robot, "link", name=name)
 
-    if body.mass is not None:
+    # urdfdom rejects an <inertial> without <inertia>, so a mass alone is not
+    # written; capabilities.preflight reports the dropped mass (KF413).
+    spec = body.inertial
+    if spec is not None:
         inertial = SubElement(link, "inertial")
-        SubElement(inertial, "mass", value=number_str(body.mass))
+        pose = spec.com
+        SubElement(
+            inertial,
+            "origin",
+            xyz=xyz_str(pose.xyz if pose else None),
+            rpy=rpy_str(pose.rpy if pose else None),
+        )
+        SubElement(inertial, "mass", value=number_str(spec.mass))
+        SubElement(
+            inertial,
+            "inertia",
+            ixx=number_str(spec.ixx),
+            ixy=number_str(spec.ixy),
+            ixz=number_str(spec.ixz),
+            iyy=number_str(spec.iyy),
+            iyz=number_str(spec.iyz),
+            izz=number_str(spec.izz),
+        )
 
     if body.visual:
         vis = SubElement(link, "visual")

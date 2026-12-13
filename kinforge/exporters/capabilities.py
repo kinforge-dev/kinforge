@@ -150,6 +150,22 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Set a mass on the body.",
     ),
     _row(
+        "unknown-inertia",
+        "sdf",
+        _A,
+        "A body with a mass but no inertia tensor is written with the mass alone, "
+        "so the simulator chooses the inertia",
+        "Give the body an inertial (schema 1.1).",
+    ),
+    _row(
+        "unknown-inertia",
+        "urdf",
+        _A,
+        "urdfdom needs a tensor with the mass, so a body with a mass but no "
+        "inertia tensor gets no inertial element and its mass is dropped",
+        "Give the body an inertial (schema 1.1).",
+    ),
+    _row(
         "geometry-offset",
         "sdf",
         _T,
@@ -236,7 +252,13 @@ def _frames(model: CompiledModel, target: Target) -> Iterable[_Item]:
 
 def _missing_mass(model: CompiledModel, target: Target) -> Iterable[_Item]:
     for key, body in model.bodies.items():
-        if body.mass is None:
+        if body.mass is None and body.inertial is None:
+            yield _Item(pointer("bodies", key), f"body {key!r}")
+
+
+def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
+    for key, body in model.bodies.items():
+        if body.mass is not None and body.inertial is None:
             yield _Item(pointer("bodies", key), f"body {key!r}")
 
 
@@ -296,6 +318,7 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "limit-defaults": ("KF409", _limit_defaults),
     "unlimited-joint": ("KF410", _unlimited_joint),
     "mesh-uri": ("KF411", _mesh_uri),
+    "unknown-inertia": ("KF413", _unknown_inertia),
 }
 
 

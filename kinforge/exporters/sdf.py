@@ -266,13 +266,35 @@ def _emit_frames_as_links(
 
 
 def _emit_inertial(link: Element, body: Body) -> None:
-    """Emit inertial properties for a link."""
+    """Emit inertial properties for a link.
+
+    A body with an ``inertial`` gets its centre-of-mass ``<pose>``, ``<mass>``
+    and ``<inertia>``. The tensor is in the axes of that pose, as SDF expects.
+    A mass-only body keeps the legacy ``<mass>`` alone, and a body without a
+    mass gets 1.0 kg; capabilities.preflight reports both.
+    """
     inertial = SubElement(link, "inertial")
+    spec = body.inertial
+    if spec is None:
+        mass = body.mass if body.mass is not None else 1.0
+        SubElement(inertial, "mass").text = number_str(mass)
+        return
 
-    # A missing mass is reported by capabilities.preflight, not here.
-    mass = body.mass if body.mass is not None else 1.0
-
-    SubElement(inertial, "mass").text = number_str(mass)
+    pose = spec.com
+    SubElement(inertial, "pose").text = (
+        f"{xyz_str(pose.xyz if pose else None)} {rpy_str(pose.rpy if pose else None)}"
+    )
+    SubElement(inertial, "mass").text = number_str(spec.mass)
+    inertia = SubElement(inertial, "inertia")
+    for tag, value in (
+        ("ixx", spec.ixx),
+        ("ixy", spec.ixy),
+        ("ixz", spec.ixz),
+        ("iyy", spec.iyy),
+        ("iyz", spec.iyz),
+        ("izz", spec.izz),
+    ):
+        SubElement(inertia, tag).text = number_str(value)
 
 
 # ============================================================
