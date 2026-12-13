@@ -7,7 +7,7 @@
 [![CI](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml/badge.svg)](https://github.com/kinforge-dev/kinforge/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/kinforge)](https://pypi.org/project/kinforge/)
 [![Python 3.10–3.15](https://img.shields.io/badge/python-3.10--3.15-blue)](https://github.com/kinforge-dev/kinforge/blob/master/pyproject.toml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/License)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE)
 
 </div>
 
@@ -144,6 +144,8 @@ at `--limit` rows (default 50) and say how many were left out; `--format json`
 always holds every record, in metres and radians. Color is used only on a
 terminal with `NO_COLOR` unset.
 
+`kinforge lint` also exits 1 when an error-severity finding remains (with `--warnings-as-errors`, any finding). Then the report is on stdout; an invalid model or configuration exits 1 with an empty stdout and the diagnostic on stderr.
+
 ### Target capabilities
 
 SDF and URDF cannot represent every model exactly, for example a URDF has no
@@ -174,4 +176,4 @@ including when the model is invalid.
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/License).
+Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors. Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE); see also [NOTICE](https://github.com/kinforge-dev/kinforge/blob/master/NOTICE).

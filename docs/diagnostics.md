@@ -37,6 +37,8 @@ pointers in tooling because human messages and remedies can change.
 | KF107 | Mesh path escapes the input directory |
 | KF108 | Absolute mesh path is non-relocatable |
 | KF109 | Mesh URI requires an external resolver or has an unsupported form |
+
+| KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -92,7 +94,11 @@ constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 
 `kinforge.lint.run_rules(model, config)` evaluates a compiled model and
 returns a report with an evaluated rule count and sorted diagnostic findings.
-The `KFL5xx` range identifies optional lint diagnostics.
+The `KFL5xx` range is its own namespace for optional lint findings. It is
+separate from `KF1xx` to `KF4xx` on purpose: those codes are errors that no
+configuration can suppress, while `KFL` findings are advisories that a
+configuration can disable, re-grade or suppress. Match both families with
+`KF[L]?\d{3}`.
 
 | Code | Default severity | Meaning |
 | --- | --- | --- |
@@ -103,8 +109,18 @@ The `KFL5xx` range identifies optional lint diagnostics.
 | KFL504 | Warning | A body has no collision geometry |
 | KFL505 | Error | The child of a movable joint has zero mass |
 | KFL506 | Warning | A frame and a body in the same namespace differ only in case |
+| KFL507 | Warning | Mass over the collision (else visual) primitive volume gives a density outside `min_density` to `max_density`, default 50 to 25000 kg/m3. Meshes and massless bodies are skipped |
+| KFL508 | Warning | A box, sphere or cylinder has a scale other than (1, 1, 1); both exporters ignore it |
+| KFL509 | Warning | A mesh scale has a zero or negative component |
+| KFL510 | Warning | Visual and collision primitives on one body differ in axis-aligned extent by more than `max_extent_ratio`, default 1.5. Meshes are skipped because their bounds are unavailable |
 
-All six rules are enabled by default. A caller can pass an already parsed
+All ten rules are enabled by default. Every finding states the measured value
+and the threshold it was compared with. KFL507 and KFL510 take numeric
+`options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
+anything else in `options` is a `KF110` error. Intentional simplified proxies are
+the reason to use a scoped suppression with a `reason`. These rules measure the
+compiled model, where a primitive is centred on its link origin; they take no
+inertia and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml
@@ -120,7 +136,32 @@ selector = "left/base"
 reason = "This placement uses the SDF default mass."
 ```
 
-A selector can also use a finding's source pointer, flattened entity pointer,
+Run it from the command line with `kinforge lint FILE [--config FILE]
+[--format text|json] [--warnings-as-errors]`. The config file is the same
+mapping as JSON:
+
+```json
+{
+  "rules": {
+    "KFL501": {"severity": "error"},
+    "KFL504": {"enabled": false},
+    "KFL507": {"options": {"min_density": 100, "max_density": 9000}}
+  },
+  "suppressions": [
+    {"code": "KFL501", "selector": "left_arm", "reason": "Uses the SDF default mass"}
+  ]
+}
+```
+
+JSON output is `{"version": 1, "rules_evaluated": N, "findings": [...]}`, with
+findings in `Diagnostic` order. Exit 0 means no error-severity finding (or no
+finding at all with `--warnings-as-errors`), 1 means a remaining error or an
+invalid model or configuration (`KF110` for unknown rules and bad settings),
+2 a usage error and 3 an internal error. Compilation runs first, so
+`KF1xx` to `KF4xx` errors fail the command whatever the configuration says.
+
+Every suppression needs all three keys (`code`, `selector`, `reason`), and `options` goes inside the rule's own object. A selector can be an instance name, which covers everything that instance
+places, and can also use a finding's source pointer, flattened entity pointer,
 or placement pointer. A shared template pointer can match several placements.
 Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
 lint configuration.
