@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import forward_kinematics
@@ -17,21 +18,41 @@ from kinforge.parser.loader import load_document
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "tests/golden"
-SOURCES = {
-    "implicit": "tests/fixtures/implicit.json",
-    "industrial_arm": "examples/industrial_arm.json",
-    "simple_arm": "examples/simple_arm.json",
-    "two_arms": "tests/fixtures/two_arms.json",
+# golden stem -> (source document, instance exported as that URDF robot)
+SOURCES: dict[str, tuple[str, str | None]] = {
+    "implicit": ("tests/fixtures/implicit.json", None),
+    "industrial_arm": ("examples/industrial_arm.json", None),
+    "simple_arm": ("examples/simple_arm.json", None),
+    "two_arms.arm1": ("tests/fixtures/two_arms.json", "arm1"),
+    "two_arms.arm2": ("tests/fixtures/two_arms.json", "arm2"),
 }
+
+
+def _only_instance(model: CompiledModel, name: str) -> CompiledModel:
+    """The part of a multi-instance model that one URDF file describes."""
+    members = model.members_for(name)
+    bodies = set(members.bodies.values())
+    joints = set(members.joints.values())
+    frames = set(members.frames.values())
+    return CompiledModel(
+        bodies={k: v for k, v in model.bodies.items() if k in bodies},
+        joints={k: v for k, v in model.joints.items() if k in joints},
+        frames={k: v for k, v in model.frames.items() if k in frames},
+        instances={name: model.instances[name]},
+        version=model.version,
+    )
 
 
 @pytest.mark.parametrize("golden", sorted(GOLDEN.glob("*.urdf")), ids=lambda p: p.stem)
 def test_golden_round_trip(golden: Path) -> None:
     original = golden.read_bytes()
-    document = load_document(ROOT / SOURCES[golden.stem])
+    source, instance_name = SOURCES[golden.stem]
+    document = load_document(ROOT / source)
     expected = (
         compile_v0(document) if document.version == "0.1" else compile_v1(document)
     )
+    if instance_name is not None:
+        expected = _only_instance(expected, instance_name)
     result = read_urdf(golden, allow_partial=True)
     model, warnings = result.model, result.coverage
     assert result.source_sha256 == hashlib.sha256(original).hexdigest()

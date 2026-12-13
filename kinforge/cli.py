@@ -35,7 +35,7 @@ from kinforge.demo import FILES as DEMO_FILES
 from kinforge.errors import KinforgeError
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.sdf import render_sdf
-from kinforge.exporters.urdf import render_urdf
+from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.parser.loader import load_document
 from kinforge.review.query import inspect_model, render_text
 
@@ -45,6 +45,11 @@ EXIT_OK = 0
 EXIT_INVALID = 1
 EXIT_USAGE = 2  # raised by argparse itself
 EXIT_INTERNAL = 3
+
+
+class UsageError(Exception):
+    """An invalid combination of arguments found after parsing."""
+
 
 _SHELLS = ("bash", "zsh")
 
@@ -67,6 +72,11 @@ def _add_build(sub) -> None:
     b.add_argument("input", help="Input JSON file")
     b.add_argument("--out", required=True, help="Output file (.sdf or .urdf)")
     b.add_argument("--format", choices=["sdf", "urdf"], default=None)
+    b.add_argument(
+        "--instance",
+        default=None,
+        help="Instance to export as the URDF robot (required for several instances)",
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -75,15 +85,21 @@ def _run_build(args) -> int:
 
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
+    selection = None
     if fmt == "sdf":
+        if args.instance is not None:
+            raise UsageError("--instance applies only to URDF output")
         xml = render_sdf(compiled)
     elif fmt == "urdf":
-        xml = render_urdf(compiled, robot_name=out.stem)
+        selection = select_robot(compiled, args.instance)
+        xml = render_urdf(compiled, robot_name=out.stem, instance=selection.instance)
     else:
         raise KinforgeError(f"Unknown output format {fmt!r}")
 
     files = {}
     for name, inst in sorted(compiled.instances.items()):
+        if selection is not None and name != selection.instance:
+            continue
         if inst.initial_joints:
             sidecar = out.with_suffix(f".{name}.joint_states.json")
             files[sidecar] = state_bytes(inst.initial_joints)
@@ -296,6 +312,9 @@ def main(argv=None) -> int:
     logger.setLevel(logging.INFO)
     try:
         return args.func(args)
+    except UsageError as e:
+        logger.error(f"kinforge: error: {e}")
+        return EXIT_USAGE
     except KinforgeError as e:
         # The compiler wraps user-input ValueErrors, so a bare one is a bug.
         logger.error(f"❌ {e}")
