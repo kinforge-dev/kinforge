@@ -48,5 +48,9 @@ from defusedxml.ElementTree import parse
 assert parse("arm.sdf").find("model").get("name") == "arm1"
 assert json.loads(Path("arm.arm1.joint_states.json").read_text())["joint_2_shoulder_pitch"] == 0.7
 PY
+        # Keep base-install assertions above independent from test tooling.
+        python -m pip install "pytest>=7" "jsonschema>=4.18,<5"
+        cp "$root/tests/test_schema_compatibility.py" .
+        python -I -m pytest -q test_schema_compatibility.py
     )
 done

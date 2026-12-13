@@ -22,6 +22,55 @@ Breaking changes require a new major version.
 
 ---
 
+## Schema and runtime compatibility
+
+The Draft 7 files describe editor validation. The runtime models and compiler
+decide whether Kinforge can build a document. Choose by the literal version
+string before validating its contents. An unknown or missing version produces
+KF102 with no fallback.
+
+| Document | Editor schema | Runtime |
+| --- | --- | --- |
+| `0.1` | [v0.json](../kinforge/schema/v0.json) | [DocumentV0](../kinforge/parser/models_v0.py) |
+| `1.0` | [v1.json](../kinforge/schema/v1.json) with relative references to v0 | [DocumentV1](../kinforge/parser/models_v1.py), then [v0 validation during compilation](../kinforge/compiler/compiler_v1.py) |
+
+The [shared corpus](../tests/test_schema_compatibility.py) records the
+following legacy behavior. The body rows apply to both versions.
+
+| Input | Draft 7 | Runtime |
+| --- | --- | --- |
+| `"mass": 1` or a box with three dimensions | Accept | Accept |
+| Typo `"mas": 1` | Accept | Reject at `/model/bodies/0/mas` |
+| Box without size | Accept | Reject at `/model/bodies/0/visual` with the missing size requirement |
+| Two box dimensions or negative mass | Reject | Reject |
+| `"mass": "1"` or `"mass": null` | Reject | Coerce to 1.0 or treat as omitted |
+| `initial_joints` on a 0.1 instance | Accept as extra property | Reject |
+| 1.0 default for a declared joint, number / numeric string / null | Accept / reject / reject | Accept / coerce / reject |
+| 1.0 default for an unknown joint | Accept numeric value | Reject the reference with KF203 |
+
+A schema cannot verify that joint names exist in the model. This semantic
+check remains separate from the structure of the state map.
+
+### Reproduce offline
+
+With the test extra installed, run `python -m pytest tests/test_schema_compatibility.py`.
+It reads resources with `importlib.resources`, verifies SHA-256 digests from
+[ad68a30](https://github.com/kinforge-dev/kinforge/commit/ad68a308cf179fb67de5a96d86c975c5a12030d3)
+and registers both schema IDs without a network retriever. The original
+PyPI 1.1.1 wheel omitted those files. The [archive check](../scripts/check-distributions.sh)
+repeats this corpus outside the checkout against each installed distribution
+after checking base dependencies. Installation requires package index access.
+
+### Proposed future strict format
+
+Keep the released schema bytes unchanged. A future `2.0` could close object
+properties, require geometry-specific fields and reject coercion and explicit
+nulls consistently. This version is a proposal. Continue to use a supported
+version today. For documents that work across validators, replace
+`"mas": "5"` with `"mass": 5`, omit optional nulls, and give a box explicit
+dimensions such as `{"type": "box", "size": [0.3, 0.3, 0.1]}`. For joint
+defaults, use `"version": "1.0"` with numbers keyed by declared joint names.
+
 ## Top-Level Structure
 
 ```json
