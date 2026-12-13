@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Local components with typed parameters (#47):** a schema 1.1 document can declare `components` (a pinned `name`, `version` and relative `path`) and place one with `"component": "name@version"` and `parameters`. The component file (`kinforge.component/1`, schema `kinforge/schema/component-v1.json`) declares `length`, `angle`, `integer` and `boolean` parameters with defaults and bounds, a model whose numbers may reference them (`{"param": ..., "scale": ..., "offset": ...}`), one assembly and named ports. Bindings are strictly typed and record their source; each placement gets its own templates, so keys are `<namespace>/<local>`. New diagnostics KF209 to KF216; pointers into a component file read `<path>#<pointer>`. `load_document` reads the files, `parse_object` and `migrate` take `base_dir`, `diff` compares pins, file digests and parameter values, and `impact` attributes their motion. See `docs/design/components.md` and `examples/conveyor_component.json`. `0.1` and `1.0` documents and all goldens are unchanged.
 ### Fixed
 
 - **Licence file:** `LICENSE` now holds the full, unmodified Apache License 2.0 text (it previously held only the short notice under the name `License`), so GitHub and package tools recognise the licence. A new `NOTICE` file carries the copyright line (Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors). Wheels and source distributions ship both.
@@ -13,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - **libsdformat inertial pose conformance (#33):** the conformance test now parses each body's `inertial` through libsdformat and compares the mass, the centre-of-mass pose (also carried to the world frame through the link pose) and the tensor with the authored values at 1e-9, on the schema 1.1 inertial fixtures that have instances (offset and rotated centres of mass, products of inertia). The conformance fixtures are compiled through `kinforge.api`, so they accept schema 1.1.
+- **`kinforge inspect robot.urdf` and strict URDF import (#55):** `kinforge inspect` reads a pre-expanded `.urdf` file through `read_urdf` (coverage warnings on stderr; `--allow-partial` for joints outside the subset). **Changed behaviour:** `read_urdf` now refuses a `continuous`, `floating` or `planar` joint with a `KF104` error unless `allow_partial=True`, as several roots already did; with it they are warnings as before. `kinforge view` passes `allow_partial=True`. New fixture `tests/fixtures/urdf/partial_robot.urdf`.
+
+- **More physical lint rules (#40):** `KFL511` reports a box, sphere or cylinder extent below 1 mm or above 50 m (configurable `min_dimension` and `max_dimension`, measured in metres in the link frame); `KFL512` reports each mesh whose bounds are unavailable instead of skipping it silently; `KFL513` reports a body with mass and no authored `inertial` and is **off by default** (a rule can now set `default_enabled`). `kinforge lint` evaluates 12 rules by default.
+
 - **Pull request model review (#46):** `scripts/model_review.py BASE HEAD OUTDIR` summarizes the model changes between a merge base and a head as `summary.md`, `review.json` and `junit.xml`, reusing `compare`, `analyze` and the report renderers; an advisory read-only `model-review` CI job runs the base branch's copy and writes the job summary. `kinforge.review.report` exports `escape_markdown` and `render_markdown` takes a heading level.
 
 - **`kinforge test` (#42):** runs assertion suites (`*.tests.json`) against the models they reference, compiling each distinct model once, with text or JSON on stdout and `--junit PATH` / `--json PATH` report files (`kinforge/schema/test-report-v1.json`). Suites and tests run in sorted order, so output is byte-stable. `-k PATTERN` selects tests; `--allow-unknown` reports unknown outcomes as skipped; exit statuses: `1` invalid suite or model (wins), `5` an assertion failed, `6` no test collected (`--allow-empty` makes it `0`). `-0.0` is normalized in reports.

@@ -177,7 +177,9 @@ def test_rules_without_options_reject_them():
 
 
 def test_catalog_lists_the_new_rules():
-    assert {"KFL507", "KFL508", "KFL509", "KFL510"} <= RULES.keys()
+    assert {"KFL507", "KFL508", "KFL509", "KFL510", "KFL511", "KFL512", "KFL513"} <= (
+        RULES.keys()
+    )
     assert RULES["KFL507"].options == {"min_density": 50.0, "max_density": 25000.0}
 
 
@@ -186,7 +188,7 @@ def test_shipped_examples_have_no_physical_findings(path):
     model = api.compile(api.load(path))
     report = run_rules(model)
     assert report.findings == ()
-    assert report.rules_evaluated == len(RULES)
+    assert report.rules_evaluated == sum(r.default_enabled for r in RULES.values())
 
 
 def test_json_report_carries_the_measurements():
@@ -212,3 +214,108 @@ def test_a_body_with_an_inertial_and_no_mass_uses_the_inertial_mass():
     # the 1 m3 box with a 5 kg inertial has a density of 5 kg/m3
     (light,) = findings(with_inertial(5.0), "KFL507")
     assert "5 kg/m3" in light.message
+
+
+# --- KFL511 implausible dimension ---------------------------------------------
+
+
+def test_a_dimension_in_range_passes_including_the_limits():
+    for size in ([0.001, 1, 1], [50, 50, 50], [1, 1, 1]):
+        geometry = {"type": "box", "size": size}
+        assert findings(model_with([body(collision=geometry)]), "KFL511") == []
+
+
+SMALL_X = (
+    {"type": "box", "size": [0.0005, 1, 1]},
+    "x = 0.0005 m is below the limit 0.001 m",
+)
+BIG_Y = ({"type": "box", "size": [1, 51, 1]}, "y = 51 m is above the limit 50 m")
+BIG_SPHERE = ({"type": "sphere", "radius": 30}, "x = 60 m is above the limit 50 m")
+THIN_DISK = (
+    {"type": "cylinder", "radius": 0.2, "length": 0.0004},
+    "z = 0.0004 m is below the limit 0.001 m",
+)
+
+
+@pytest.mark.parametrize("geometry, phrase", [SMALL_X, BIG_Y, BIG_SPHERE, THIN_DISK])
+def test_implausible_dimension_reports_value_unit_threshold_and_frame(geometry, phrase):
+    (finding,) = findings(model_with([body(collision=geometry)]), "KFL511")
+    assert phrase in finding.message
+    assert f"collision {geometry['type']} extent" in finding.message
+    assert "link frame" in finding.message
+
+
+def test_dimension_visual_role_threshold_options_and_meshes():
+    tiny = {"type": "box", "size": [0.0005, 1, 1]}
+    assert (
+        "visual box" in findings(model_with([body(visual=tiny)]), "KFL511")[0].message
+    )
+    relaxed = {"rules": {"KFL511": {"options": {"min_dimension": 0.0001}}}}
+    assert findings(model_with([body(collision=tiny)]), "KFL511", relaxed) == []
+    mesh = {"type": "mesh", "uri": "m.stl"}
+    assert findings(model_with([body(collision=mesh)]), "KFL511") == []
+
+
+def test_dimension_options_must_be_ordered():
+    model = model_with([body(collision=BOX)])
+    with pytest.raises(SchemaValidationError) as caught:
+        run_rules(model, {"rules": {"KFL511": {"options": {"min_dimension": 100}}}})
+    assert caught.value.diagnostics[0].code == "KF110"
+
+
+# --- KFL512 mesh bounds unavailable -------------------------------------------
+
+
+def test_a_mesh_is_reported_as_unavailable_not_skipped_silently():
+    mesh = {"type": "mesh", "uri": "m.stl"}
+    (finding,) = findings(model_with([body(visual=mesh, collision=BOX)]), "KFL512")
+    assert "visual mesh has no measurable bounds" in finding.message
+    assert "KFL507" in finding.message and "unverified" in finding.message
+    (both,) = findings(model_with([body(visual=mesh, collision=mesh)]), "KFL512")
+    assert "visual and collision mesh" in both.message
+    assert findings(model_with([body(visual=BOX, collision=BOX)]), "KFL512") == []
+
+
+def test_the_mesh_report_can_be_suppressed_with_a_reason():
+    mesh = {"type": "mesh", "uri": "m.stl"}
+    model = model_with([body(name="arm", visual=mesh)])
+    config = {
+        "suppressions": [
+            {"code": "KFL512", "selector": "arm", "reason": "Reviewed in CAD."}
+        ]
+    }
+    assert findings(model, "KFL512", config) == []
+
+
+# --- KFL513 inertia unavailable (opt-in) --------------------------------------
+
+ON = {"rules": {"KFL513": {"enabled": True}}}
+
+
+def test_missing_inertia_is_off_by_default_and_opt_in():
+    model = model_with([body(mass=2.0, collision=BOX)])
+    assert findings(model, "KFL513") == []
+    (finding,) = findings(model, "KFL513", ON)
+    assert "mass 2 kg but no inertial tensor" in finding.message
+    assert "KF414" in finding.message
+    assert run_rules(model, ON).rules_evaluated == run_rules(model).rules_evaluated + 1
+
+
+def test_inertia_rule_skips_massless_bodies_and_bodies_with_an_inertial():
+    from dataclasses import replace
+
+    from kinforge.model.inertia import Inertial
+
+    assert findings(model_with([body(mass=0.0, collision=BOX)]), "KFL513", ON) == []
+    model = model_with([body(mass=None, collision=BOX)])
+    key = next(iter(model.bodies))
+    model.bodies[key] = replace(model.bodies[key], inertial=Inertial(2.0, 1, 1, 1))
+    assert findings(model, "KFL513", ON) == []
+
+
+def test_opt_in_rule_can_take_a_severity_without_being_enabled():
+    model = model_with([body(mass=2.0, collision=BOX)])
+    config = {"rules": {"KFL513": {"severity": "error"}}}
+    assert findings(model, "KFL513", config) == []
+    both = {"rules": {"KFL513": {"enabled": True, "severity": "error"}}}
+    assert findings(model, "KFL513", both)[0].severity == "error"

@@ -1,0 +1,44 @@
+{
+  "format": "kinforge.component/1",
+  "name": "conveyor",
+  "version": "1",
+  "parameters": {
+    "length": { "type": "length", "unit": "m", "default": 2.0, "minimum": 0.5, "maximum": 10.0 },
+    "roller_radius": { "type": "length", "unit": "m", "default": 0.04, "minimum": 0.01, "maximum": 0.2 },
+    "rollers": { "type": "integer", "default": 8, "minimum": 1, "maximum": 64 },
+    "guard_rails": { "type": "boolean", "default": true }
+  },
+  "model": {
+    "bodies": [
+      {
+        "name": "frame",
+        "mass": 40.0,
+        "visual": { "type": "box", "size": [{ "param": "length" }, 0.4, 0.1] },
+        "collision": { "type": "box", "size": [{ "param": "length" }, 0.4, 0.1] }
+      },
+      {
+        "name": "end_roller",
+        "mass": 1.0,
+        "visual": { "type": "cylinder", "radius": { "param": "roller_radius" }, "length": 0.36 },
+        "collision": { "type": "cylinder", "radius": { "param": "roller_radius" }, "length": 0.36 }
+      }
+    ],
+    "joints": [
+      {
+        "name": "end_roller_joint",
+        "type": "revolute",
+        "parent": "frame",
+        "child": "end_roller",
+        "origin": { "xyz": [{ "param": "length", "scale": 0.5 }, 0, 0.1], "rpy": [1.5707963267948966, 0, 0] },
+        "axis": [0, 0, 1],
+        "limits": { "lower": -3.14, "upper": 3.14 }
+      }
+    ],
+    "frames": [
+      { "name": "in_port", "attached_to": "frame", "pose": { "xyz": [{ "param": "length", "scale": -0.5 }, 0, 0.05] } },
+      { "name": "out_port", "attached_to": "frame", "pose": { "xyz": [{ "param": "length", "scale": 0.5 }, 0, 0.05] } }
+    ]
+  },
+  "assembly": { "root": "frame" },
+  "ports": { "in": "in_port", "out": "out_port" }
+}
