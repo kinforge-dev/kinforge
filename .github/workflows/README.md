@@ -62,6 +62,24 @@ done
 These are offline model compilation checks. They do not establish ROS,
 libsdformat or Gazebo compatibility.
 
+## Model review
+
+The advisory `model-review` job runs on pull requests only. It installs the
+*base* branch (never the pull request), then compares every changed model file
+between the merge base and the pull request head, as data, and writes a summary
+to the job summary and `summary.md`, `review.json` and `junit.xml` to an
+artifact. It uses a read-only token and posts no comments. A change to a valid
+model is information; an invalid model, a shallow or missing history, or a
+failing test that names a changed model fails the job. A pull request that adds
+the job itself finds no tool on its base branch and reports that.
+
+Replay it locally from a full clone:
+
+```bash
+python scripts/model_review.py origin/master HEAD out/
+python scripts/model_review.py origin/master HEAD out/ --tests-junit reports/tests.xml
+```
+
 ## Repository settings
 
 The [default branch ruleset](../rulesets/default-branch.json) is an admin
