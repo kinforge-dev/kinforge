@@ -26,7 +26,14 @@ def read_object(path: str | Path) -> dict[str, Any]:
 
 
 def load_document(path: str | Path) -> DocumentAny:
-    data = read_object(path)
+    return parse_object(read_object(path))
+
+
+def parse_object(data: object) -> DocumentAny:
+    """Validate a decoded JSON object with the same rules as a file load."""
+    if not isinstance(data, dict):
+        issue = Diagnostic("", "KF103", "Expected a JSON object")
+        raise SchemaValidationError(diagnostics=(issue,))
     ver = data.get("version")
     try:
         if ver == "0.1":
