@@ -200,7 +200,11 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[test,viewer]"
       - name: Run viewer tests, including the serve and export smoke tests
-        run: python -m pytest tests/test_viewer_scene.py -q -rs
+        # The main coverage floors omit viser_app.py; this run measures it.
+        run: >
+          python -m pytest tests/test_viewer_scene.py -q -rs
+          --cov=kinforge.viewer --cov-config=.github/coveragerc-viewer
+          --cov-report=term-missing --cov-fail-under=90
 
   required:
     name: Required checks

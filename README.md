@@ -19,7 +19,7 @@
 
 ## What is it?
 
-Kinforge is an offline compiler for robot and workcell descriptions. It loads a JSON document in schema version `0.1` or `1.0` (`bodies`, `joints`, `frames`, `assemblies`, and `instances`), validates names, kinematic trees, and physical bounds into a canonical `CompiledModel`, and exports SDF 1.8, URDF, and per-instance `<stem>.<instance>.joint_states.json` sidecar files.
+Kinforge is an offline compiler for robot and workcell descriptions. It loads a JSON document in schema version `0.1`, `1.0` or `1.1` (`bodies`, `joints`, `frames`, `assemblies`, and `instances`), validates names, kinematic trees, and physical bounds into a canonical `CompiledModel`, and exports SDF 1.8, URDF, and per-instance `<stem>.<instance>.joint_states.json` sidecar files. With the optional viewer, `kinforge view` shows the result in 3D.
 
 ## Is it for me?
 

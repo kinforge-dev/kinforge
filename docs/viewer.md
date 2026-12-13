@@ -33,7 +33,9 @@ and joint states as `kinforge inspect`.
   the body.
 
 The scene is built by `kinforge.viewer.scene`, which does not import viser and
-is tested without it. `kinforge.viewer.viser_app` sends it to viser.
+is tested without it. `kinforge.viewer.viser_app` sends it to viser. The main
+coverage floors omit `viser_app.py`; the advisory `Viewer` CI job installs viser
+and measures coverage of `kinforge/viewer` with its own floor (90%).
 
 ## The static page
 
