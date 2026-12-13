@@ -7,8 +7,9 @@ Geometry offsets come from ``kinforge.model.body.geometry_origin``, the one
 rule the exporters also use: a cylinder starts at its link origin and extends
 along +Z (its centre is offset by ``length / 2``), and boxes and spheres are
 centred on the link origin. Visual geometry is drawn, with collision geometry
-as a fallback for a body that has none. Meshes are not drawn and are reported
-in ``Scene.unsupported``.
+as a fallback for a body that has none. Meshes become ``mesh`` shapes that
+the renderer loads. Geometry that cannot be drawn is listed in
+``Scene.unsupported``.
 """
 
 from __future__ import annotations
@@ -22,10 +23,10 @@ from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
 from kinforge.errors import pointer
 from kinforge.model.body import Geometry, geometry_origin
-from kinforge.model.pose import Matrix3, Vec3
+from kinforge.model.pose import Matrix3, Pose, Transform, Vec3
 
 Color = tuple[int, int, int]
-Kind = Literal["box", "cylinder", "sphere"]
+Kind = Literal["box", "cylinder", "sphere", "mesh"]
 
 PALETTE: tuple[Color, ...] = (
     (51, 115, 204),
@@ -40,14 +41,34 @@ TRIAD_LENGTH = 0.12
 
 
 @dataclass(frozen=True)
+class VisualOrigin:
+    """A geometry's own placement in its link, as a URDF ``<origin>`` states it."""
+
+    xyz: Vec3 = (0.0, 0.0, 0.0)
+    rpy: Vec3 = (0.0, 0.0, 0.0)
+
+
+# link name -> "visual" or "collision" -> placement, for sources (URDF) that
+# give each geometry an origin of its own. It replaces the geometry rule.
+Origins = Mapping[str, Mapping[str, VisualOrigin]]
+
+
+@dataclass(frozen=True)
 class Shape:
-    """One primitive, placed in its body's frame."""
+    """One drawable, placed in its body's frame.
+
+    ``rotation`` is set only when the source gives the geometry an orientation.
+    A ``mesh`` carries its ``uri`` and ``scale``; the renderer loads it.
+    """
 
     kind: Kind
     offset: Vec3
     size: Vec3 | None = None
     radius: float | None = None
     length: float | None = None
+    rotation: Matrix3 | None = None
+    uri: str | None = None
+    scale: Vec3 | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +79,8 @@ class BodyNode:
     translation: Vec3
     color: Color
     shapes: tuple[Shape, ...]
+    # Collision geometry, drawn when a visual mesh cannot be loaded.
+    fallback: tuple[Shape, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -94,14 +117,28 @@ class JointControl:
     value: float
 
 
-def _shape(geom: Geometry) -> Shape | None:
-    origin = geometry_origin(geom) or (0.0, 0.0, 0.0)
+def _shape(geom: Geometry, origin: VisualOrigin | None = None) -> Shape | None:
+    """The drawable for ``geom``, at the source's origin or by the geometry rule."""
+    if origin is not None:
+        offset = origin.xyz
+        rotation: Matrix3 | None = Transform.from_pose(Pose(None, origin.rpy)).rotation
+    else:
+        offset = geometry_origin(geom) or (0.0, 0.0, 0.0)
+        rotation = None
     if geom.type == "box" and geom.size is not None:
-        return Shape("box", origin, size=geom.size)
+        return Shape("box", offset, size=geom.size, rotation=rotation)
     if geom.type == "sphere" and geom.radius is not None:
-        return Shape("sphere", origin, radius=geom.radius)
+        return Shape("sphere", offset, radius=geom.radius, rotation=rotation)
     if geom.type == "cylinder" and geom.radius is not None and geom.length is not None:
-        return Shape("cylinder", origin, radius=geom.radius, length=geom.length)
+        return Shape(
+            "cylinder",
+            offset,
+            radius=geom.radius,
+            length=geom.length,
+            rotation=rotation,
+        )
+    if geom.type == "mesh" and geom.uri:
+        return Shape("mesh", offset, rotation=rotation, uri=geom.uri, scale=geom.scale)
     return None
 
 
@@ -128,10 +165,12 @@ def build_scene(
     *,
     mode: StateMode = "default",
     overrides: Mapping[str, float] | None = None,
+    origins: Origins | None = None,
 ) -> Scene:
     """Pose every body and frame of ``model`` and describe what to draw.
 
     ``overrides`` are qualified joint keys, as in ``forward_kinematics``.
+    ``origins`` places geometries as a URDF does, instead of by the geometry rule.
     """
     kin = forward_kinematics(model, mode=mode, overrides=overrides)
     colors = instance_colors(model)
@@ -144,11 +183,13 @@ def build_scene(
     unsupported: list[Unsupported] = []
     for key in sorted(model.bodies):
         body = model.bodies[key]
+        placed = (origins or {}).get(key, {})
         geom = body.visual or body.collision
         role = "visual" if body.visual else "collision"
         shapes: tuple[Shape, ...] = ()
+        fallback: tuple[Shape, ...] = ()
         if geom is not None:
-            shape = _shape(geom)
+            shape = _shape(geom, placed.get(role))
             if shape is not None:
                 shapes = (shape,)
             else:
@@ -158,6 +199,9 @@ def build_scene(
                         f"{geom.type} geometry is not drawn",
                     )
                 )
+        if body.visual is not None and body.collision is not None:
+            other = _shape(body.collision, placed.get("collision"))
+            fallback = (other,) if other is not None else ()
         transform = kin.world[key]
         inst = owner.get(key)
         bodies.append(
@@ -168,6 +212,7 @@ def build_scene(
                 transform.translation,
                 colors.get(inst, UNOWNED) if inst else UNOWNED,
                 shapes,
+                fallback,
             )
         )
     frames = tuple(
@@ -249,4 +294,4 @@ def ground_size(scene: Scene) -> float:
     """Side length of a ground grid that comfortably holds every body."""
     xs = [b.translation[0] for b in scene.bodies] or [0.0]
     ys = [b.translation[1] for b in scene.bodies] or [0.0]
-    return max(max(xs) - min(xs), max(ys) - min(ys), 0.6) + 1.2
+    return max(max(xs) - min(xs), max(ys) - min(ys), 0.6) + 0.8
