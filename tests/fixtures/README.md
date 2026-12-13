@@ -1,0 +1,44 @@
+# Export reference manifest
+
+Inputs are relative to the project root. Run `kinforge build INPUT --out NAME.EXT`
+with no format override. The extension selects the exporter and the stem sets
+the URDF robot name. Counts describe the compiled model before lowering.
+
+| Input | Version | Instances / bodies / joints / frames | Roots and markers | Checked outputs in tests/golden |
+| --- | --- | --- | --- | --- |
+| tests/fixtures/implicit.json | 0.1 | 0 / 1 / 0 / 0 | base, no tool | implicit.urdf |
+| examples/simple_arm.json | 0.1 | 1 / 2 / 1 / 1 | arm1/arm_base, arm1/tool0 | simple_arm.sdf, simple_arm.urdf |
+| tests/fixtures/two_arms.json | 0.1 | 2 / 4 / 2 / 2 | arm1 and arm2 each own arm_base and tool0 | two_arms.sdf, two_arms.urdf |
+| examples/industrial_arm.json | 1.0 | 1 / 7 / 6 / 1 | robot1/base, robot1/tool0 | industrial_arm.sdf, industrial_arm.urdf, industrial_arm.arm1.joint_states.json |
+| examples/warehouse_world.json | 1.0 | 5 / 7 / 2 / 2 | floor, two shelves and two carts with lidar mounts | warehouse_world.sdf |
+
+SDF can place models in a world. URDF writes a single robot. Both lower tool
+frames to fixed joints and links. The industrial arm's nonzero defaults live
+in the sidecar keyed by instance name, independent of the XML namespace.
+Changing shoulder pitch from 0.7 to 0.25 changes only that JSON value.
+
+## Known 1.1.1 behavior
+
+- Implicit models have no SDF instance. The CLI rejects them.
+- SDF repeats prefixes (`arm1/arm1/arm_base`) and includes both arms in
+  each model. Each model should own only its own two bodies and tool (#18).
+- The dual-arm URDF records two roots in one robot (#36). It is a regression
+  sample, unsuitable for a consumer that requires one connected tree.
+
+## Deliberate updates
+
+Build only the affected case in a temporary directory. For example, from the
+repository root, run the following for a reviewed simple-arm SDF change.
+
+```bash
+out=$(mktemp -d)
+kinforge build examples/simple_arm.json --out "$out/simple_arm.sdf"
+diff -u tests/golden/simple_arm.sdf "$out/simple_arm.sdf"
+```
+
+After inspecting the difference, explicitly replace the intended file with
+`cp "$out/simple_arm.sdf" tests/golden/simple_arm.sdf` and append a final newline
+with `printf '\n' >> tests/golden/simple_arm.sdf`. Review sidecars separately.
+Explain each changed value and its physical meaning in the PR. Run
+`python -m pytest tests/test_golden_sdf.py` and inspect `git diff -- tests/golden`.
+Never refresh expected files during tests or CI.
