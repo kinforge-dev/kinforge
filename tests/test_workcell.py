@@ -62,7 +62,7 @@ def test_workcell_export(tmp_path, path):
     for model, prefix in zip(models, ("left", "right"), strict=True):
         assert len(model.findall("link")) == 4
         assert len(model.findall("joint")) == 3
-        marker = model.find(f"joint[@name='{prefix}/marker::frame_fixed']")
+        marker = model.find(f"joint[@name='{prefix}/marker__fixed']")
         assert marker.findtext("parent") == f"{prefix}/base"
         assert marker.findtext("child") == f"{prefix}/marker"
 

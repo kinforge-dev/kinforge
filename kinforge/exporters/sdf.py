@@ -1,20 +1,25 @@
 """SDF export functionality for Kinforge models."""
 
-import logging
 from pathlib import Path
 from typing import Optional, cast
 from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
-from kinforge.errors import Diagnostic, ExportError
+from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
+from kinforge.exporters.capabilities import blocking, log_findings, preflight
+from kinforge.exporters.naming import check_frame_joint_names
 from kinforge.model.body import Body, Geometry
 from kinforge.model.joint import Joint
-from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
+from kinforge.model.pose import Pose
+from kinforge.utils.names import (
+    frame_joint_name,
+    is_base_link,
+    ns_join,
+    validate_sdf_name,
+)
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
-
-logger = logging.getLogger(__name__)
 
 # Constants for configurable defaults
 DEFAULT_FRAME_MASS = 0.001
@@ -47,6 +52,7 @@ def export_sdf(
 
 def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
     _validate_model(model)
+    log_findings(preflight(model, "sdf"))
     instances = list(model.instances.values())
 
     sdf = Element("sdf", version="1.8")
@@ -79,14 +85,9 @@ def _validate_model(model: CompiledModel) -> None:  # noqa: C901
     if not model.bodies:
         raise ExportError("CompiledModel has no bodies")
 
-    if not model.instances:
-        issue = Diagnostic(
-            "/instances",
-            "KF401",
-            "CompiledModel has no instances for SDF",
-            remedy="Declare an assembly and instance or use URDF for an implicit tree.",
-        )
-        raise ExportError(diagnostics=(issue,))
+    findings = blocking(model, "sdf")
+    if findings:
+        raise ExportError(diagnostics=tuple(findings))
 
     try:
         model.validate()
@@ -132,8 +133,13 @@ def _export_instance_model(
         key: ns_join(inst.namespace, local)
         for local, key in sorted(members.bodies.items())
     }
+    # Child body key -> SDF name of the joint that places it (roots have none).
+    parent_joint = {
+        model.joints[key].child: ns_join(inst.namespace, local)
+        for local, key in members.joints.items()
+    }
     for key, target in links.items():
-        _emit_link(sdf_model, target, model.bodies[key])
+        _emit_link(sdf_model, target, model.bodies[key], parent_joint.get(key))
 
     _emit_frames_as_links(sdf_model, model, inst, members, links)
 
@@ -146,9 +152,21 @@ def _export_instance_model(
 # ============================================================
 
 
-def _emit_link(sdf_model: Element, name: str, body: Body) -> None:
-    """Emit a link element for a body."""
+def _emit_link(
+    sdf_model: Element,
+    name: str,
+    body: Body,
+    parent_joint: Optional[str] = None,
+) -> None:
+    """Emit a link element for a body.
+
+    A link without a pose sits at the model frame, so only the instance root
+    may omit it. Every other link is placed at its parent joint frame, which
+    is where the URDF-style joint origin puts the child at zero joint state.
+    """
     link = SubElement(sdf_model, "link", name=name)
+    if parent_joint is not None:
+        SubElement(link, "pose", relative_to=parent_joint).text = "0 0 0 0 0 0"
     _emit_inertial(link, body)
 
     # Check if this is a base link (affects geometry positioning)
@@ -175,10 +193,13 @@ def _emit_joint(
     SubElement(j, "parent").text = links[joint.parent]
     SubElement(j, "child").text = links[joint.child]
 
-    if joint.origin:
-        SubElement(j, "pose").text = (
-            f"{xyz_str(joint.origin.xyz)} {rpy_str(joint.origin.rpy)}"
-        )
+    # SDF reads a joint pose in the child frame by default. Kinforge origins
+    # are expressed in the parent link, so say so explicitly. The pose is
+    # always written because the child link is placed relative to this joint.
+    origin = joint.origin
+    SubElement(j, "pose", relative_to=links[joint.parent]).text = (
+        f"{xyz_str(origin.xyz)} {rpy_str(origin.rpy)}" if origin else "0 0 0 0 0 0"
+    )
 
     if joint.axis:
         axis = SubElement(j, "axis")
@@ -207,29 +228,36 @@ def _emit_frames_as_links(
     links: dict[str, str],
 ) -> None:
     """Emit this instance's frames as links with fixed joints."""
+    taken = [
+        ns_join(inst.namespace, local)
+        for group in (members.bodies, members.frames, members.joints)
+        for local in group
+    ]
+    check_frame_joint_names(
+        [ns_join(inst.namespace, local) for local in members.frames], taken
+    )
     for local, key in sorted(members.frames.items()):
         frame = model.frames[key]
         fname = ns_join(inst.namespace, local)
 
         link = SubElement(sdf_model, "link", name=fname)
+        # Place the frame link directly: its fixed joint name contains the SDF
+        # scope delimiter, so it cannot be used as a relative_to target.
+        pose = frame.pose or Pose()
+        SubElement(link, "pose", relative_to=links[frame.attached_to]).text = (
+            f"{xyz_str(pose.xyz)} {rpy_str(pose.rpy)}"
+        )
         inertial = SubElement(link, "inertial")
         SubElement(inertial, "mass").text = number_str(DEFAULT_FRAME_MASS)
 
         # Create a fixed joint to attach the frame
         # Use unique separator to avoid collision with user names
-        j = SubElement(
-            sdf_model,
-            "joint",
-            name=f"{fname}::frame_fixed",
-            type="fixed",
-        )
+        # "::" is the SDF scope delimiter and libsdformat rejects it in names
+        # from SDF 1.8, so use the same suffix as the URDF exporter.
+        joint_name = frame_joint_name(fname)
+        j = SubElement(sdf_model, "joint", name=joint_name, type="fixed")
         SubElement(j, "parent").text = links[frame.attached_to]
         SubElement(j, "child").text = fname
-
-        if frame.pose is not None:
-            SubElement(j, "pose").text = (
-                f"{xyz_str(frame.pose.xyz)} {rpy_str(frame.pose.rpy)}"
-            )
 
 
 # ============================================================
@@ -241,14 +269,8 @@ def _emit_inertial(link: Element, body: Body) -> None:
     """Emit inertial properties for a link."""
     inertial = SubElement(link, "inertial")
 
-    if body.mass is not None:
-        mass = body.mass
-    else:
-        # Default mass - log a warning
-        mass = 1.0
-        logger.warning(
-            f"Body {body.name!r} has no mass specified, defaulting to {mass} kg"
-        )
+    # A missing mass is reported by capabilities.preflight, not here.
+    mass = body.mass if body.mass is not None else 1.0
 
     SubElement(inertial, "mass").text = number_str(mass)
 

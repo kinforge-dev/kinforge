@@ -119,7 +119,9 @@ def render_text(
     """Terminal report; lengths in ``units``, angles in rad."""
     unit = "mm" if units == "mm" else "m"
     lines = [
-        _paint(f"Kinforge diff: {_counts(diff, impact)} (lengths in {unit})", "bold", color)
+        _paint(
+            f"Kinforge diff: {_counts(diff, impact)} (lengths in {unit})", "bold", color
+        )
     ]
     if not diff.changes and not impact.impacts:
         lines.append("No changes.")
@@ -175,7 +177,12 @@ def render_markdown(
     limit: Optional[int] = DEFAULT_LIMIT,
 ) -> str:
     """Markdown report for pull request comments."""
-    lines = ["## Kinforge diff", "", f"{_counts(diff, impact)} (lengths in {units}).", ""]
+    lines = [
+        "## Kinforge diff",
+        "",
+        f"{_counts(diff, impact)} (lengths in {units}).",
+        "",
+    ]
     if not diff.changes and not impact.impacts:
         lines += ["No changes.", ""]
     changes, groups, omitted = _trim(diff, impact, limit)
@@ -222,4 +229,3 @@ __all__ = [
     "render_markdown",
     "render_text",
 ]
-

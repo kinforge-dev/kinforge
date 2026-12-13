@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to Kinforge! This document provides guidelines and instructions for contributing.
 
+See the [repository contribution guide](AGENTS.md) for the issue workflow and required checks.
+
 ## Development Setup
 
 ### 1. Clone and Install
@@ -122,6 +124,8 @@ chore: update dependencies
 - Update README.md if adding new features
 - Add examples for new functionality
 - Keep CONTRIBUTING.md up to date
+- Record user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
+- See the [component distribution design note](docs/component-distribution.md) for offline exchange, asset provenance, and registry criteria.
 
 ## Pull Request Process
 
@@ -172,6 +176,8 @@ kinforge/
 
 See the [workflow guide](.github/workflows/README.md) for the exact test,
 coverage, lint, type, package and security commands.
+See the [project assessment](docs/assessment.md) for evidence status across roadmap claims.
+See the [adoption study protocol](docs/adoption-study.md) for external workflow evaluation rules.
 
 ## Common Tasks
 
@@ -200,13 +206,20 @@ coverage, lint, type, package and security commands.
 ## Getting Help
 
 - 📖 Read the [Documentation](docs/)
-- 💬 Open a [Discussion](https://github.com/kinforge-dev/kinforge/discussions)
+- 💬 Ask questions in [Issues](https://github.com/kinforge-dev/kinforge/issues)
 - 🐛 Report [Issues](https://github.com/kinforge-dev/kinforge/issues)
-- 📧 Contact maintainers
+
+## Project files
+
+- [Code of Conduct](CODE_OF_CONDUCT.md) covers community standards and reporting.
+- [Citation metadata](CITATION.cff) provides the details for citing Kinforge.
+- [Maintainer guide](MAINTAINING.md) covers triage, releases and fixture review.
 
 ## Code of Conduct
 
 Be respectful, inclusive, and collaborative. We're all here to build something great together!
+
+Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## License
 

@@ -1,0 +1,73 @@
+# Changelog
+
+All notable changes to Kinforge are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- **`kinforge validate` CLI command (#93):** validates and compiles a JSON document without writing output files. `--format json` prints only the `KinforgeError.to_json()` diagnostic array on stdout (`[]` when valid) while keeping logs on stderr.
+- **Offline model inspection API (#94):** `kinforge.review.query.inspect_model` and `resolve_name` report instance ownership, joint positions and value sources, source JSON pointers, and world or relative poses (translation, 3×3 rotation matrix, and `Transform.to_rpy()`) with deterministic JSON output (`InspectReport.to_json()`). Ambiguous unqualified local names across multiple instances report `KF207`.
+- **Stable CLI exit codes and `--debug` (#93):** `0` for success, `1` for invalid models or export failures, `2` for command-line usage errors, and `3` for unexpected internal errors (printed as a single stderr line unless `--debug` or `KINFORGE_DEBUG=1` is set).
+- **Inertia tensors for uniform primitives (#98):** `kinforge.model.inertia` computes centroidal inertia tensors for boxes (`box`), `+Z`-aligned solid cylinders (`solid_cylinder_z`), and solid spheres (`solid_sphere`), shifts tensors via `parallel_axis_shift`, and checks symmetry, positive definiteness, and principal-moment triangle inequalities with `is_valid_inertia`.
+
+### Fixed
+
+- **SDF frame joints no longer contain `::` (#33):** generated fixed joints are named `<frame>__fixed`, as in URDF. libsdformat rejects `::` in element names from SDF 1.8, so earlier SDF output with attached frames could not be loaded. The suffix `__fixed` is now reserved: body, frame and joint names ending in `__fixed` are rejected as `KF204` at load time even when no frame of that name exists, so inputs that were accepted before can now fail (rename the element). Both exporters also fail with `KF204` if a hand-built model would produce a duplicate name.
+- **`kinforge completion` subcommand (#93):** splitting CLI dispatch into per-subcommand handlers fixes the `AttributeError` on `kinforge completion --shell bash` and `--shell zsh`, and prints an install hint for `kinforge[completion]` when `argcomplete` is absent.
+- **Source distribution test fixtures (#99):** `sdist` archives now bundle `examples/`, `tests/fixtures/`, and `tests/golden/` so `pytest tests` passes from an unpacked source archive, and the release workflow verifies built distributions before publishing.
+
+## [1.1.4] - 2026-12-13
+
+Version bumped in `pyproject.toml` at commit `a53801f` (#81); no `v1.1.4` git tag or PyPI release yet.
+
+### Added
+
+- **Rigid transforms and forward kinematics (#89, #90):** `kinforge.model.pose.Transform` implements right-handed fixed-axis RPY rotation matrices, rigid composition, and inversion, and `kinforge.compiler.kinematics.forward_kinematics` resolves world and relative poses for bodies and attached frames at `"default"` (`1.0` `initial_joints`), `"zero"`, or explicit joint overrides within limits.
+- **Asymmetric dual-arm workcell example (#91):** `examples/dual_arm.json` places two differently configured arms in one world.
+
+### Fixed
+
+- **SDF instance isolation and single-namespace qualification (#88):** each `<model>` in an exported SDF world now contains only the links, frames, and joints belonging to its assembly, and member names are prefixed with the instance namespace once (`arm1/arm_base` instead of `arm1/arm2/arm_base`).
+- **Upfront identity, assembly, kinematic-graph, and numeric validation (#82, #83, #85, #86, #87):** compilation validates both implicit (instance-free) and explicit models before returning. It now rejects malformed or duplicate names (`KF204`, `KF205`, `KF301`, `KF303`), unknown assemblies (`KF302`), assembly members outside their assembly, invalid declared roots or unreachable bodies (`KF304`–`KF306`), initial joint states outside the selected assembly (`KF206`), rootless cycles, duplicate edges, or multi-parent bodies (`KF307`), non-finite numbers, non-positive geometry dimensions, negative masses, zero-norm joint axes, out-of-bounds `initial_joints`, and SDF export without an explicit instance (`KF401`).
+- **Deterministic, atomic build outputs (#92):** XML elements and joint-state JSON keys are emitted in deterministic sorted order (`-0.0` normalized to `0.0`), XML well-formedness is verified before touching destination paths, symlinks/directories/`-`/input overwrites are rejected, and outputs are staged in a sibling temporary directory and replaced atomically with rollback on failure.
+
+## [1.1.3] - 2026-12-13
+
+Version bumped in `pyproject.toml` at commit `09e66af` (#79); no `v1.1.3` git tag or PyPI release.
+
+### Added
+
+- **Structured diagnostics with stable error codes and JSON pointers (#78):** `KinforgeError` subclasses (`SchemaValidationError`, `CompileError`, `ExportError`) carry sorted, immutable `Diagnostic` records (`KF1xx`–`KF4xx`) with RFC 6901 source pointers, related locations, remedies, and `error.to_json()` serialization (`docs/diagnostics.md`).
+
+## [1.1.2] - 2026-12-13
+
+Version bumped in `pyproject.toml` at commit `943ffec` (#76); no `v1.1.2` git tag or PyPI release.
+
+### Changed
+
+- **Python version floor and optional completion extra (#73, #74):** `Requires-Python` is now `>=3.10` (tested on CPython 3.10–3.15), and `argcomplete>=3` moved from core runtime dependencies to the optional `kinforge[completion]` extra.
+
+### Fixed
+
+- **Bundled JSON schemas, license metadata, and README quick start (#73):** built wheels and source distributions now ship `kinforge/schema/v0.json`, `kinforge/schema/v1.json`, and `License` (omitted from the 1.1.1 wheel on PyPI), and the README quick start uses `examples/industrial_arm.json` instead of the missing `examples/kuka_like_arm_v1.json`.
+
+## [1.1.1] - 2025-12-21
+
+Published to PyPI from commit `0958602` with no `v1.1.1` git tag. No `1.0.x` or `1.1.0` versions exist in git history (`pyproject.toml` moved directly from `0.0.1` at tag `v1.0` to `1.1.1`).
+
+### Changed
+
+- **Package version `1.1.1`:** updated `pyproject.toml` version metadata from `0.0.1` to `1.1.1` and removed a tracked `simplebox.sdf` scratch file from the repository root. Compiler and CLI behaviour matched `v1.0` (audited in `docs/baseline-1.1.1.md`).
+
+## [1.0] - 2025-12-21
+
+Tagged `v1.0` in git at commit `82fae94` (`pyproject.toml` still declared `0.0.1`).
+
+### Added
+
+- **Versioned JSON schemas `0.1` and `1.0` (#1, #2):** declarative robot and world models with `bodies` (`box`, `sphere`, `cylinder`, and URI-based `mesh` geometry), `joints` (`revolute`, `prismatic`, and `fixed`), attached `frames`, reusable `assemblies`, world `instances`, and v1.0 per-instance `initial_joints`.
+- **SDF and URDF compilation CLI (#1, #2, #3, #4):** `kinforge build INPUT --out OUTPUT [--format {sdf,urdf}]` compiles single-model and multi-instance world specs to SDF 1.8, URDF, and `<stem>.<instance>.joint_states.json` sidecars, using `defusedxml` for safe XML parsing.
+- **Examples and core documentation (#1, #2, #3):** `simple_arm.json`, `complex_arm.json`, `industrial_arm.json`, and `warehouse_world.json`, together with `docs/schema.md` and `docs/design.md`.

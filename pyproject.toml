@@ -31,7 +31,8 @@ include = ["kinforge", "kinforge.*"]
 
 [tool.setuptools.package-data]
 "kinforge.schema" = ["v0.json", "v1.json"]
+"kinforge.demo" = ["*.json"]
 
 [tool.mypy]
-files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/errors.py", "kinforge/review"]
+files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py"]
 strict = true
