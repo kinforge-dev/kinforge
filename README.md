@@ -165,4 +165,4 @@ including when the model is invalid.
 
 ## License
 
-Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE).
+Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors. Licensed under the [Apache License 2.0](https://github.com/kinforge-dev/kinforge/blob/master/LICENSE); see also [NOTICE](https://github.com/kinforge-dev/kinforge/blob/master/NOTICE).

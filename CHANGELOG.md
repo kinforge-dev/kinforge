@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Licence file:** `LICENSE` now holds the full, unmodified Apache License 2.0 text (it previously held only the short notice under the name `License`), so GitHub and package tools recognise the licence. Wheels and source distributions ship it.
+- **Licence file:** `LICENSE` now holds the full, unmodified Apache License 2.0 text (it previously held only the short notice under the name `License`), so GitHub and package tools recognise the licence. A new `NOTICE` file carries the copyright line (Copyright 2025-2026 Shahwaz Khan and the Kinforge contributors). Wheels and source distributions ship both.
 
 ### Added
 
