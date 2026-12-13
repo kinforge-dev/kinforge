@@ -33,6 +33,7 @@ class Rule:
     fix: str
     check: Check
     options: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    default_enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ def _rule(
     fix: str,
     matches: Callable[..., Iterable[Match]],
     options: Mapping[str, float] | None = None,
+    default_enabled: bool = True,
 ) -> Rule:
     def check(
         model: CompiledModel, overrides: Mapping[str, float] | None = None
@@ -106,7 +108,13 @@ def _rule(
             yield Diagnostic(source, code, message, related, fix, severity)
 
     return Rule(
-        code, severity, summary, fix, check, MappingProxyType(dict(options or {}))
+        code,
+        severity,
+        summary,
+        fix,
+        check,
+        MappingProxyType(dict(options or {})),
+        default_enabled,
     )
 
 
@@ -241,6 +249,29 @@ RULES: Mapping[str, Rule] = MappingProxyType(
                 physical.mismatched_visual_collision,
                 physical.EXTENT_OPTIONS,
             ),
+            _rule(
+                "KFL511",
+                "warning",
+                "A primitive dimension is implausibly small or large.",
+                "Check the units (metres) and the size, or suppress with a reason.",
+                physical.implausible_dimension,
+                physical.DIMENSION_OPTIONS,
+            ),
+            _rule(
+                "KFL512",
+                "warning",
+                "A mesh has no measurable bounds, so size checks cannot run on it.",
+                "Review the mesh scale and placement by hand, or suppress with a reason.",
+                physical.mesh_bounds_unavailable,
+            ),
+            _rule(
+                "KFL513",
+                "warning",
+                "A body with mass has no authored inertial tensor.",
+                "Add an inertial (schema 1.1), or suppress with a reason.",
+                physical.inertia_unavailable,
+                default_enabled=False,
+            ),
         )
     }
 )
@@ -287,7 +318,7 @@ def _rule_options(
                 pointer("rules", code),
                 f"Expected enabled, severity and/or options settings for {code}",
             )
-        enabled = settings.get("enabled", True)
+        enabled = settings.get("enabled", RULES[code].default_enabled)
         severity = settings.get("severity", RULES[code].default_severity)
         if not isinstance(enabled, bool) or severity not in ("warning", "error"):
             raise _bad_config(
@@ -317,8 +348,12 @@ def _thresholds(code: str, settings: Mapping[str, object]) -> dict[str, float]:
                 f"Option {name!r} of {code} must be a positive finite number",
             )
     merged = {**RULES[code].options, **given}
-    if merged.get("min_density", 0) > merged.get("max_density", float("inf")):
-        raise _bad_config(where, f"min_density must not exceed max_density for {code}")
+    for low, high in (
+        ("min_density", "max_density"),
+        ("min_dimension", "max_dimension"),
+    ):
+        if merged.get(low, 0) > merged.get(high, float("inf")):
+            raise _bad_config(where, f"{low} must not exceed {high} for {code}")
     return {k: float(v) for k, v in given.items()}
 
 
@@ -383,7 +418,7 @@ def run_rules(
     findings = []
     for code, rule in RULES.items():
         enabled, severity, overrides = options.get(
-            code, (True, rule.default_severity, {})
+            code, (rule.default_enabled, rule.default_severity, {})
         )
         if not enabled:
             disabled.add(code)
