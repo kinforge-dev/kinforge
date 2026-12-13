@@ -61,3 +61,38 @@ Demonstrates:
 
 This example intentionally avoids controllers or kinematics.
 Kinforge models **structure only**.
+
+## [Dual-arm workcell](dual_arm.json)
+
+Build the version 1.0 example with `kinforge build examples/dual_arm.json --out cell.sdf`.
+It reuses the simple arm with a box base, a cylinder and no external meshes.
+The two instances expand to four bodies, two shoulder joints and four frames.
+Each SDF model has four links and three joints after lowering frames.
+Instance `left_arm` uses the explicit namespace `left`. The other placement
+uses its instance name `right` as the namespace.
+
+### Reference coordinates
+
+The [moved fixture](../tests/fixtures/dual_arm_moved.json) adds 0.25 m
+to the right base along world X. The bases have yaw 0 and π/2 respectively.
+Each marker is fixed to its base at local (0.4, 0, 0) m. The right base
+rotates this X offset onto world Y. The following translations in metres
+hold at both zero and default shoulder positions.
+
+| Target | Reference | Baseline | Moved | Relative yaw |
+| --- | --- | --- | --- | --- |
+| left/marker | world | (0.4, 0, 0) | (0.4, 0, 0) | 0 |
+| right/base | world | (2, 0, 0) | (2.25, 0, 0) | π/2 |
+| right/marker | world | (2, 0.4, 0) | (2.25, 0.4, 0) | π/2 |
+| right/marker | right/base | (0.4, 0, 0) | (0.4, 0, 0) | 0 |
+| right/marker | left/marker | (1.6, 0.4, 0) | (1.85, 0.4, 0) | π/2 |
+
+The articulated `tool0` stays 0.2 m above the shoulder, which sits 0.05 m
+above the base. At zero, the right tool faces world Y. At the default
+right shoulder angle of −π/2, it faces world X. The left shoulder defaults
+to π/2. Both tools stay 0.25 m above their base origins.
+
+The [broken fixture](../tests/fixtures/dual_arm_broken.json) attaches the
+marker to an unknown body. Compilation reports KF201 at
+`/model/frames/1/attached_to`. See [workcell tests](../tests/test_workcell.py)
+for the numerical and export checks.
