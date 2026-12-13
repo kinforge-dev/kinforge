@@ -123,6 +123,7 @@ chore: update dependencies
 - Add examples for new functionality
 - Keep CONTRIBUTING.md up to date
 - Record user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
+- See the [component distribution design note](docs/component-distribution.md) for offline exchange, asset provenance, and registry criteria.
 
 ## Pull Request Process
 
