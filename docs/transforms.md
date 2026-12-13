@@ -43,3 +43,43 @@ an absolute tolerance of `1e-10` metres per translation component and
 `1e-10` per rotation matrix entry. The latter bounds the angular error
 below `1e-9` radians for proper rotations. Matrices remain well-defined at
 pitch ±π/2, where Euler angles can be ambiguous.
+
+## Forward kinematics
+
+```python
+from kinforge.compiler.kinematics import forward_kinematics
+
+result = forward_kinematics(model, overrides={"arm1/shoulder": 0.0})
+tool_in_base = result.relative("arm1/tool0", "arm1/arm_base")
+world_tool = result.world["arm1/tool0"]
+```
+
+For each movable joint, a qualified override wins, including an explicit
+zero. Otherwise `mode="default"` resolves version 1.0 local initial values
+through the owning instance. Version 0.1 and unassigned joints fall back
+to zero. `mode="zero"` skips all defaults and still accepts overrides.
+Zero is a geometric reference even when outside the travel range.
+Supplied positions must be finite and within the joint limits. Unknown
+keys, attempts to move fixed joints and missing frame queries raise
+`ValueError`. Use the flattened key for implicit models.
+
+Results include `version`, `mode`, and read-only `positions` and `sources`
+maps. The latter records `zero`, `initial_joints` or `override` for each
+movable joint. Fixed joints contribute their origin only.
+
+The root starts at the instance pose or identity. Each child receives
+`parent.compose(origin).compose(motion)`. Motions use a unit axis in
+the joint frame. Prismatic values are metres and revolute values are
+radians. Attached frames follow their body once. A relative query applies
+the inverse of the reference world transform to the target world transform.
+
+In the [mixed chain test](../tests/test_kinematics.py), a positive quarter
+turn about Z rotates the rail's 1 m X offset and 0.2 m extension onto world
+Y. The fixed end adds 0.3 m along Z. The expected world transform is
+
+```text
+[ 0 -1  0  0   ]
+[ 1  0  0  1.2 ]
+[ 0  0  1  0.3 ]
+[ 0  0  0  1   ]
+```

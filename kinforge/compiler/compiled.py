@@ -58,6 +58,7 @@ class CompiledModel:
     joints: Dict[str, Joint]
     frames: Dict[str, Frame]
     instances: Dict[str, CompiledInstance]
+    version: str = "0.1"
 
     def members_for(self, instance: str) -> InstanceMembers:
         """Return exact membership, adapting older hand-built models by root."""
