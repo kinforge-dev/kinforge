@@ -23,8 +23,10 @@ Changing shoulder pitch from 0.7 to 0.25 changes only that JSON value.
 - SDF now uses a single namespace and exports only each placement's own
   members (#18). [Ownership tests](../test_ownership.py) check counts and
   endpoints against source assemblies independently of the saved XML.
-- The dual-arm URDF records two roots in one robot (#36). It is a regression
-  sample, unsuitable for a consumer that requires one connected tree.
+- URDF describes one robot. A model with several instances needs
+  `--instance NAME`, and each golden (`two_arms.arm1.urdf`,
+  `two_arms.arm2.urdf`) is one connected tree. Placements are not written
+  to URDF (#36).
 
 ## Deliberate updates
 

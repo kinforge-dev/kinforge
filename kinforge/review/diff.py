@@ -17,7 +17,7 @@ from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError, pointer
 from kinforge.model.pose import ZERO, Matrix3, Pose, Transform, Vec3
 from kinforge.parser.loader import DocumentAny, load_document
-from kinforge.parser.models_v1 import DocumentV1
+from kinforge.parser.models_v0 import DocumentV0
 
 FORMAT = "kinforge.diff/1"
 UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
@@ -117,10 +117,10 @@ def _change_json(change: Change) -> dict[str, Value]:
 def _load(path: str | Path, side: Side) -> tuple[DocumentAny, CompiledModel]:
     try:
         doc = load_document(path)
-        if isinstance(doc, DocumentV1):
-            model = compile_v1(doc)
-        else:
+        if isinstance(doc, DocumentV0):
             model = compile_v0(doc)
+        else:
+            model = compile_v1(doc)
     except KinforgeError as exc:
         raise ComparisonInputError(side, exc.diagnostics, str(exc)) from exc
     return doc, model
@@ -146,7 +146,7 @@ def _pointer(root: Any, parts: Sequence[str | int]) -> str:
     return pointer(*found)
 
 
-def _rotation_angle(a: Matrix3, b: Matrix3) -> float:
+def rotation_angle(a: Matrix3, b: Matrix3) -> float:
     """Angle of the relative rotation a^T b, stable near zero and pi."""
     r = Transform(a).inverse().compose(Transform(b)).rotation
     vee = (r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1])
@@ -262,7 +262,7 @@ class _Compare:
         axyz = after.xyz if after is not None else None
         self.vector((*path, "xyz"), bxyz, axyz, "m", self.tol.length, True)
         brpy, arpy = _rpy(before), _rpy(after)
-        angle = _rotation_angle(
+        angle = rotation_angle(
             Transform.from_pose(Pose(rpy=brpy)).rotation,
             Transform.from_pose(Pose(rpy=arpy)).rotation,
         )
@@ -414,4 +414,5 @@ __all__ = [
     "Tolerance",
     "compare",
     "compare_documents",
+    "rotation_angle",
 ]

@@ -85,10 +85,14 @@ def test_load_compile_and_render(source: Path, schema_version: str) -> None:
     sdf = kinforge.render(model)
     assert b"<sdf " in sdf
     assert sdf == kinforge.render(kinforge.compile(kinforge.load(source)), "sdf")
-    urdf = kinforge.render(model, "urdf", robot_name="custom")
+    instance = sorted(model.instances)[0]
+    urdf = kinforge.render(model, "urdf", robot_name="custom", instance=instance)
     assert b'<robot name="custom">' in urdf
     assert urdf == kinforge.render(
-        kinforge.compile(kinforge.load(source)), "urdf", robot_name="custom"
+        kinforge.compile(kinforge.load(source)),
+        "urdf",
+        robot_name="custom",
+        instance=instance,
     )
     if schema_version == "1.0":
         assert b'<world name="custom">' in kinforge.render(model, world_name="custom")
@@ -102,15 +106,20 @@ def test_build_matches_cli(
     api_folder, cli_folder = tmp_path / "api", tmp_path / "cli"
     filename = f"model.{target.upper()}"
     output = api_folder / filename
+    extra = ["--instance", "right"] if target == "urdf" and source == DUAL_ARM else []
+    instance = extra[1] if extra else None
     for _ in range(2):
-        assert kinforge.build(source, output) is None
-    assert main(["build", str(source), "--out", str(cli_folder / filename)]) == 0
+        assert kinforge.build(source, output, instance=instance) is None
+    cli = ["build", str(source), "--out", str(cli_folder / filename), *extra]
+    assert main(cli) == 0
     api_files = {path.name: path.read_bytes() for path in api_folder.iterdir()}
     cli_files = {path.name: path.read_bytes() for path in cli_folder.iterdir()}
     assert api_files == cli_files
     if target == "urdf":
         assert b'<robot name="model">' in api_files[filename]
-    if source == DUAL_ARM:
+    if source == DUAL_ARM and target == "urdf":
+        assert set(api_files) == {filename, "model.right.joint_states.json"}
+    elif source == DUAL_ARM:
         assert set(api_files) == {
             filename,
             "model.left_arm.joint_states.json",
@@ -171,3 +180,16 @@ def test_render_rejects_options_for_other_target(
     model = kinforge.compile(kinforge.load(SIMPLE_ARM))
     with pytest.raises(TypeError, match="only supported"):
         kinforge.render(model, target, **options)
+
+
+def test_urdf_of_several_instances_needs_a_selection(tmp_path: Path) -> None:
+    model = kinforge.compile(kinforge.load(DUAL_ARM))
+    with pytest.raises(kinforge.ExportError) as raised:
+        kinforge.render(model, "urdf")
+    assert raised.value.diagnostics[0].code == "KF402"
+    with pytest.raises(kinforge.ExportError, match="Unknown instance"):
+        kinforge.render(model, "urdf", instance="nope")
+    with pytest.raises(TypeError, match="only supported for URDF"):
+        kinforge.render(model, "sdf", instance="right")
+    with pytest.raises(TypeError, match="only supported for URDF"):
+        kinforge.build(DUAL_ARM, tmp_path / "cell.sdf", instance="right")

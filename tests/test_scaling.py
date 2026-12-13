@@ -89,9 +89,11 @@ def test_emitted_links_scale_with_placements(placements: int) -> None:
     """Emitted SDF and URDF links equal placements * (2 bodies + 1 frame)."""
     model = compile_v0(_simple_arm_document(placements))
     sdf_root = fromstring(render_sdf(model))
-    urdf_root = fromstring(render_urdf(model))
     assert len(sdf_root.findall(".//link")) == 3 * placements
-    assert len(urdf_root.findall("link")) == 3 * placements
+    # URDF is one robot per placement.
+    for name in model.instances:
+        urdf_root = fromstring(render_urdf(model, instance=name))
+        assert len(urdf_root.findall("link")) == 3
 
 
 def _load_scaling_module() -> ModuleType:
