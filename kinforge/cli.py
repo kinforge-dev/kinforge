@@ -18,6 +18,7 @@ import logging
 import os
 import sys
 import traceback
+from importlib import resources
 from logging import getLogger
 from pathlib import Path
 from typing import Callable, Sequence
@@ -30,11 +31,13 @@ except ImportError:  # pragma: no cover - exercised in a subprocess test
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
+from kinforge.demo import FILES as DEMO_FILES
 from kinforge.errors import KinforgeError
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
 from kinforge.parser.loader import load_document
+from kinforge.review.query import inspect_model, render_text
 
 logger = getLogger(__name__)
 
@@ -124,6 +127,92 @@ def _run_validate(args) -> int:
     return EXIT_OK
 
 
+# --- inspect ---------------------------------------------------------------
+
+
+def _joint_assignment(text: str) -> tuple[str, float]:
+    name, sep, value = text.partition("=")
+    try:
+        if not sep or not name:
+            raise ValueError(text)
+        return name, float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected JOINT=VALUE with a number, got {text!r}"
+        ) from None
+
+
+def _add_inspect(sub) -> None:
+    i = sub.add_parser(
+        "inspect",
+        help="Report ownership, joint state and poses without writing files",
+        parents=[_common()],
+    )
+    i.add_argument("input", help="Input JSON file")
+    i.add_argument("--frame", help="Only report this body or frame")
+    i.add_argument("--relative-to", help="Express poses in this body or frame")
+    i.add_argument("--state", choices=["default", "zero"], default="default")
+    i.add_argument(
+        "--set",
+        dest="overrides",
+        action="append",
+        default=[],
+        type=_joint_assignment,
+        metavar="JOINT=VALUE",
+        help="Override a joint position (m or rad); repeatable",
+    )
+    i.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="json prints only the report on stdout",
+    )
+    i.set_defaults(func=_run_inspect)
+
+
+def _run_inspect(args) -> int:
+    report = inspect_model(
+        _compile_file(args.input),
+        frame=args.frame,
+        relative_to=args.relative_to,
+        mode=args.state,
+        overrides=dict(args.overrides),
+    )
+    print(report.to_json() if args.format == "json" else render_text(report))
+    return EXIT_OK
+
+
+# --- init ------------------------------------------------------------------
+
+
+def _add_init(sub) -> None:
+    i = sub.add_parser(
+        "init",
+        help="Copy the demo models into a directory",
+        parents=[_common()],
+    )
+    i.add_argument("dir", metavar="DIR", help="Directory to create or fill")
+    i.add_argument("--force", action="store_true", help="Overwrite existing files")
+    i.set_defaults(func=_run_init)
+
+
+def _run_init(args) -> int:
+    target = Path(args.dir)
+    if target.exists() and not target.is_dir():
+        raise KinforgeError(f"{target} exists and is not a directory")
+    existing = [name for name in DEMO_FILES if (target / name).exists()]
+    if existing and not args.force:
+        raise KinforgeError(
+            f"Refusing to overwrite {', '.join(existing)} in {target}; "
+            "use --force to replace them"
+        )
+    source = resources.files("kinforge.demo")
+    files = {target / name: source.joinpath(name).read_bytes() for name in DEMO_FILES}
+    write_artifacts(files)
+    print(f"Wrote {len(files)} demo files to {target}")
+    return EXIT_OK
+
+
 # --- completion ------------------------------------------------------------
 
 
@@ -161,7 +250,13 @@ def _run_completion(args) -> int:
 
 # --- plumbing --------------------------------------------------------------
 
-SUBCOMMANDS: Sequence[Callable] = (_add_build, _add_validate, _add_completion)
+SUBCOMMANDS: Sequence[Callable] = (
+    _add_build,
+    _add_validate,
+    _add_inspect,
+    _add_init,
+    _add_completion,
+)
 
 
 def _common() -> argparse.ArgumentParser:
