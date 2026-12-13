@@ -37,6 +37,10 @@ for name, version in (("v0.json", "0.1"), ("v1.json", "1.0"), ("v1.1.json", "1.1
     path = resources.files("kinforge.schema").joinpath(name)
     print(path)
     assert json.loads(path.read_text())["properties"]["version"]["enum"] == [version]
+component = resources.files("kinforge.schema").joinpath("component-v1.json")
+assert json.loads(component.read_text())["properties"]["format"]["enum"] == [
+    "kinforge.component/1"
+]
 PY
         kinforge --help
         kinforge build "$root/examples/industrial_arm.json" --out arm.sdf

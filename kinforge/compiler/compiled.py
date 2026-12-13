@@ -47,8 +47,15 @@ class CompiledInstance:
     sources: Optional[Mapping[str, str]] = None
     # Schema 1.1: the instance never moves in simulation. Default for older inputs.
     static: bool = False
+    # Schema 1.1 components: "name@version" and the bound parameter values.
+    component: Optional[str] = None
+    parameters: Optional[Mapping[str, float | int | bool]] = None
 
     def __post_init__(self) -> None:
+        if self.parameters is not None:
+            object.__setattr__(
+                self, "parameters", MappingProxyType(dict(self.parameters))
+            )
         if self.sources is not None:
             object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
         if self.initial_joints is not None:
