@@ -12,6 +12,8 @@ repos:
       - id: trailing-whitespace
       - id: detect-private-key
       - id: check-added-large-files
+        # The static viewer page carries viser's client (about 830 KB).
+        exclude: ^docs/assets/industrial_arm\.html$
 
   # ------------------------------------------------------------
   # Code formatting (single source of truth)

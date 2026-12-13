@@ -213,6 +213,42 @@ def _run_init(args) -> int:
     return EXIT_OK
 
 
+# --- view ------------------------------------------------------------------
+
+
+def _add_view(sub) -> None:
+    v = sub.add_parser(
+        "view",
+        help="Show a model in 3D in a browser (needs kinforge[viewer])",
+        parents=[_common()],
+    )
+    v.add_argument("input", help="Input JSON file")
+    v.add_argument("--port", type=int, default=8080, help="Viewer port (default 8080)")
+    v.add_argument(
+        "--html",
+        metavar="OUT",
+        default=None,
+        help="Write a self-contained page to OUT instead of starting a server",
+    )
+    v.set_defaults(func=_run_view)
+
+
+def _run_view(args) -> int:
+    from kinforge.viewer import viser_app
+
+    compiled = _compile_file(args.input)
+    try:
+        if args.html:
+            viser_app.export_html(compiled, args.html)
+            print(f"Wrote {args.html}")
+        else:
+            viser_app.serve(compiled, port=args.port)
+    except viser_app.ViewerUnavailable as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
 # --- completion ------------------------------------------------------------
 
 
@@ -255,6 +291,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_validate,
     _add_inspect,
     _add_init,
+    _add_view,
     _add_completion,
 )
 
