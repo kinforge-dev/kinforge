@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to Kinforge! This document provides guidelines and instructions for contributing.
 
+See the [repository contribution guide](AGENTS.md) for the issue workflow and required checks.
+
 ## Development Setup
 
 ### 1. Clone and Install
