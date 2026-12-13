@@ -3,15 +3,16 @@
 import logging
 from pathlib import Path
 from typing import Optional, cast
-from xml.etree.ElementTree import Element, ElementTree, SubElement  # nosec B405
+from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
 from kinforge.errors import Diagnostic, ExportError
+from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.model.body import Body, Geometry
 from kinforge.model.joint import Joint
 from kinforge.utils.names import is_base_link, ns_join, validate_sdf_name
 from kinforge.utils.ordering import stable_sort
-from kinforge.utils.transforms import rpy_str, xyz_str
+from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +42,10 @@ def export_sdf(
     Raises:
         ExportError: If the model is invalid or export fails
     """
-    # Validate output path
-    out_path_obj = Path(out_path)
-    if out_path_obj.exists() and not out_path_obj.is_file():
-        raise ExportError(f"Output path exists but is not a file: {out_path}")
+    write_artifacts({Path(out_path): render_sdf(model, world_name)})
 
+
+def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
     _validate_model(model)
     instances = list(model.instances.values())
 
@@ -66,12 +66,7 @@ def export_sdf(
         for inst in sorted_instances:
             _export_instance_model(world, model, cast(CompiledInstance, inst))
 
-    # Write with error handling
-    try:
-        out_path_obj.parent.mkdir(parents=True, exist_ok=True)
-        ElementTree(sdf).write(out_path, encoding="utf-8", xml_declaration=True)
-    except OSError as e:
-        raise ExportError(f"Failed to write SDF to {out_path}: {e}") from e
+    return xml_bytes(sdf)
 
 
 # ============================================================
@@ -194,9 +189,9 @@ def _emit_joint(
             if joint.limits.lower is not None or joint.limits.upper is not None:
                 lim = SubElement(axis, "limit")
                 if joint.limits.lower is not None:
-                    SubElement(lim, "lower").text = str(joint.limits.lower)
+                    SubElement(lim, "lower").text = number_str(joint.limits.lower)
                 if joint.limits.upper is not None:
-                    SubElement(lim, "upper").text = str(joint.limits.upper)
+                    SubElement(lim, "upper").text = number_str(joint.limits.upper)
 
 
 # ============================================================
@@ -218,7 +213,7 @@ def _emit_frames_as_links(
 
         link = SubElement(sdf_model, "link", name=fname)
         inertial = SubElement(link, "inertial")
-        SubElement(inertial, "mass").text = str(DEFAULT_FRAME_MASS)
+        SubElement(inertial, "mass").text = number_str(DEFAULT_FRAME_MASS)
 
         # Create a fixed joint to attach the frame
         # Use unique separator to avoid collision with user names
@@ -255,7 +250,7 @@ def _emit_inertial(link: Element, body: Body) -> None:
             f"Body {body.name!r} has no mass specified, defaulting to {mass} kg"
         )
 
-    SubElement(inertial, "mass").text = str(mass)
+    SubElement(inertial, "mass").text = number_str(mass)
 
 
 # ============================================================
@@ -320,14 +315,14 @@ def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> N
                 f"Cylinder geometry for body {body_name!r} missing radius or length"
             )
         cyl = SubElement(geometry_el, "cylinder")
-        SubElement(cyl, "radius").text = str(geom.radius)
-        SubElement(cyl, "length").text = str(geom.length)
+        SubElement(cyl, "radius").text = number_str(geom.radius)
+        SubElement(cyl, "length").text = number_str(geom.length)
 
     elif geom.type == "sphere":
         if geom.radius is None:
             raise ExportError(f"Sphere geometry for body {body_name!r} missing radius")
         sph = SubElement(geometry_el, "sphere")
-        SubElement(sph, "radius").text = str(geom.radius)
+        SubElement(sph, "radius").text = number_str(geom.radius)
 
     elif geom.type == "mesh":
         if not geom.uri:
