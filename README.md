@@ -49,6 +49,20 @@ Optional shell tab completion (`argcomplete`):
 pip install "kinforge[completion]"
 ```
 
+### Try an example without a clone
+
+The example models ship inside the package, with the component files they use. List them, copy one, then validate and inspect it:
+
+```bash runnable
+pip install kinforge
+kinforge example
+kinforge example industrial_arm --out models
+kinforge validate models/industrial_arm.json
+kinforge inspect models/industrial_arm.json --frame robot1/tool0 --relative-to robot1/base
+```
+
+From Python, `from kinforge import examples` gives `examples.names()`, `examples.read(name)` and `examples.copy(name, directory)`.
+
 For a local checkout (includes `examples/`, `tests/fixtures/`, and changes merged since PyPI `1.1.1`, such as `validate`):
 
 ```bash
@@ -127,7 +141,8 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
 | `kinforge diff` | `BASE HEAD [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on` |
-| `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
+| `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](https://github.com/kinforge-dev/kinforge/blob/master/docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
+| `kinforge example` | `[NAME] [--out DIR] [--force]` | List the packaged example models, or copy one (default folder `.`) so that a Python-only install can try `validate` and `inspect` without a clone; refuses to overwrite unless `--force` is given |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
 | `kinforge view` | `INPUT [--port N] [--package NAME=DIR ...] [--html OUT]` | Show a Kinforge JSON model or a pre-expanded `.urdf` file in 3D in a browser with a slider per joint (`--package` resolves `package://NAME/` meshes), or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
@@ -166,7 +181,7 @@ including when the model is invalid.
 
 `kinforge build --strict` fails before writing anything on any finding. Pass
 `--allow FEATURE` (repeatable, requires `--strict`) to accept a feature. For URDF output only the findings about the robot chosen with `--instance` count. See
-[docs/target-capabilities.md](docs/target-capabilities.md) for the features.
+[docs/target-capabilities.md](https://github.com/kinforge-dev/kinforge/blob/master/docs/target-capabilities.md) for the features.
 
 ## Documentation and project files
 
