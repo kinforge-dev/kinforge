@@ -71,6 +71,10 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 `kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints` and opens directly in a browser. See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
 
+![The UR5e as read from its URDF (left) and as Kinforge exports it again (right), both drawn by viser's own URDF loader](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e_roundtrip.png)
+
+*The same UR5e twice: the original URDF and Kinforge's re-export, both drawn by viser's URDF loader. A test compares the world pose of each of the seven meshes.*
+
 ![The industrial arm example moving from zero to its initial joint positions](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif)
 
 ![Two arms from examples/dual_arm.json, one per instance](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png)

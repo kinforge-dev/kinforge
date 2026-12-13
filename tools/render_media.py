@@ -54,7 +54,7 @@ GIF_COLORS = 64
 GIF_FRAME_MS = 60
 MARGIN = 24
 EXAMPLES = {"industrial": "industrial_arm", "dual": "dual_arm"}
-DEMOS = [*EXAMPLES, "ur5e"]
+DEMOS = [*EXAMPLES, "ur5e", "roundtrip"]
 
 
 def _free_port() -> int:
@@ -197,9 +197,7 @@ def _ur5e(out: Path, playwright, cache: Path | None) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         urdf, packages = ur5e.prepare(cache or Path(scratch))
         view = load_urdf(urdf, packages)
-        viewer = Viewer(
-            view.model, port=_free_port(), origins=view.origins, resolver=view.resolver
-        )
+        viewer = Viewer(view.model, port=_free_port(), resolver=view.resolver)
         try:
             poses = []
             for i in range(UR5E_FRAMES):
@@ -212,11 +210,88 @@ def _ur5e(out: Path, playwright, cache: Path | None) -> None:
                         for joint, (low, high, phase) in UR5E_MOTION.items()
                     }
                 )
-            camera = camera_for(build_scene(view.model, origins=view.origins))
+            camera = camera_for(build_scene(view.model))
             frames = _frames(viewer, camera, poses, playwright)
         finally:
             viewer.close()
     _write("ur5e", frames, out, still=UR5E_FRAMES // 4, width=UR5E_WIDTH)
+
+
+ROUNDTRIP_POSE = [0.3, -1.4, 1.5, -1.7, -1.57, 0.6]
+JOINT_ORDER = [
+    "shoulder_pan_joint",
+    "shoulder_lift_joint",
+    "elbow_joint",
+    "wrist_1_joint",
+    "wrist_2_joint",
+    "wrist_3_joint",
+]
+
+
+def _roundtrip(out: Path, playwright, cache: Path | None) -> None:
+    """The UR5e as read (left) and as Kinforge exports it (right), both drawn by
+    viser's own URDF loader, so neither is drawn by Kinforge's scene."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import numpy
+    import roundtrip
+    import ur5e
+    import viser
+    from PIL import ImageDraw
+    from viser.extras import ViserUrdf
+
+    with tempfile.TemporaryDirectory() as scratch:
+        urdf, packages = ur5e.prepare(cache or Path(scratch))
+        again = roundtrip.reexport(urdf, urdf.with_name("ur5e_kinforge.urdf"))
+        server = viser.ViserServer(host="127.0.0.1", port=_free_port(), verbose=False)
+        server.scene.set_up_direction("+z")
+        server.gui.configure_theme(show_logo=False, show_share_button=False)
+        server.scene.configure_default_lights(cast_shadow=False)
+        server.scene.add_grid(
+            "/ground",
+            width=2.6,
+            height=1.6,
+            cell_size=0.2,
+            position=(0.55, 0.0, 0.0),
+            cell_color=(215, 222, 231),
+            section_color=(177, 188, 202),
+        )
+        for i, path in enumerate((urdf, again)):
+            server.scene.add_frame(
+                f"/r{i}", show_axes=False, position=(1.1 * i, 0.0, 0.0)
+            )
+            robot = roundtrip.load(path, packages, meshes=True)
+            # Kinforge exports joints sorted by name, so set them by name.
+            values = dict(zip(JOINT_ORDER, ROUNDTRIP_POSE, strict=True))
+            ViserUrdf(server, robot, root_node_name=f"/r{i}").update_cfg(
+                numpy.array([values[name] for name in robot.actuated_joint_names])
+            )
+        browser = playwright.chromium.launch(args=BROWSER_ARGS)
+        try:
+            page = browser.new_page(viewport={"width": 800, "height": 600})
+            page.goto(f"http://127.0.0.1:{server.get_port()}")
+            for _ in range(100):
+                if server.get_clients():
+                    break
+                time.sleep(0.2)
+            client = next(iter(server.get_clients().values()))
+            # Far away with a narrow view, so the two robots are seen alike.
+            client.camera.fov = 0.3
+            camera = ((0.55, -5.2, 1.0), (0.55, 0.0, 0.4))
+            for _ in range(3):
+                _grab(client, camera)
+            image = _grab(client, camera)
+        finally:
+            browser.close()
+            server.stop()
+    image = image.crop(_crop_box([image]))
+    draw = ImageDraw.Draw(image)
+    draw.text(
+        (10, 8),
+        "original URDF (left)  |  re-exported by Kinforge (right)",
+        fill=(60, 60, 60),
+    )
+    image.save(out / "ur5e_roundtrip.png", optimize=True)
+    print("wrote ur5e_roundtrip.png")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -245,6 +320,8 @@ def main(argv: list[str] | None = None) -> int:
             _capture("dual_arm", args.out, playwright, gif=False)
         if args.only == "ur5e" or (args.only is None and args.ur5e):
             _ur5e(args.out, playwright, args.cache)
+        if args.only == "roundtrip" or (args.only is None and args.ur5e):
+            _roundtrip(args.out, playwright, args.cache)
     if args.html:
         model = _compile_file(str(ROOT / "examples" / "industrial_arm.json"))
         export_html(model, args.out / "industrial_arm.html")

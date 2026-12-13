@@ -9,10 +9,11 @@ from pathlib import Path
 import pytest
 
 from kinforge.cli import main
+from kinforge.errors import KinforgeError
+from kinforge.model.pose import Pose
 from kinforge.viewer.inputs import load_urdf
 from kinforge.viewer.meshes import MeshError, parse_packages, resolve_mesh
-from kinforge.viewer.scene import VisualOrigin, build_scene
-from kinforge.viewer.urdf_origins import read_origins
+from kinforge.viewer.scene import build_scene
 
 URDF = """<?xml version="1.0"?>
 <robot name="arm">
@@ -44,23 +45,23 @@ def urdf(tmp_path: Path) -> Path:
     return path
 
 
-def test_origins_are_read_per_link_and_role(urdf: Path) -> None:
-    origins = read_origins(urdf)
-    assert origins == {
-        "base": {"visual": VisualOrigin((0.0, 0.0, 0.1), (0.0, 0.0, pi / 2))}
-    }
+def test_the_model_keeps_each_geometry_origin(urdf: Path) -> None:
+    view = load_urdf(urdf, {})
+    base = view.model.bodies["base"]
+    assert base.visual.origin == Pose((0.0, 0.0, 0.1), (0.0, 0.0, pi / 2))
+    assert base.collision.origin is None
 
 
-def test_a_bad_origin_is_an_error(tmp_path: Path) -> None:
+def test_a_bad_origin_is_an_import_error(tmp_path: Path) -> None:
     path = tmp_path / "bad.urdf"
     path.write_text(URDF.format(yaw="x").replace('xyz="0 0 0.1"', 'xyz="1 2"'))
-    with pytest.raises(ValueError):
-        read_origins(path)
+    with pytest.raises(KinforgeError):
+        load_urdf(path, {})
 
 
 def test_mesh_shapes_carry_origin_scale_and_a_collision_fallback(urdf: Path) -> None:
     view = load_urdf(urdf, {})
-    scene = build_scene(view.model, origins=view.origins)
+    scene = build_scene(view.model)
     base = next(b for b in scene.bodies if b.key == "base")
     (mesh,) = base.shapes
     assert (mesh.kind, mesh.uri, mesh.scale) == (
@@ -73,15 +74,16 @@ def test_mesh_shapes_carry_origin_scale_and_a_collision_fallback(urdf: Path) -> 
     assert mesh.rotation[0][1] == pytest.approx(-1.0)  # a quarter turn about z
     assert [s.kind for s in base.fallback] == ["box"]
     tip = next(b for b in scene.bodies if b.key == "tip")
-    assert tip.shapes[0].offset == (0.0, 0.0, 0.2)  # geometry rule, no origin given
+    assert tip.shapes[0].offset == (0.0, 0.0, 0.0)  # a URDF centres a cylinder
     assert tip.shapes[0].rotation is None
     assert scene.unsupported == ()
 
 
-def test_the_geometry_rule_applies_without_origins(urdf: Path) -> None:
+def test_a_geometry_without_an_origin_follows_the_rule(urdf: Path) -> None:
     view = load_urdf(urdf, {})
     base = next(b for b in build_scene(view.model).bodies if b.key == "base")
-    assert base.shapes[0].offset == (0.0, 0.0, 0.0)
+    assert base.fallback[0].offset == (0.0, 0.0, 0.0)  # a box is centred
+    assert base.fallback[0].rotation is None
 
 
 def test_mesh_resolution_stays_inside_its_directories(tmp_path: Path) -> None:
@@ -162,11 +164,11 @@ def test_viser_draws_a_mesh_and_falls_back_when_it_is_missing(
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     view = load_urdf(urdf, {"pkg": package})
-    viewer = Viewer(view.model, port=port, origins=view.origins, resolver=view.resolver)
+    viewer = Viewer(view.model, port=port, resolver=view.resolver)
     try:
         (mesh,) = [
             s
-            for b in build_scene(view.model, origins=view.origins).bodies
+            for b in build_scene(view.model).bodies
             for s in b.shapes
             if s.kind == "mesh"
         ]
@@ -184,7 +186,6 @@ def test_viser_draws_a_mesh_and_falls_back_when_it_is_missing(
     broken = Viewer(
         view.model,
         port=port,
-        origins=view.origins,
         resolver=mesh_resolver(urdf, {"pkg": tmp_path / "nowhere"}),
     )
     try:

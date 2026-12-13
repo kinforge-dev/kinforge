@@ -18,7 +18,6 @@ from kinforge.compiler.compiled import CompiledModel
 from kinforge.viewer.scene import (
     TRIAD_LENGTH,
     BodyNode,
-    Origins,
     Scene,
     Shape,
     build_scene,
@@ -64,7 +63,7 @@ Resolver = Callable[[str], Path]
 class Viewer:
     """A viser server showing one model, with joint positions you can change.
 
-    ``origins`` places geometry as a URDF does. ``resolver`` turns a mesh URI
+    ``resolver`` turns a mesh URI
     into a local file (and raises ``kinforge.viewer.meshes.MeshError``); without
     one, meshes are not loaded and the body's collision geometry is drawn.
     """
@@ -75,17 +74,15 @@ class Viewer:
         *,
         host: str = "127.0.0.1",
         port: int = 8080,
-        origins: Origins | None = None,
         resolver: Resolver | None = None,
     ) -> None:
         self.model = model
-        self._origins = origins
         self._resolver = resolver
         self.server = _viser().ViserServer(host=host, port=port, verbose=False)
         self._sliders: dict[str, Any] = {}
         self._bodies: dict[str, Any] = {}
         self._frames: dict[str, Any] = {}
-        scene = build_scene(model, origins=origins)
+        scene = build_scene(model)
         self.server.scene.set_up_direction("+z")
         self.server.gui.configure_theme(show_logo=False, show_share_button=False)
         position, look_at = camera_for(scene)
@@ -213,7 +210,9 @@ class Viewer:
     def apply(self, overrides: Mapping[str, float]) -> None:
         """Move every body and frame to the pose for these joint positions."""
         scene = build_scene(
-            self.model, mode="zero", overrides=overrides, origins=self._origins
+            self.model,
+            mode="zero",
+            overrides=overrides,
         )
         for node in scene.bodies:
             handle = self._bodies[node.key]
@@ -267,11 +266,10 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8080,
     block: bool = True,
-    origins: Origins | None = None,
     resolver: Resolver | None = None,
 ) -> Viewer:
     """Start the interactive viewer; with ``block`` it runs until interrupted."""
-    viewer = Viewer(model, host=host, port=port, origins=origins, resolver=resolver)
+    viewer = Viewer(model, host=host, port=port, resolver=resolver)
     viewer.add_controls()
     print(f"Kinforge viewer at {viewer.url} (Ctrl-C to stop)", flush=True)
     if block:
@@ -289,7 +287,6 @@ def export_html(
     *,
     animate: bool = True,
     steps: int = 24,
-    origins: Origins | None = None,
     resolver: Resolver | None = None,
 ) -> None:
     """Write a self-contained page of the model.
@@ -297,9 +294,7 @@ def export_html(
     With ``animate`` and declared initial joint positions, the page plays the
     joints from zero to their initial positions and back.
     """
-    viewer = Viewer(
-        model, host="127.0.0.1", port=_free_port(), origins=origins, resolver=resolver
-    )
+    viewer = Viewer(model, host="127.0.0.1", port=_free_port(), resolver=resolver)
     try:
         serializer = viewer.server.get_scene_serializer()
         target = initial_state(model)
