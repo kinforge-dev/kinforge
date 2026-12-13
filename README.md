@@ -123,6 +123,9 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 - [Contribution workflow and checks for agents and new contributors](https://github.com/kinforge-dev/kinforge/blob/master/AGENTS.md)
 - [Changelog](https://github.com/kinforge-dev/kinforge/blob/master/CHANGELOG.md)
 - [Security policy](https://github.com/kinforge-dev/kinforge/blob/master/SECURITY.md)
+- [Code of Conduct](https://github.com/kinforge-dev/kinforge/blob/master/CODE_OF_CONDUCT.md)
+- [Citation metadata](https://github.com/kinforge-dev/kinforge/blob/master/CITATION.cff)
+- [Maintainer guide](https://github.com/kinforge-dev/kinforge/blob/master/MAINTAINING.md)
 
 ## License
 
