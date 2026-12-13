@@ -1,6 +1,7 @@
 """Compare imported URDF models with source models and check reader diagnostics."""
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from kinforge.compiler.kinematics import forward_kinematics
 from kinforge.errors import SchemaValidationError
 from kinforge.importers import read_urdf
 from kinforge.model.body import Geometry
-from kinforge.model.inertia import Inertial
+from kinforge.model.inertia import Inertial, derive_uniform
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -60,7 +61,25 @@ def test_golden_round_trip(golden: Path) -> None:
     assert result.diagnostics == result.coverage
 
     assert golden.read_bytes() == original
-    assert model.bodies == expected.bodies
+
+    # A mass without a tensor is exported with a derived uniform-density tensor
+    # when the body has one primitive geometry (KF414), and the reader reads that
+    # tensor back. Only a body without such geometry loses its mass.
+    def expected_body(body):
+        if body.inertial is None:
+            derived = derive_uniform(body)
+            if derived is None:
+                return replace(body, mass=None)
+            body = replace(body, inertial=derived[0])
+        com = body.inertial.com
+        zero = (0.0, 0.0, 0.0)
+        com = Pose(
+            xyz=(com.xyz if com and com.xyz else zero),
+            rpy=(com.rpy if com and com.rpy else zero),
+        )
+        return replace(body, inertial=replace(body.inertial, com=com))
+
+    assert model.bodies == {k: expected_body(b) for k, b in expected.bodies.items()}
     assert model.joints.keys() == expected.joints.keys()
     for name, joint in model.joints.items():
         source = expected.joints[name]
@@ -434,7 +453,8 @@ def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
     urdf = tmp_path / "cyl.urdf"
     urdf.write_text(
         """<robot name="r">
-  <link name="a"><inertial><mass value="1"/></inertial>
+  <link name="a"><inertial><mass value="1"/>
+      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/></inertial>
     <visual><origin xyz="0 0 0.2" rpy="0 0 0"/>
       <geometry><cylinder radius="0.1" length="0.4"/></geometry></visual>
     <collision><origin xyz="0 0 0.3"/>

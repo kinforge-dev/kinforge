@@ -21,10 +21,12 @@ from kinforge.exporters.capabilities import (
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
 from kinforge.model.body import Body, Geometry
+from kinforge.model.inertia import Inertial
 from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
 
 ROOT = Path(__file__).resolve().parent.parent
+KNOWN = Inertial(1.0, 0.1, 0.1, 0.1)  # a body whose inertia tensor is known
 
 
 def compiled(name):
@@ -45,7 +47,7 @@ def single(body, joints=None, pose=None, initial=None, name="solo"):
     )
     bodies = {body.name: body}
     for joint in joints or []:
-        bodies.setdefault(joint.child, Body(joint.child, mass=1.0))
+        bodies.setdefault(joint.child, Body(joint.child, inertial=KNOWN))
     return CompiledModel(
         bodies=bodies,
         joints={j.name: j for j in joints or []},
@@ -57,7 +59,7 @@ def single(body, joints=None, pose=None, initial=None, name="solo"):
 def test_table_is_complete_and_consistent():
     assert CAPABILITIES_VERSION == 1
     features = {c.feature for c in CAPABILITIES}
-    assert len(features) == 11
+    assert len(features) == 12
     for feature in features:
         assert sorted(c.target for c in CAPABILITIES if c.feature == feature) == [
             "sdf",
@@ -118,7 +120,7 @@ def test_industrial_arm_lists_sidecar_only_joints():
 
 
 def test_instance_pose_dropped_only_when_not_identity():
-    base = Body("b", mass=1.0)
+    base = Body("b", inertial=KNOWN)
     moved = single(base, pose=InstancePose(xyz=(1.0, 0.0, 0.0), rpy=None))
     assert codes(preflight(moved, "urdf")) == ["KF403"]
     assert codes(preflight(moved, "sdf")) == []
@@ -135,7 +137,7 @@ def test_missing_mass_and_frames():
     assert [d.pointer for d in sdf] == ["/bodies/base"]
     assert codes(preflight(model, "urdf")) == ["KF407"]
     # geometry placement is identical in both targets, so it is not a finding
-    plain = single(Body("arm", mass=1.0, visual=box, collision=cyl))
+    plain = single(Body("arm", inertial=KNOWN, visual=box, collision=cyl))
     assert preflight(plain, "sdf") == []
     assert preflight(plain, "urdf") == []
 
@@ -146,7 +148,7 @@ def test_limits_findings_for_urdf_only():
         Joint("free", "prismatic", "b", "c", axis=(0, 0, 1)),
         Joint("fix", "fixed", "c", "d"),
     ]
-    model = single(Body("a", mass=1.0), joints)
+    model = single(Body("a", inertial=KNOWN), joints)
     urdf = preflight(model, "urdf")
     assert [(d.code, d.pointer, d.severity) for d in urdf] == [
         ("KF410", "/joints/free", "error"),
@@ -157,7 +159,7 @@ def test_limits_findings_for_urdf_only():
 
 def test_mesh_uri_scheme_per_target():
     def mesh(uri):
-        return single(Body("a", mass=1.0, visual=Geometry("mesh", uri=uri)))
+        return single(Body("a", inertial=KNOWN, visual=Geometry("mesh", uri=uri)))
 
     assert codes(preflight(mesh("package://p/a.dae"), "sdf")) == ["KF411"]
     assert preflight(mesh("package://p/a.dae"), "urdf") == []
@@ -209,3 +211,38 @@ def test_render_output_does_not_depend_on_findings(tmp_path):
         assert render_urdf(model, instance=instance) == render_urdf(
             model, instance=instance
         )
+
+
+def test_unknown_inertia_is_reported_for_a_mass_without_a_tensor():
+    mass_only = single(Body("a", mass=2.0))
+    for target in ("sdf", "urdf"):
+        (finding,) = preflight(mass_only, target)
+        assert (finding.code, finding.pointer, finding.severity) == (
+            "KF414",
+            "/bodies/a",
+            "warning",
+        )
+        assert feature_for(finding.code) == "unknown-inertia"
+        assert "inertial (schema 1.1)" in finding.remedy
+    assert "mass is dropped" in preflight(mass_only, "urdf")[0].message
+    assert "chooses the inertia" in preflight(mass_only, "sdf")[0].message
+
+
+def test_an_inertial_replaces_the_missing_mass_and_unknown_inertia_findings():
+    for body in (Body("a", inertial=KNOWN), Body("a", mass=1.0, inertial=KNOWN)):
+        for target in ("sdf", "urdf"):
+            assert preflight(single(body), target) == []
+    # neither mass nor inertial: only the existing missing-mass finding
+    assert codes(preflight(single(Body("a")), "urdf")) == ["KF407"]
+
+
+def test_unknown_inertia_message_says_derived_or_dropped_for_urdf():
+    derived = single(Body("a", mass=2.0, collision=Geometry("box", size=(1, 1, 1))))
+    (finding,) = preflight(derived, "urdf")
+    assert finding.code == "KF414" and finding.severity == "warning"
+    assert "uniform density over its collision box" in finding.message
+    assert "approximate" in finding.message
+    (sdf,) = preflight(derived, "sdf")
+    assert "only the mass is written" in sdf.message
+    # a zero mass has nothing to report
+    assert preflight(single(Body("a", mass=0.0)), "urdf") == []

@@ -16,6 +16,7 @@ from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.errors import Diagnostic, pointer, render_text
+from kinforge.model.inertia import derive_uniform
 
 CAPABILITIES_VERSION = 1
 
@@ -147,6 +148,23 @@ CAPABILITIES: tuple[Capability, ...] = (
         "A body without mass gets no inertial element, so the simulator picks a mass",
         "Set a mass on the body.",
     ),
+    _row(
+        "unknown-inertia",
+        "sdf",
+        _A,
+        "A body with a mass but no inertia tensor is written with the mass alone, "
+        "so the simulator chooses the inertia",
+        "Give the body an inertial (schema 1.1).",
+    ),
+    _row(
+        "unknown-inertia",
+        "urdf",
+        _A,
+        "urdfdom needs an inertia tensor with the mass, so a body with a mass but "
+        "no inertia tensor gets an approximate uniform-density tensor of its "
+        "single primitive geometry, or no inertial element at all",
+        "Give the body an inertial (schema 1.1).",
+    ),
     _row("limit-defaults", "sdf", _E, "Effort and velocity are not written"),
     _row(
         "limit-defaults",
@@ -241,8 +259,25 @@ def _frames(model: CompiledModel, target: Target) -> Iterable[_Item]:
 
 def _missing_mass(model: CompiledModel, target: Target) -> Iterable[_Item]:
     for key, body in model.bodies.items():
-        if body.mass is None:
+        if body.mass is None and body.inertial is None:
             yield _Item(pointer("bodies", key), f"body {key!r}")
+
+
+def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
+    for key, body in model.bodies.items():
+        if body.inertial is not None or body.mass is None or not body.mass > 0:
+            continue
+        if target == "sdf":
+            yield _Item(
+                pointer("bodies", key), f"body {key!r}: only the mass is written"
+            )
+            continue
+        derived = derive_uniform(body)
+        if derived is None:
+            note = "no single primitive geometry, so no inertial element and the mass is dropped"
+        else:
+            note = f"uniform density over its {derived[1]}, centre of mass included"
+        yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
 def _limited(model: CompiledModel, has_limits: bool) -> Iterable[_Item]:
@@ -286,6 +321,7 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "unlimited-joint": ("KF410", _unlimited_joint),
     "mesh-uri": ("KF411", _mesh_uri),
     "instance-static": ("KF413", _instance_static),
+    "unknown-inertia": ("KF414", _unknown_inertia),
 }
 
 
