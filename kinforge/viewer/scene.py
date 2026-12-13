@@ -3,11 +3,12 @@
 This module is pure Python and never imports a rendering library. It decides
 what to draw and where; ``kinforge.viewer.viser_app`` draws it.
 
-Geometry follows the owner's rule, not any exporter's: a cylinder starts at
-its link origin and extends along +Z (its centre is offset by ``length / 2``),
-and boxes and spheres are centred on the link origin. Visual geometry is
-drawn, with collision geometry as a fallback for a body that has none. Meshes
-are not drawn and are reported in ``Scene.unsupported``.
+Geometry offsets come from ``kinforge.model.body.geometry_origin``, the one
+rule the exporters also use: a cylinder starts at its link origin and extends
+along +Z (its centre is offset by ``length / 2``), and boxes and spheres are
+centred on the link origin. Visual geometry is drawn, with collision geometry
+as a fallback for a body that has none. Meshes are not drawn and are reported
+in ``Scene.unsupported``.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from typing import Literal
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
 from kinforge.errors import pointer
-from kinforge.model.body import Geometry
+from kinforge.model.body import Geometry, geometry_origin
 from kinforge.model.pose import Matrix3, Vec3
 
 Color = tuple[int, int, int]
@@ -94,17 +95,13 @@ class JointControl:
 
 
 def _shape(geom: Geometry) -> Shape | None:
+    origin = geometry_origin(geom) or (0.0, 0.0, 0.0)
     if geom.type == "box" and geom.size is not None:
-        return Shape("box", (0.0, 0.0, 0.0), size=geom.size)
+        return Shape("box", origin, size=geom.size)
     if geom.type == "sphere" and geom.radius is not None:
-        return Shape("sphere", (0.0, 0.0, 0.0), radius=geom.radius)
+        return Shape("sphere", origin, radius=geom.radius)
     if geom.type == "cylinder" and geom.radius is not None and geom.length is not None:
-        return Shape(
-            "cylinder",
-            (0.0, 0.0, geom.length / 2),
-            radius=geom.radius,
-            length=geom.length,
-        )
+        return Shape("cylinder", origin, radius=geom.radius, length=geom.length)
     return None
 
 

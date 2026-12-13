@@ -24,8 +24,10 @@ and joint states as `kinforge inspect`.
 
 - Each body is one node. Its geometry follows the geometry rule: a cylinder
   starts at the body origin and extends along +Z (its centre is offset by half
-  its length), and boxes and spheres are centred on the origin. The viewer
-  follows this rule, not the SDF or URDF exporters.
+  its length), and boxes and spheres are centred on the origin. The scene calls
+  `kinforge.model.body.geometry_origin`, the same function both exporters use,
+  and a test checks that the scene and the SDF and URDF output place every
+  primitive identically.
 - Visual geometry is drawn; a body with only collision geometry shows that.
 - Each frame is an RGB triad (x red, y green, z blue).
 - Each instance has its own colour.

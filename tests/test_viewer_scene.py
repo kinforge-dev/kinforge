@@ -223,3 +223,43 @@ def test_sliders_buttons_and_serve_drive_the_scene() -> None:
         viewer.close()
     live = serve(model, port=port, block=False)
     live.close()
+
+
+def test_scene_and_exporters_place_every_primitive_identically() -> None:
+    from defusedxml.ElementTree import fromstring
+
+    from kinforge.exporters.sdf import render_sdf
+    from kinforge.exporters.urdf import render_urdf
+    from kinforge.model.joint import Joint
+
+    bodies = {
+        "base": Body("base", mass=1.0, visual=Geometry("box", size=(0.6, 0.6, 0.25))),
+        "arm": Body(
+            "arm", mass=1.0, visual=Geometry("cylinder", radius=0.1, length=0.6)
+        ),
+        "ball": Body("ball", mass=1.0, visual=Geometry("sphere", radius=0.2)),
+    }
+    joints = {
+        "j1": Joint("j1", "fixed", "base", "arm"),
+        "j2": Joint("j2", "fixed", "arm", "ball"),
+    }
+    model = CompiledModel(
+        bodies, joints, {}, {"i": CompiledInstance("i", None, "base")}
+    )
+    scene = {n.key: n.shapes[0].offset for n in build_scene(model).bodies}
+
+    sdf = fromstring(render_sdf(model))
+    for link in sdf.iter("link"):
+        pose = link.find("visual/pose")
+        z = float(pose.text.split()[2]) if pose is not None and pose.text else 0.0
+        assert (0.0, 0.0, z) == pytest.approx(scene[link.get("name")])
+    urdf = fromstring(render_urdf(model))
+    for link in urdf.iter("link"):
+        origin = link.find("visual/origin")
+        z = float(origin.get("xyz").split()[2]) if origin is not None else 0.0
+        assert (0.0, 0.0, z) == pytest.approx(scene[link.get("name")])
+    assert scene == {
+        "base": (0.0, 0.0, 0.0),
+        "arm": (0.0, 0.0, 0.3),
+        "ball": (0.0, 0.0, 0.0),
+    }
