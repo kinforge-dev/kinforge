@@ -4,7 +4,7 @@ from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
 from kinforge.compiler.assemblies import resolve_assemblies
-from kinforge.compiler.compiled import CompiledInstance, CompiledModel
+from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
 from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body, Geometry
@@ -135,59 +135,6 @@ def _build_instances(
     return instances
 
 
-def _instantiate_bodies(
-    asm_bodies: List[str],
-    body_templates: Dict[str, Body],
-    namespace: str,
-    out_bodies: Dict[str, Body],
-) -> None:
-    for body_name in asm_bodies:
-        template_body = body_templates[body_name]
-        new_name = _ns_name(namespace, body_name)
-        out_bodies[new_name] = replace(template_body, name=new_name)
-
-
-def _instantiate_joints(
-    asm_joints: List[str],
-    joint_templates: Dict[str, Joint],
-    namespace: str,
-    out_joints: Dict[str, Joint],
-) -> None:
-    for joint_name in asm_joints:
-        template_joint = joint_templates[joint_name]
-        new_joint_name = _ns_name(namespace, joint_name)
-
-        parent = _ns_name(namespace, template_joint.parent)
-        child = _ns_name(namespace, template_joint.child)
-
-        out_joints[new_joint_name] = replace(
-            template_joint,
-            name=new_joint_name,
-            parent=parent,
-            child=child,
-        )
-
-
-def _instantiate_frames(
-    asm_bodies: List[str],
-    frame_templates: Dict[str, Frame],
-    namespace: str,
-    out_frames: Dict[str, Frame],
-) -> None:
-    asm_body_set = set(asm_bodies)
-    for frame_name, template_frame in frame_templates.items():
-        if template_frame.attached_to not in asm_body_set:
-            continue
-        new_frame_name = _ns_name(namespace, frame_name)
-
-        attached_to = _ns_name(namespace, template_frame.attached_to)
-        out_frames[new_frame_name] = replace(
-            template_frame,
-            name=new_frame_name,
-            attached_to=attached_to,
-        )
-
-
 def _instantiate_assembly(
     inst: Instance,
     asm: Assembly,
@@ -199,17 +146,35 @@ def _instantiate_assembly(
     out_frames: Dict[str, Frame],
 ) -> CompiledInstance:
     namespace = inst.namespace or inst.name
-    root_body_namespaced = _ns_name(namespace, asm.root)
-
-    _instantiate_bodies(asm.bodies, body_templates, namespace, out_bodies)
-    _instantiate_joints(asm.joints, joint_templates, namespace, out_joints)
-    _instantiate_frames(asm.bodies, frame_templates, namespace, out_frames)
+    body_names = {name: _ns_name(namespace, name) for name in asm.bodies}
+    joint_names = {name: _ns_name(namespace, name) for name in asm.joints}
+    frame_names = {
+        name: _ns_name(namespace, name)
+        for name, frame in frame_templates.items()
+        if frame.attached_to in body_names
+    }
+    for local, key in body_names.items():
+        out_bodies[key] = replace(body_templates[local], name=key)
+    for local, key in joint_names.items():
+        joint = joint_templates[local]
+        out_joints[key] = replace(
+            joint,
+            name=key,
+            parent=body_names[joint.parent],
+            child=body_names[joint.child],
+        )
+    for local, key in frame_names.items():
+        frame = frame_templates[local]
+        out_frames[key] = replace(
+            frame, name=key, attached_to=body_names[frame.attached_to]
+        )
 
     return CompiledInstance(
         name=inst.name,
         namespace=namespace,
-        root_body=root_body_namespaced,
+        root_body=body_names[asm.root],
         pose=inst.pose,
+        members=InstanceMembers(body_names, joint_names, frame_names),
     )
 
 
@@ -229,7 +194,7 @@ def _compile(
         model = _expand(doc)
         if states is not None:
             for name, inst in model.instances.items():
-                model.instances[name] = replace(inst, initial_joints=dict(states[name]))
+                model.instances[name] = replace(inst, initial_joints=states[name])
         model.validate()
     except CompileError:
         raise

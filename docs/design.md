@@ -205,3 +205,41 @@ flowchart LR
    tree. SDF needs explicit placements to identify models and reports
    [KF401](diagnostics.md) before creating any output directories. The CLI
    writes state sidecars only after successful export.
+
+## Instance ownership and lookup
+
+Each placement records local template names and their flattened keys as
+it expands. The exporter builds one link name for each owned body, then
+looks up both joint endpoints and frame attachments in that same map.
+
+```mermaid
+flowchart LR
+    A[arm_base template] --> B[arm1 members]
+    A --> C[arm2 members]
+    B --> D[arm1/arm_base]
+    C --> E[arm2/arm_base]
+```
+
+Existing qualified lookups still work. Use the local member map when the
+namespace is unknown or contains multiple segments.
+
+```python
+body = model.bodies["arm1/arm_base"]
+owned = model.members_for("arm1")
+assert model.bodies[owned.bodies["arm_base"]] is body
+shoulder = model.joints[owned.joints["shoulder"]]
+tool = model.frames[owned.frames["tool0"]]
+```
+
+SDF consumers should update repeated prefixes such as `arm1/arm1/arm_base`
+to `arm1/arm_base`. The URDF spelling and local keys in the state JSON
+stay the same. For older hand-built Python models without member maps,
+a single instance owns all objects. Multiple placements use the component
+reachable from each root.
+
+The top-level dictionaries remain available for existing callers. Member
+maps and compiled initial positions are read-only snapshots. To change a
+placement or its state, edit the input document and compile again. Use
+`dict(instance.initial_joints or {})` for a writable copy. Frozen geometry
+and pose values contain tuples, so reusing a template cannot couple later
+edits to existing placements.
