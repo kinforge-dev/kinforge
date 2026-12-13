@@ -5,6 +5,8 @@ An assertion suite is a JSON file using version `"1.0"` and the units
 relative to the suite. The bundled [JSON Schema](../kinforge/schema/test-v1.json)
 describes its structure. The loader also checks test names, units, range order
 and other constraints and reports invalid fields as KF103 diagnostics.
+To regenerate the schema after changing the validation models, run
+`python -m kinforge.assertions.generate_schema` from the repository root.
 
 Save this example as `examples/dual_arm.tests.json` to check the right
 marker in the dual-arm workcell.

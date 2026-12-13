@@ -1,7 +1,7 @@
 """Versioned JSON documents for model assertions."""
 
 from pathlib import Path, PureWindowsPath
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -206,6 +206,15 @@ class AssertionDocument(_StrictModel):
         if issues:
             raise ReferenceIssues(issues)
         return self
+
+
+def json_schema() -> dict[str, Any]:
+    """Generate the published suite schema from the validation model."""
+    return {
+        **AssertionDocument.model_json_schema(),
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://raw.githubusercontent.com/kinforge-dev/kinforge/master/kinforge/schema/test-v1.json",
+    }
 
 
 def load_assertions(path: str | Path) -> AssertionDocument:
