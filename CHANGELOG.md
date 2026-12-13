@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Pull request model review (#46):** `scripts/model_review.py BASE HEAD OUTDIR` summarizes the model changes between a merge base and a head as `summary.md`, `review.json` and `junit.xml`, reusing `compare`, `analyze` and the report renderers; an advisory read-only `model-review` CI job runs the base branch's copy and writes the job summary. `kinforge.review.report` exports `escape_markdown` and `render_markdown` takes a heading level.
+
 - **`kinforge test` (#42):** runs assertion suites (`*.tests.json`) against the models they reference, compiling each distinct model once, with text or JSON on stdout and `--junit PATH` / `--json PATH` report files (`kinforge/schema/test-report-v1.json`). Suites and tests run in sorted order, so output is byte-stable. `-k PATTERN` selects tests; `--allow-unknown` reports unknown outcomes as skipped; exit statuses: `1` invalid suite or model (wins), `5` an assertion failed, `6` no test collected (`--allow-empty` makes it `0`). `-0.0` is normalized in reports.
 
 - **Narrow-phase distance for named configurations (#44):** `kinforge.analysis.distance` and `pair_distances` compute exact signed clearance between boxes, spheres and cylinders (pure-Python GJK and EPA, no new dependency) under the shared geometry-origin rule. Results are frozen records with `to_json()` and `status` `separated`, `touching`, `penetrating` or `unavailable`. They are explicit about being single-configuration answers. Meshes and scaled primitives are `unavailable`, never a pass.
