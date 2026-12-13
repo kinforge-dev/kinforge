@@ -35,6 +35,7 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
         validated, {inst.name: inst.initial_joints for inst in doc.instances}
     )
     if isinstance(doc, DocumentV11):
+        compiled.version = doc.version
         _lower_v11(compiled, doc)
     return compiled
 
