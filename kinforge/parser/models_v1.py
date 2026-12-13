@@ -4,6 +4,8 @@ from typing import Dict, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from kinforge.errors import Diagnostic, pointer
+from kinforge.parser.diagnostics import ReferenceIssues
 from kinforge.parser.models_v0 import Assembly, ModelDef, Pose
 
 
@@ -29,14 +31,19 @@ class DocumentV1(BaseModel):
 
     @model_validator(mode="after")
     def _basic_checks(self) -> "DocumentV1":
-        # Reuse v0 document validation logic by “pretending” we’re v0:
-        # (Alternatively: copy v0 validation functions; keeping it small here.)
-        # Ensure instance initial_joints refer to known joints names (template level).
         joint_names = {j.name for j in self.model.joints}
-        for inst in self.instances:
-            for jn in inst.initial_joints.keys():
-                if jn not in joint_names:
-                    raise ValueError(
-                        f"instance {inst.name!r} initial_joints references unknown joint {jn!r}"
+        issues = []
+        for i, inst in enumerate(self.instances):
+            for name in inst.initial_joints:
+                if name not in joint_names:
+                    issues.append(
+                        Diagnostic(
+                            pointer("instances", i, "initial_joints", name),
+                            "KF203",
+                            f"instance {inst.name!r} initial_joints references unknown joint {name!r}",
+                            related=(pointer("model", "joints"),),
+                        )
                     )
+        if issues:
+            raise ReferenceIssues(issues)
         return self

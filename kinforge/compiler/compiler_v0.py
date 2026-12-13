@@ -4,6 +4,7 @@ from dataclasses import replace
 from typing import Dict, List, Optional, Tuple
 
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
+from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
@@ -75,7 +76,18 @@ def _build_assemblies(assemblies_in: List[models_v0.Assembly]) -> Dict[str, Asse
 
 def _build_instances(instances_in: List[models_v0.Instance]) -> Dict[str, Instance]:
     instances: Dict[str, Instance] = {}
-    for inst in instances_in:
+    first: dict[str, int] = {}
+    for i, inst in enumerate(instances_in):
+        if inst.name in first:
+            issue = Diagnostic(
+                pointer("instances", i, "name"),
+                "KF301",
+                f"Duplicate instance name {inst.name!r}",
+                related=(pointer("instances", first[inst.name], "name"),),
+                remedy="Give each placement a distinct name.",
+            )
+            raise CompileError(diagnostics=(issue,))
+        first[inst.name] = i
         instances[inst.name] = Instance(
             name=inst.name,
             assembly=inst.assembly,
