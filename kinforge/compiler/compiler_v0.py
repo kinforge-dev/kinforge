@@ -14,6 +14,7 @@ from kinforge.model.instance import Pose as InstancePose
 from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.joint import Pose as JointPose
 from kinforge.parser import models_v0
+from kinforge.parser.identities import declaration_issues, invalid_segment
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v0 import JointLimits as InputJointLimits
 
@@ -74,10 +75,50 @@ def _build_assemblies(assemblies_in: List[models_v0.Assembly]) -> Dict[str, Asse
     return assemblies
 
 
-def _build_instances(instances_in: List[models_v0.Instance]) -> Dict[str, Instance]:
+def _reserve_names(
+    inst: models_v0.Instance,
+    index: int,
+    assembly: Assembly,
+    expanded: dict[tuple[str, str], str],
+) -> None:
+    namespace = inst.namespace or inst.name
+    path = pointer("instances", index, "namespace" if inst.namespace else "name")
+    if any(invalid_segment(part) for part in namespace.split("/")):
+        issue = Diagnostic(path, "KF204", f"Invalid namespace {namespace!r}")
+        raise CompileError(diagnostics=(issue,))
+
+    # Frame templates belong to one body. A repeated frame would also
+    # repeat that body, so it is enough to reserve bodies and joints here.
+    for kind, members in (("body", assembly.bodies), ("joint", assembly.joints)):
+        for member in members:
+            qualified = _ns_name(namespace, member)
+            key = (kind, qualified)
+            if key in expanded:
+                issue = Diagnostic(
+                    path,
+                    "KF303",
+                    f"Duplicate instantiated {kind} name {qualified!r}",
+                    related=(expanded[key],),
+                    remedy="Choose a distinct namespace.",
+                )
+                raise CompileError(diagnostics=(issue,))
+            expanded[key] = path
+
+
+def _build_instances(
+    instances_in: List[models_v0.Instance], assemblies: Dict[str, Assembly]
+) -> Dict[str, Instance]:
     instances: Dict[str, Instance] = {}
     first: dict[str, int] = {}
+    expanded: dict[tuple[str, str], str] = {}
     for i, inst in enumerate(instances_in):
+        if invalid_segment(inst.name):
+            issue = Diagnostic(
+                pointer("instances", i, "name"),
+                "KF204",
+                f"Invalid instance name {inst.name!r}",
+            )
+            raise CompileError(diagnostics=(issue,))
         if inst.name in first:
             issue = Diagnostic(
                 pointer("instances", i, "name"),
@@ -87,6 +128,14 @@ def _build_instances(instances_in: List[models_v0.Instance]) -> Dict[str, Instan
                 remedy="Give each placement a distinct name.",
             )
             raise CompileError(diagnostics=(issue,))
+        if inst.assembly not in assemblies:
+            issue = Diagnostic(
+                pointer("instances", i, "assembly"),
+                "KF302",
+                f"Instance {inst.name!r} references unknown assembly {inst.assembly!r}",
+            )
+            raise CompileError(diagnostics=(issue,))
+        _reserve_names(inst, i, assemblies[inst.assembly], expanded)
         first[inst.name] = i
         instances[inst.name] = Instance(
             name=inst.name,
@@ -111,8 +160,6 @@ def _instantiate_bodies(
             )
         template_body = body_templates[body_name]
         new_name = _ns_name(namespace, body_name)
-        if new_name in out_bodies:
-            raise ValueError(f"Duplicate instantiated body name {new_name!r}")
         out_bodies[new_name] = replace(template_body, name=new_name)
 
 
@@ -130,8 +177,6 @@ def _instantiate_joints(
             )
         template_joint = joint_templates[joint_name]
         new_joint_name = _ns_name(namespace, joint_name)
-        if new_joint_name in out_joints:
-            raise ValueError(f"Duplicate instantiated joint name {new_joint_name!r}")
 
         parent = _ns_name(namespace, template_joint.parent)
         child = _ns_name(namespace, template_joint.child)
@@ -155,8 +200,6 @@ def _instantiate_frames(
         if template_frame.attached_to not in asm_body_set:
             continue
         new_frame_name = _ns_name(namespace, frame_name)
-        if new_frame_name in out_frames:
-            raise ValueError(f"Duplicate instantiated frame name {new_frame_name!r}")
 
         attached_to = _ns_name(namespace, template_frame.attached_to)
         out_frames[new_frame_name] = replace(
@@ -195,11 +238,15 @@ def compile_v0(doc: DocumentV0) -> CompiledModel:
     """
     Compile a v0 input document into a flattened canonical model.
     """
+    # Callers can modify the validated lists before invoking the public compiler.
+    issues = declaration_issues(doc.model, doc.assemblies)
+    if issues:
+        raise CompileError(diagnostics=tuple(issues))
     body_templates = _build_body_templates(doc.model.bodies)
     joint_templates = _build_joint_templates(doc.model.joints)
     frame_templates = _build_frame_templates(doc.model.frames)
     assemblies = _build_assemblies(doc.assemblies)
-    instances_in = _build_instances(doc.instances)
+    instances_in = _build_instances(doc.instances, assemblies)
 
     if not instances_in:
         return _compile_implicit(body_templates, joint_templates, frame_templates)
@@ -210,10 +257,6 @@ def compile_v0(doc: DocumentV0) -> CompiledModel:
     out_instances: Dict[str, CompiledInstance] = {}
 
     for inst in instances_in.values():
-        if inst.assembly not in assemblies:
-            raise ValueError(
-                f"Instance {inst.name!r} references unknown assembly {inst.assembly!r}"
-            )
         asm = assemblies[inst.assembly]
         out_instances[inst.name] = _instantiate_assembly(
             inst,

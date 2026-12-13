@@ -243,3 +243,23 @@ These values:
 - Right-handed coordinate system
 - Cylinders extends along +Z axis
 - Joint frames are at the parent-child interface
+
+## Identity rules
+
+Template names are case sensitive. Bodies and frames share a name scope
+because both become links. Joints and assemblies each have their own scope.
+Each assembly can list a given body or joint once. Reuse the same assembly
+by declaring placements with distinct names.
+
+Local names cannot be empty, start or end with whitespace, or contain
+`/` or `::`. A namespace can contain slash-separated local names such as
+`robots/cart_1`. Omitted, null and empty namespaces retain the existing
+fallback to the instance name. Two placements cannot produce the same
+qualified body or joint name. These checks run before expansion and apply
+to both versions even if a legacy editor schema accepts the document.
+
+For example, placing `simple_arm` twice with instance names `arm1` and
+`arm2` and no explicit namespace produces distinct roots `arm1/arm_base`
+and `arm2/arm_base`. Giving the second placement namespace `arm1` produces
+[KF303](diagnostics.md) at `/instances/1/namespace` with a related pointer
+to `/instances/0/name`.

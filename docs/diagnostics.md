@@ -32,7 +32,11 @@ pointers in tooling because human messages and remedies can change.
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
+| KF204 | Invalid local name or namespace segment |
+| KF205 | Repeated template identity or assembly member |
 | KF301 | A second placement repeats an instance name |
+| KF302 | Placement references an unknown assembly at compile time |
+| KF303 | Two placements produce the same qualified identity |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.

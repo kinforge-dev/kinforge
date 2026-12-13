@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from kinforge.errors import Diagnostic, pointer
 from kinforge.parser.diagnostics import ReferenceIssues
+from kinforge.parser.identities import declaration_issues
 
 Vec3 = List[float]
 
@@ -172,10 +173,6 @@ class DocumentV0(BaseModel):
     assemblies: List[Assembly] = Field(default_factory=list)
     instances: List[Instance] = Field(default_factory=list)
 
-    def _check_unique_names(self, names: List[str], error_msg: str) -> None:
-        if len(names) != len(set(names)):
-            raise ValueError(error_msg)
-
     def _validate_body_references(self, body_set: set[str]) -> None:
         issues = []
         for i, joint in enumerate(self.model.joints):
@@ -241,23 +238,15 @@ class DocumentV0(BaseModel):
 
     @model_validator(mode="after")
     def _cross_reference_validation(self) -> "DocumentV0":
-        body_names = [b.name for b in self.model.bodies]
-        joint_names = [j.name for j in self.model.joints]
-        frame_names = [f.name for f in self.model.frames]
-        assembly_names = [a.name for a in self.assemblies]
-
-        self._check_unique_names(body_names, "duplicate body names in model.bodies")
-        self._check_unique_names(joint_names, "duplicate joint names in model.joints")
-        self._check_unique_names(frame_names, "duplicate frame names in model.frames")
-        self._check_unique_names(
-            assembly_names, "duplicate assembly names in assemblies"
-        )
-
-        body_set = set(body_names)
-        joints_set = set(joint_names)
+        issues = declaration_issues(self.model, self.assemblies)
+        if issues:
+            raise ReferenceIssues(issues)
+        body_set = {b.name for b in self.model.bodies}
+        joints_set = {j.name for j in self.model.joints}
+        assembly_names = {a.name for a in self.assemblies}
 
         self._validate_body_references(body_set)
         self._validate_assembly_references(self.assemblies, body_set, joints_set)
-        self._validate_instance_references(self.instances, set(assembly_names))
+        self._validate_instance_references(self.instances, assembly_names)
 
         return self
