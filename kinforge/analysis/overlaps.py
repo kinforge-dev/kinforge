@@ -139,7 +139,9 @@ def _owners(model: CompiledModel) -> dict[str, tuple[str, str]]:
     return owners
 
 
-def _side(model: CompiledModel, owners: Mapping[str, tuple[str, str]], key: str) -> Side:
+def _side(
+    model: CompiledModel, owners: Mapping[str, tuple[str, str]], key: str
+) -> Side:
     owner = owners.get(key)
     if owner is None:
         return Side(key, None, None, None, None, None)
@@ -245,7 +247,11 @@ def explain_overlaps(
     findings: list[Finding] = []
     for candidate in candidates:
         result = distance(
-            model, candidate.a, candidate.b, kinematics=kinematics, tolerance_m=tolerance_m
+            model,
+            candidate.a,
+            candidate.b,
+            kinematics=kinematics,
+            tolerance_m=tolerance_m,
         )
         if result.distance_m is None:
             not_checked[(candidate.a, candidate.b)] = NotChecked(
@@ -314,11 +320,7 @@ def explain_overlaps(
         )
     return OverlapReport(
         tuple(groups),
-        tuple(
-            sorted(
-                not_checked.values(), key=lambda n: (n.a, n.b or "", n.reason)
-            )
-        ),
+        tuple(sorted(not_checked.values(), key=lambda n: (n.a, n.b or "", n.reason))),
         mode,
         tuple(sorted((overrides or {}).items())),
         required_clearance_m,

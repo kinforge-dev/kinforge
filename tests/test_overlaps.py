@@ -44,7 +44,11 @@ def test_82_mm_gap_against_150_mm_reports_68_mm_and_both_components() -> None:
     assert finding.shortfall_m == pytest.approx(0.068, abs=1e-9)
     assert finding.penetration_m is None
     a, b = finding.a, finding.b
-    assert (a.instance, a.local_name, a.body) == ("conveyor", "conveyor", "conveyor/conveyor")
+    assert (a.instance, a.local_name, a.body) == (
+        "conveyor",
+        "conveyor",
+        "conveyor/conveyor",
+    )
     assert (b.instance, b.local_name) == ("pedestal", "pedestal")
     # Source pointers: the template body and the placement to edit.
     assert (a.body_pointer, a.placement_pointer) == ("/model/bodies/1", "/instances/1")
@@ -85,11 +89,15 @@ def test_following_the_suggestion_clears_the_requirement(tmp_path: Path) -> None
     shift = report.findings[0].suggestions[1].translation_m[0]
     again = explain_overlaps(moved(tmp_path, 1.082 + shift), required_clearance_m=0.15)
     assert again.findings == ()
-    barely = explain_overlaps(moved(tmp_path, 1.082 + shift - 1e-4), required_clearance_m=0.15)
+    barely = explain_overlaps(
+        moved(tmp_path, 1.082 + shift - 1e-4), required_clearance_m=0.15
+    )
     assert len(barely.findings) == 1
 
 
-def test_a_constructed_overlap_reports_penetration_and_its_repair(tmp_path: Path) -> None:
+def test_a_constructed_overlap_reports_penetration_and_its_repair(
+    tmp_path: Path,
+) -> None:
     report = explain_overlaps(moved(tmp_path, 0.9))
     (finding,) = report.findings
     assert finding.kind == "penetration"
@@ -134,7 +142,9 @@ def test_an_excluded_pair_is_reported_and_unrelated_overlaps_stay_visible() -> N
 # --- the shipped examples --------------------------------------------------------
 
 
-def test_warehouse_contacts_group_by_owner_and_connected_links_are_not_checked() -> None:
+def test_warehouse_contacts_group_by_owner_and_connected_links_are_not_checked() -> (
+    None
+):
     report = explain_overlaps(
         model("examples/warehouse_world.json"), required_clearance_m=0.01
     )
@@ -147,7 +157,11 @@ def test_warehouse_contacts_group_by_owner_and_connected_links_are_not_checked()
         ("floor", "shelf_b"),
     }
     reasons = {(n.a, n.b, n.reason) for n in report.not_checked}
-    assert ("robots/cart_1/cart_base", "robots/cart_1/cart_payload", "adjacent_link") in reasons
+    assert (
+        "robots/cart_1/cart_base",
+        "robots/cart_1/cart_payload",
+        "adjacent_link",
+    ) in reasons
     # Two carts from one template are named by instance, not conflated.
     cart_pointers = {
         f.a.placement_pointer or f.b.placement_pointer
@@ -158,7 +172,9 @@ def test_warehouse_contacts_group_by_owner_and_connected_links_are_not_checked()
     assert explain_overlaps(model("examples/warehouse_world.json")).findings == ()
 
 
-def test_dual_arm_has_no_overlap_but_a_wide_requirement_groups_by_instance_pair() -> None:
+def test_dual_arm_has_no_overlap_but_a_wide_requirement_groups_by_instance_pair() -> (
+    None
+):
     cell = model("examples/dual_arm.json")
     assert explain_overlaps(cell).findings == ()
     wide = explain_overlaps(cell, required_clearance_m=5.0)
@@ -185,7 +201,9 @@ def test_records_are_frozen_and_the_json_is_deterministic_and_scoped() -> None:
     assert data["scope"] == "single configuration"
     assert data["units"] == {"length": "m"}
     assert data["checked_pairs"] == 1
-    assert report.to_json() == explain_overlaps(cell, required_clearance_m=0.15).to_json()
+    assert (
+        report.to_json() == explain_overlaps(cell, required_clearance_m=0.15).to_json()
+    )
 
 
 def test_invalid_requirement_is_rejected() -> None:
