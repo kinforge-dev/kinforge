@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a capability, diagnostic rule, or exporter enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What robot/world modeling workflow or validation gap does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the desired CLI command, schema field, diagnostic rule, or exported SDF/URDF behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Compatibility and alternatives
+      description: Impact on schema versions (0.1 / 1.0), determinism, or existing golden outputs, plus any alternatives considered.
+    validations:
+      required: false

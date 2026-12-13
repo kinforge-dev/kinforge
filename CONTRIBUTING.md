@@ -200,7 +200,7 @@ coverage, lint, type, package and security commands.
 ## Getting Help
 
 - 📖 Read the [Documentation](docs/)
-- 💬 Open a [Discussion](https://github.com/kinforge-dev/kinforge/discussions)
+- 💬 Ask questions in [Issues](https://github.com/kinforge-dev/kinforge/issues)
 - 🐛 Report [Issues](https://github.com/kinforge-dev/kinforge/issues)
 - 📧 Contact maintainers
 
