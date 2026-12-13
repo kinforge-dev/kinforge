@@ -3,8 +3,13 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Dict
 
+from pydantic import ValidationError
+
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
+from kinforge.errors import CompileError
+from kinforge.parser.diagnostics import validation_diagnostics
+from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v1 import DocumentV1
 
 
@@ -17,9 +22,11 @@ def compile_v1(doc: DocumentV1) -> CompiledModel:
     for inst in v0_like.get("instances", []):
         inst.pop("initial_joints", None)
 
-    from kinforge.parser.models_v0 import DocumentV0
-
-    compiled = compile_v0(DocumentV0.model_validate(v0_like))
+    try:
+        validated = DocumentV0.model_validate(v0_like)
+    except ValidationError as e:
+        raise CompileError(diagnostics=validation_diagnostics(e)) from e
+    compiled = compile_v0(validated)
 
     # Re-attach initial_joints per instance
     inst_map: Dict[str, CompiledInstance] = dict(compiled.instances)
