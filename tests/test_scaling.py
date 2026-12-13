@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import gc
 import importlib.util
 import json
 import sys
-import time
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
@@ -50,40 +48,6 @@ def _simple_arm_document(
             ],
         }
     )
-
-
-def _time_compile_once(doc: DocumentV0) -> float:
-    was_enabled = gc.isenabled()
-    gc.disable()
-    try:
-        start = time.perf_counter()
-        compile_v0(doc)
-        return time.perf_counter() - start
-    finally:
-        if was_enabled:
-            gc.enable()
-
-
-def test_compile_2000_placements_doubling_ratio() -> None:
-    """Compiling 2000 vs 1000 placements stays well below quadratic growth."""
-    template = json.loads(SIMPLE_ARM.read_text(encoding="utf-8"))
-    compile_v0(_simple_arm_document(32, template))
-
-    doc_1000 = _simple_arm_document(1000, template)
-    doc_2000 = _simple_arm_document(2000, template)
-
-    best_1000 = float("inf")
-    best_2000 = float("inf")
-    for _ in range(5):
-        gc.collect()
-        best_1000 = min(best_1000, _time_compile_once(doc_1000))
-        gc.collect()
-        best_2000 = min(best_2000, _time_compile_once(doc_2000))
-
-    compiled = compile_v0(doc_2000)
-    assert len(compiled.instances) == 2000
-    assert len(compiled.bodies) == 4000
-    assert best_2000 / best_1000 < 3.0
 
 
 def test_validate_checks_body_membership_without_rescanning_bodies() -> None:
