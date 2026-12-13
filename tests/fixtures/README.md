@@ -12,6 +12,9 @@ the URDF robot name. Counts describe the compiled model before lowering.
 | examples/industrial_arm.json | 1.0 | 1 / 7 / 6 / 1 | robot1/base, robot1/tool0 | industrial_arm.sdf, industrial_arm.urdf, industrial_arm.arm1.joint_states.json |
 | tests/fixtures/mixed_chain.json | 0.1 | 0 / 4 / 3 / 1 | root, one revolute joint on axis [0, 0, 2], one prismatic joint on axis [4, 0, 0], one fixed joint; used by tests/integration/ros | none |
 | examples/warehouse_world.json | 1.0 | 5 / 7 / 2 / 2 | floor, two shelves and two carts with lidar mounts | warehouse_world.sdf |
+| tests/fixtures/dual_arm_moved.json | 1.0 | 2 / 4 / 2 / 4 | the baseline with only the `right` placement moved +0.25 m in X | none |
+| tests/fixtures/dual_arm_rotated.json | 1.0 | 2 / 4 / 2 / 4 | the baseline with only the `right` placement turned from +pi/2 to +pi about Z, same position | none |
+| tests/fixtures/pedestal_arm.json | 1.1 | 2 / 4 / 2 / 4 | the baseline with `left_arm` marked `"static": true`: anchored to the world by a fixed joint, shoulder still movable | none |
 
 SDF can place models in a world. URDF writes a single robot. Both lower tool
 frames to fixed joints and links. The industrial arm's nonzero defaults live
