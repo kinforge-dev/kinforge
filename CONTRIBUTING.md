@@ -9,8 +9,7 @@ Thank you for your interest in contributing to Kinforge! This document provides 
 ```bash
 git clone https://github.com/kinforge-dev/kinforge.git
 cd kinforge
-pip install -e .
-pip install pytest pytest-cov pre-commit
+python -m pip install -e ".[test]" pre-commit
 ```
 
 ### 2. Install Pre-commit Hooks
@@ -20,6 +19,17 @@ pre-commit install
 ```
 
 This will automatically run linters and formatters before each commit.
+
+### 3. Verify distributions
+
+On Linux or macOS with Python 3.10+, run these commands from the project root.
+Each archive is installed with only its runtime dependencies in a fresh
+environment outside the checkout. This check never publishes packages.
+
+```bash
+python -m pip install build twine
+bash scripts/check-distributions.sh
+```
 
 ## Development Workflow
 
@@ -129,7 +139,7 @@ chore: update dependencies
 
 3. **CI Checks:**
    Your PR will trigger automated checks:
-   - Tests on Python 3.9, 3.10, 3.11, 3.12
+   - Tests on Python 3.10, 3.11, 3.12
    - Linting and formatting
    - Security scans
    - Coverage reports
