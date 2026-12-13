@@ -55,9 +55,41 @@ def sim_seconds(message) -> float:
     return message.header.stamp.sec + message.header.stamp.nsec * 1e-9
 
 
-def reference_poses():
+def reference():
+    """Compiled dual arm, its zero-state world poses and the SDF model of each link."""
     model = compile_v1(load_document(DUAL_ARM))
-    return forward_kinematics(model, mode="zero").world
+    owner = {}
+    for name in model.instances:
+        members = model.members_for(name)
+        for key in (*members.bodies.values(), *members.frames.values()):
+            owner[key] = name
+    return forward_kinematics(model, mode="zero").world, owner
+
+
+def world_poses(message, owner):
+    """Link poses in the world frame.
+
+    The scene broadcaster reports a link relative to its model, so compose it
+    with the model pose, which is in the world frame.
+    """
+    seen = {p.name: p for p in message.pose}
+    result = {}
+    for key, model in owner.items():
+        parent = Transform(
+            rotation=quaternion_matrix(seen[model].orientation),
+            translation=(
+                seen[model].position.x,
+                seen[model].position.y,
+                seen[model].position.z,
+            ),
+        )
+        link = seen[key]
+        local = Transform(
+            rotation=quaternion_matrix(link.orientation),
+            translation=(link.position.x, link.position.y, link.position.z),
+        )
+        result[key] = parent.compose(local)
+    return result
 
 
 @pytest.fixture
@@ -71,50 +103,41 @@ def session(tmp_path):
         assert not live.group.group_alive(), "server processes survived teardown"
 
 
-def link_poses(message) -> dict:
-    return {p.name: p for p in message.pose}
-
-
 def test_dual_arm_links_match_forward_kinematics_after_one_step(
     session, record_property
 ):
     startup = session.wait_ready()
     record_property("startup_seconds", round(startup, 2))
     stats, poses = session.step(1)
-    seen = link_poses(poses)
     elapsed = sim_seconds(poses)
     allowed = FIRST_STEP_TOLERANCE + 0.5 * GRAVITY * elapsed**2
-    reference = reference_poses()
-    assert set(reference) <= set(seen), sorted(set(reference) - set(seen))
-    for key, want in reference.items():
-        got = seen[key]
-        position = (got.position.x, got.position.y, got.position.z)
-        assert position == pytest.approx(want.translation, abs=allowed), key
-        rotation = Transform(rotation=quaternion_matrix(got.orientation))
-        assert (
-            angle_between(rotation.rotation, want.rotation) < FIRST_STEP_TOLERANCE
+    want, owner = reference()
+    got = world_poses(poses, owner)
+    assert set(got) == set(want)
+    for key, expected in want.items():
+        assert got[key].translation == pytest.approx(
+            expected.translation, abs=allowed
         ), key
+        angle = angle_between(got[key].rotation, expected.rotation)
+        assert angle < FIRST_STEP_TOLERANCE, (key, angle)
 
 
 def test_state_after_many_steps_is_finite_advances_and_drift_is_bounded(
     session, record_property
 ):
     session.wait_ready()
-    first_stats, first = session.step(1)
+    _, first = session.step(1)
     stats, poses = session.step(MANY_STEPS)
     assert stats.iterations >= 1 + MANY_STEPS
     elapsed = sim_seconds(poses)
-    assert elapsed > sim_seconds(first) > 0 or elapsed > 0
+    assert elapsed > sim_seconds(first)
     # Free fall is the worst drift of an unanchored link; allow half again.
     bound = FIRST_STEP_TOLERANCE + 1.5 * 0.5 * GRAVITY * elapsed**2
-    reference = reference_poses()
-    seen = link_poses(poses)
+    want, owner = reference()
     drift = 0.0
-    for key, want in reference.items():
-        got = seen[key]
-        position = (got.position.x, got.position.y, got.position.z)
-        assert all(math.isfinite(v) for v in position), key
-        error = math.dist(position, want.translation)
+    for key, pose in world_poses(poses, owner).items():
+        assert all(math.isfinite(v) for v in pose.translation), key
+        error = math.dist(pose.translation, want[key].translation)
         drift = max(drift, error)
         assert error <= bound, (key, error, bound)
     record_property("max_drift_m", round(drift, 6))
