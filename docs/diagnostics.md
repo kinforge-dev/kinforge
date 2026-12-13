@@ -13,11 +13,13 @@ array in the same order. Each record carries a code, severity, message,
 pointer, related pointers and remedy. Absent related locations serialize as
 `[]` and an absent remedy as `""`. Severity is `error` or `warning`.
 
-Pointers follow RFC 6901. The empty string identifies the root. Encode
+JSON pointers follow RFC 6901. The empty string identifies the root. Encode
 `~` as `~0` and `/` as `~1` in each segment. Indices start at zero.
 Records sort lexicographically by encoded pointer, code, message, related
 pointers, remedy and severity. Templates retain their source paths in
 `/model` during v1 conversion. Per-placement errors point into `/instances`.
+URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
+`/robot/joint[3]/limit/@effort`, with one-based sibling indices.
 
 ## Codes
 
@@ -26,17 +28,19 @@ pointers in tooling because human messages and remedies can change.
 
 | Code | Meaning |
 | --- | --- |
-| KF101 | Input file or JSON decoding failed |
+| KF101 | Input file could not be read or decoded |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
+| KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
-| KF204 | Invalid local name or namespace segment |
+| KF204 | Invalid local name or namespace segment, or a name ending in the reserved suffix `__fixed` |
 | KF205 | Repeated template identity or assembly member |
 | KF206 | An initial state references a joint outside the selected assembly |
 | KF207 | An unqualified local name matches members of more than one instance |
+| KF208 | An inspection query names an unknown member or sets an invalid joint state |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
@@ -63,6 +67,19 @@ KF402 to KF411 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
+
+`KF101` covers pre-schema input and JSON decoding failures at `<root>`:
+missing or unreadable files, inputs larger than 16 MiB (`MAX_INPUT_BYTES`,
+checked before parsing), non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32
+byte-order marks (save as UTF-8 without BOM), malformed JSON syntax, container
+nesting deeper than 64 levels (`MAX_JSON_DEPTH`), and integer literals over
+4,300 digits (`MAX_INT_DIGITS`).
+
+`KF103` covers structural and field-level failures: non-object root values
+(`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
+the object that repeats the key and naming the key), and schema or field
+constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
+`1e400`).
 
 ## CLI exit statuses
 

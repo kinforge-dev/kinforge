@@ -99,6 +99,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}] [--strict [--allow FEATURE]...]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints`. `--strict` fails before writing on target capability findings (see below) |
 | `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
+| `kinforge inspect` | `INPUT [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; names may be local (an ambiguous one is KF207) and `json` prints only the report |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
 
@@ -136,6 +137,9 @@ including when the model is invalid.
 - [Contribution workflow and checks for agents and new contributors](https://github.com/kinforge-dev/kinforge/blob/master/AGENTS.md)
 - [Changelog](https://github.com/kinforge-dev/kinforge/blob/master/CHANGELOG.md)
 - [Security policy](https://github.com/kinforge-dev/kinforge/blob/master/SECURITY.md)
+- [Code of Conduct](https://github.com/kinforge-dev/kinforge/blob/master/CODE_OF_CONDUCT.md)
+- [Citation metadata](https://github.com/kinforge-dev/kinforge/blob/master/CITATION.cff)
+- [Maintainer guide](https://github.com/kinforge-dev/kinforge/blob/master/MAINTAINING.md)
 
 ## License
 

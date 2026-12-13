@@ -10,6 +10,14 @@ def ns_join(namespace: str | None, name: str) -> str:
     return f"{namespace}/{name}"
 
 
+FRAME_JOINT_SUFFIX = "__fixed"
+"""Suffix of the fixed joint generated for each frame; reserved in user names."""
+
+
+def frame_joint_name(frame_name: str) -> str:
+    return f"{frame_name}{FRAME_JOINT_SUFFIX}"
+
+
 def validate_sdf_name(name: str, context: str = "name") -> None:
     """
     Validate that a name is suitable for SDF export.
