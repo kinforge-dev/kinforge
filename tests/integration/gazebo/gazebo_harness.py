@@ -107,7 +107,7 @@ class GazeboSession:
 
     def __init__(self, world: Path, workdir: Path, world_name: str = "generated"):
         from gz.msgs10.pose_v_pb2 import Pose_V
-        from gz.msgs10.world_statistics_pb2 import WorldStatistics  # noqa: F401
+        from gz.msgs10.world_stats_pb2 import WorldStatistics  # noqa: F401
         from gz.transport13 import Node
 
         self.world_name = world_name
