@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/kinforge-dev/kinforge/master/kinforge/schema/test-report-v1.json",
+  "title": "Kinforge assertion run report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "units", "status", "allow_unknown", "counts", "suites"],
+  "properties": {
+    "version": {"const": "1.0"},
+    "units": {"const": {"length": "m", "angle": "rad", "mass": "kg"}},
+    "status": {"enum": ["pass", "fail", "error"]},
+    "allow_unknown": {"type": "boolean"},
+    "counts": {"$ref": "#/$defs/counts"},
+    "suites": {"type": "array", "items": {"$ref": "#/$defs/suite"}}
+  },
+  "$defs": {
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tests", "passed", "failures", "errors", "skipped"],
+      "properties": {
+        "tests": {"$ref": "#/$defs/count"},
+        "passed": {"$ref": "#/$defs/count"},
+        "failures": {"$ref": "#/$defs/count"},
+        "errors": {"$ref": "#/$defs/count"},
+        "skipped": {"$ref": "#/$defs/count"}
+      }
+    },
+    "count": {"type": "integer", "minimum": 0},
+    "suite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "cases", "diagnostics"],
+      "properties": {
+        "path": {"type": "string"},
+        "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}},
+        "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/diagnostic"}}
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "subject", "owner_instances"],
+      "properties": {
+        "outcome": {"$ref": "#/$defs/outcome"},
+        "subject": {"type": ["string", "null"]},
+        "owner_instances": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name", "assertion", "status", "expected", "actual", "tolerance",
+        "pointer", "basis", "diagnostic", "missing_bodies"
+      ],
+      "properties": {
+        "name": {"type": "string"},
+        "assertion": {"type": "string"},
+        "status": {"enum": ["pass", "fail", "error", "unknown"]},
+        "expected": {"$ref": "#/$defs/value"},
+        "actual": {"$ref": "#/$defs/value"},
+        "tolerance": {
+          "anyOf": [
+            {"type": ["number", "null"]},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["length", "angle"],
+              "properties": {"length": {"type": "number"}, "angle": {"type": "number"}}
+            }
+          ]
+        },
+        "pointer": {"type": "string"},
+        "basis": {"type": ["string", "null"]},
+        "diagnostic": {"anyOf": [{"$ref": "#/$defs/diagnostic"}, {"type": "null"}]},
+        "missing_bodies": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "value": {
+      "anyOf": [
+        {"type": ["number", "string", "null"]},
+        {"$ref": "#/$defs/vec3"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lower", "upper"],
+          "properties": {
+            "lower": {"type": ["number", "null"]},
+            "upper": {"type": ["number", "null"]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["xyz", "rpy"],
+          "properties": {"xyz": {"$ref": "#/$defs/vec3"}, "rpy": {"$ref": "#/$defs/vec3"}}
+        }
+      ]
+    },
+    "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pointer", "code", "message", "related", "remedy", "severity"],
+      "properties": {
+        "pointer": {"type": "string"},
+        "code": {"type": "string"},
+        "message": {"type": "string"},
+        "related": {"$ref": "#/$defs/strings"},
+        "remedy": {"type": "string"},
+        "severity": {"enum": ["warning", "error"]}
+      }
+    }
+  }
+}
