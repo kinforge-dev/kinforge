@@ -198,7 +198,7 @@ def serve(
     """Start the interactive viewer; with ``block`` it runs until interrupted."""
     viewer = Viewer(model, host=host, port=port)
     viewer.add_controls()
-    print(f"Kinforge viewer at {viewer.url} (Ctrl-C to stop)")
+    print(f"Kinforge viewer at {viewer.url} (Ctrl-C to stop)", flush=True)
     if block:
         try:
             while True:
@@ -214,8 +214,7 @@ def export_html(
     """Write a self-contained page of the model.
 
     With ``animate`` and declared initial joint positions, the page plays the
-    joints from zero to their initial positions and back. Serve it over HTTP
-    (for example ``python -m http.server``); browsers block it from ``file://``.
+    joints from zero to their initial positions and back.
     """
     viewer = Viewer(model, host="127.0.0.1", port=_free_port())
     try:

@@ -64,7 +64,7 @@ pip install "kinforge[viewer]"
 kinforge view examples/industrial_arm.json
 ```
 
-`kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints`; [the industrial arm page](https://github.com/kinforge-dev/kinforge/blob/master/docs/assets/industrial_arm.html) is in the repository (serve it with `python -m http.server`, browsers block it from `file://`). See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
+`kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints`; [the industrial arm page](https://github.com/kinforge-dev/kinforge/blob/master/docs/assets/industrial_arm.html) is in the repository (download it and open it in a browser; no server is needed). See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
 
 ![Two arms from examples/dual_arm.json, one per instance](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png)
 

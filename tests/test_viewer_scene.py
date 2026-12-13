@@ -183,3 +183,39 @@ def test_ground_grid_holds_every_body() -> None:
     assert ground_size(
         build_scene(CompiledModel({"b": Body("b")}, {}, {}, {}))
     ) == pytest.approx(1.8)
+
+
+def test_sliders_buttons_and_serve_drive_the_scene() -> None:
+    pytest.importorskip("viser")
+    import socket
+
+    from kinforge.viewer.viser_app import Viewer, serve
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    model = _compile_file(str(INDUSTRIAL))
+    viewer = Viewer(model, port=port)
+    try:
+        viewer.add_controls()
+        controls = joint_controls(model)
+        start = initial_state(model)
+        sliders = viewer._sliders
+        assert set(sliders) == {c.key for c in controls}
+        key = next(k for k, v in start.items() if v != 0.0)
+        assert sliders[key].value == pytest.approx(start[key])
+        child = model.joints[key].child
+        before = tuple(viewer._bodies[child].wxyz) + tuple(viewer._bodies[child].position)
+        sliders[key].value = 0.0
+        viewer._from_sliders()
+        after = tuple(viewer._bodies[child].wxyz) + tuple(viewer._bodies[child].position)
+        assert after != before
+        viewer._set_all(start)
+        assert tuple(viewer._bodies[child].wxyz) + tuple(
+            viewer._bodies[child].position
+        ) == pytest.approx(before)
+        assert viewer.url.startswith("http://127.0.0.1:")
+    finally:
+        viewer.close()
+    live = serve(model, port=port, block=False)
+    live.close()

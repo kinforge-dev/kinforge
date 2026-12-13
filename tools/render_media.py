@@ -16,8 +16,9 @@ Run from the repository root:
 
 Writes industrial_arm.gif (joints moving to their initial_joints),
 industrial_arm.png, industrial_arm.html (a self-contained page),
-dual_arm.png and dual_arm.gif. Chromium uses SwiftShader off macOS and Metal on
-it, so pixels differ slightly between platforms; regenerate on one platform.
+dual_arm.png. Chromium is forced onto its software renderer (SwiftShader) on
+every platform. Identical output across machines is not verified, so
+regenerate on one platform.
 """
 
 from __future__ import annotations

@@ -40,8 +40,8 @@ is tested without it. `kinforge.viewer.viser_app` sends it to viser.
 `--html OUT` records the scene with viser's serializer. When the model declares
 `initial_joints`, the page plays the joints from zero to their initial
 positions and back, with a play bar. The page is about 830 KB because it
-carries viser's client. Serve it over HTTP (`python -m http.server`) because
-browsers block it from `file://`. The committed example is
+carries viser's client. It opens directly from disk (tested from `file://` in
+Chromium; other browsers are untested). The committed example is
 [`docs/assets/industrial_arm.html`](assets/industrial_arm.html).
 
 ## Regenerating the README media
@@ -55,8 +55,9 @@ python tools/render_media.py
 This captures the real viewer in headless Chromium and writes
 `docs/assets/industrial_arm.gif`, `industrial_arm.png`, `industrial_arm.html`
 and `dual_arm.png`. The output was identical across two runs on one machine.
-Chromium renders with Metal on macOS and SwiftShader elsewhere, so pixels can
-differ between platforms; regenerate on one platform.
+The script forces Chromium's software renderer (SwiftShader) on every
+platform. Byte-identical output across different machines or platforms has not
+been verified, so regenerate on one platform.
 
 The manually triggered workflow `.github/workflows/media.yml` runs the same
 script on a GitHub runner and uploads the files as an artifact. It never
