@@ -205,10 +205,14 @@ def test_sliders_buttons_and_serve_drive_the_scene() -> None:
         key = next(k for k, v in start.items() if v != 0.0)
         assert sliders[key].value == pytest.approx(start[key])
         child = model.joints[key].child
-        before = tuple(viewer._bodies[child].wxyz) + tuple(viewer._bodies[child].position)
+        before = tuple(viewer._bodies[child].wxyz) + tuple(
+            viewer._bodies[child].position
+        )
         sliders[key].value = 0.0
         viewer._from_sliders()
-        after = tuple(viewer._bodies[child].wxyz) + tuple(viewer._bodies[child].position)
+        after = tuple(viewer._bodies[child].wxyz) + tuple(
+            viewer._bodies[child].position
+        )
         assert after != before
         viewer._set_all(start)
         assert tuple(viewer._bodies[child].wxyz) + tuple(
