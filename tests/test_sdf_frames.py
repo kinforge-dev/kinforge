@@ -17,7 +17,7 @@ from defusedxml.ElementTree import fromstring
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import forward_kinematics
-from kinforge.errors import ExportError
+from kinforge.errors import ExportError, SchemaValidationError
 from kinforge.exporters.sdf import render_sdf
 from kinforge.model.pose import Pose, Transform
 from kinforge.parser.loader import load_document
@@ -154,13 +154,63 @@ def test_generated_names_have_no_scope_delimiter(path):
         assert "::" not in (el.get("name") or ""), el.get("name")
 
 
-def test_user_joint_colliding_with_frame_joint_is_rejected(tmp_path):
+@pytest.mark.parametrize(
+    "kind, pointer_path",
+    [
+        ("frames", "/model/frames/2/name"),
+        ("bodies", "/model/bodies/2/name"),
+        ("joints", "/model/joints/1/name"),
+    ],
+)
+def test_reserved_suffix_is_rejected_at_load(tmp_path, kind, pointer_path):
     data = json.loads((ROOT / "examples/dual_arm.json").read_text())
-    data["model"]["joints"][0]["name"] = "tool0__fixed"
-    data["assemblies"][0]["joints"] = ["tool0__fixed"]
-    for inst in data["instances"]:
-        inst.pop("initial_joints", None)
+    if kind == "joints":
+        data["model"]["joints"].append(
+            {**data["model"]["joints"][0], "name": "tool0__fixed"}
+        )
+    elif kind == "frames":
+        data["model"]["frames"].append(
+            {"name": "tool0__fixed", "attached_to": "base", "pose": {}}
+        )
+    else:
+        data["model"]["bodies"].append({"name": "tool0__fixed", "mass": 1.0})
     path = tmp_path / "clash.json"
     path.write_text(json.dumps(data))
-    with pytest.raises(ExportError, match="collides"):
-        render_sdf(compile_v1(load_document(path)))
+    with pytest.raises(SchemaValidationError) as raised:
+        load_document(path)
+    found = [(d.code, d.pointer) for d in raised.value.diagnostics]
+    assert ("KF204", pointer_path) in found
+
+
+def test_exporters_reject_generated_name_collisions_in_handbuilt_models():
+    from kinforge.compiler.compiled import CompiledInstance, CompiledModel
+    from kinforge.exporters.urdf import render_urdf
+    from kinforge.model.body import Body
+    from kinforge.model.frame import Frame
+
+    for extra in ("body", "frame"):
+        bodies = {"base": Body(name="base", mass=1.0)}
+        frames = {"tool0": Frame(name="tool0", attached_to="base")}
+        if extra == "body":
+            bodies["tool0__fixed"] = Body(name="tool0__fixed", mass=1.0)
+        else:
+            frames["tool0__fixed"] = Frame(name="tool0__fixed", attached_to="base")
+        model = CompiledModel(
+            bodies=bodies,
+            joints={},
+            frames=frames,
+            instances={},
+        )
+        if extra == "body":  # a second root; give SDF an instance instead
+            model = CompiledModel(
+                bodies={"base": bodies["base"]},
+                joints={},
+                frames={**frames, "tool0__fixed": Frame("tool0__fixed", "base")},
+                instances={
+                    "r": CompiledInstance(name="r", namespace=None, root_body="base")
+                },
+            )
+        with pytest.raises(ExportError) as raised:
+            render_urdf(model)
+        assert raised.value.diagnostics[0].code == "KF204"
+        assert raised.value.diagnostics[0].pointer == "/frames/tool0"

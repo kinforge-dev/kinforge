@@ -32,7 +32,7 @@ pointers in tooling because human messages and remedies can change.
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
-| KF204 | Invalid local name or namespace segment |
+| KF204 | Invalid local name or namespace segment, or a name ending in the reserved suffix `__fixed` |
 | KF205 | Repeated template identity or assembly member |
 | KF206 | An initial state references a joint outside the selected assembly |
 | KF207 | An unqualified local name matches members of more than one instance |
