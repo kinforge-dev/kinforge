@@ -4,6 +4,9 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from kinforge.errors import Diagnostic, pointer
+from kinforge.parser.diagnostics import ReferenceIssues
+
 Vec3 = List[float]
 
 
@@ -173,31 +176,40 @@ class DocumentV0(BaseModel):
         if len(names) != len(set(names)):
             raise ValueError(error_msg)
 
-    def _validate_joint_references(
-        self, joints: List[Joint], body_set: set[str]
-    ) -> None:
-        for j in joints:
-            if j.parent not in body_set:
-                raise ValueError(
-                    f"joint {j.name!r} parent {j.parent!r} not found in bodies"
+    def _validate_body_references(self, body_set: set[str]) -> None:
+        issues = []
+        for i, joint in enumerate(self.model.joints):
+            for field, name in (("parent", joint.parent), ("child", joint.child)):
+                if name not in body_set:
+                    issues.append(
+                        Diagnostic(
+                            pointer("model", "joints", i, field),
+                            "KF201",
+                            f"joint {joint.name!r} {field} {name!r} not found in bodies",
+                            remedy="Use a declared body name.",
+                        )
+                    )
+            if joint.parent == joint.child:
+                issues.append(
+                    Diagnostic(
+                        pointer("model", "joints", i, "child"),
+                        "KF202",
+                        f"joint {joint.name!r} parent and child cannot be the same",
+                        related=(pointer("model", "joints", i, "parent"),),
+                    )
                 )
-            if j.child not in body_set:
-                raise ValueError(
-                    f"joint {j.name!r} child {j.child!r} not found in bodies"
+        for i, frame in enumerate(self.model.frames):
+            if frame.attached_to not in body_set:
+                issues.append(
+                    Diagnostic(
+                        pointer("model", "frames", i, "attached_to"),
+                        "KF201",
+                        f"frame {frame.name!r} attached_to {frame.attached_to!r} not found in bodies",
+                        remedy="Use a declared body name.",
+                    )
                 )
-            if j.parent == j.child:
-                raise ValueError(
-                    f"joint {j.name!r} parent and child cannot be the same"
-                )
-
-    def _validate_frame_references(
-        self, frames: List[Frame], body_set: set[str]
-    ) -> None:
-        for f in frames:
-            if f.attached_to not in body_set:
-                raise ValueError(
-                    f"frame {f.name!r} attached_to {f.attached_to!r} not found in bodies"
-                )
+        if issues:
+            raise ReferenceIssues(issues)
 
     def _validate_assembly_references(
         self, assemblies: List[Assembly], body_set: set[str], joints_set: set[str]
@@ -244,8 +256,7 @@ class DocumentV0(BaseModel):
         body_set = set(body_names)
         joints_set = set(joint_names)
 
-        self._validate_joint_references(self.model.joints, body_set)
-        self._validate_frame_references(self.model.frames, body_set)
+        self._validate_body_references(body_set)
         self._validate_assembly_references(self.assemblies, body_set, joints_set)
         self._validate_instance_references(self.instances, set(assembly_names))
 
