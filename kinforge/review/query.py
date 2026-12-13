@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
-from kinforge.errors import Diagnostic, KinforgeError
+from kinforge.errors import CompileError, Diagnostic, KinforgeError
 from kinforge.model.pose import Transform
 
 NameKind = Literal["body", "joint", "frame", "pose"]
@@ -34,24 +34,30 @@ def resolve_name(model: CompiledModel, name: str, kind: NameKind) -> str:
     for table in tables:
         if name in getattr(model, table):
             return name
-    candidates: set[str] = set()
-    for inst in model.instances:
+    candidates: dict[str, str | None] = {}
+    for inst, compiled in model.instances.items():
         members = model.members_for(inst)
         for table in tables:
             key = getattr(members, table).get(name)
             if key is not None:
-                candidates.add(key)
+                candidates[key] = (compiled.sources or {}).get(f"{table}/{key}")
     if len(candidates) == 1:
         return next(iter(candidates))
     if not candidates:
         known = sorted(k for t in tables for k in getattr(model, t))
-        raise ValueError(f"Unknown {kind} {name!r}; known: {', '.join(known)}")
+        issue = Diagnostic(
+            "",
+            "KF208",
+            f"Unknown {kind} {name!r}; known: {', '.join(known)}",
+        )
+        raise CompileError(diagnostics=(issue,))
     found = tuple(sorted(candidates))
+    pointers = tuple(sorted({p for p in candidates.values() if p}))
     issue = Diagnostic(
         "",
         "KF207",
         f"Name {name!r} is ambiguous: {', '.join(found)}",
-        related=found,
+        related=pointers,
         remedy="Use one of the qualified names.",
     )
     raise KinforgeError(diagnostics=(issue,))
@@ -178,7 +184,10 @@ def inspect_model(
     qualified = {
         resolve_name(model, k, "joint"): v for k, v in (overrides or {}).items()
     }
-    state = forward_kinematics(model, mode=mode, overrides=qualified)
+    try:
+        state = forward_kinematics(model, mode=mode, overrides=qualified)
+    except ValueError as exc:
+        raise CompileError(diagnostics=(Diagnostic("", "KF208", str(exc)),)) from exc
     owners = _owners(model)
 
     def own(table: str, key: str) -> tuple[str | None, str | None]:
@@ -232,3 +241,57 @@ def inspect_model(
     return InspectReport(
         state.version, mode, basis, target, counts, instances, bodies, frames, joints
     )
+
+
+def _num(value: float | None) -> str:
+    if value is None:
+        return "-"
+    text = f"{value:.6g}"
+    return "0" if text == "-0" else text
+
+
+def _vec(values: tuple[float, ...]) -> str:
+    return "(" + ", ".join(_num(v) for v in values) + ")"
+
+
+def _pose(pose: PoseReport) -> str:
+    return f"xyz={_vec(pose.translation)} rpy={_vec(pose.rpy)}"
+
+
+def render_text(report: InspectReport) -> str:
+    """Human-readable form of the same report; lengths in m, angles in rad."""
+    c = report.counts
+    basis = report.relative_to or "world"
+    lines = [
+        f"Kinforge model version {report.version}, state {report.mode}, "
+        f"poses relative to {basis} (m, rad)",
+        f"{c['instances']} instances, {c['bodies']} bodies, "
+        f"{c['joints']} joints, {c['frames']} frames",
+    ]
+    if report.instances:
+        lines.append("Instances:")
+        lines += [
+            f"  {i.name}: assembly={i.assembly or '-'} namespace={i.namespace or '-'}"
+            f" root={i.root_body} {_pose(i.placement)} source={i.source or '-'}"
+            for i in report.instances
+        ]
+    lines.append("Joints:")
+    lines += [
+        f"  {j.name}: {j.type} {j.parent} -> {j.child} owner={j.owner or '-'}"
+        f" position={_num(j.position)} ({j.source})"
+        f" limits=[{_num(j.lower)}, {_num(j.upper)}]"
+        for j in report.joints
+    ]
+    if report.bodies:
+        lines.append("Bodies:")
+        lines += [
+            f"  {b.name}: owner={b.owner or '-'} {_pose(b.pose)}" for b in report.bodies
+        ]
+    if report.frames:
+        lines.append("Frames:")
+        lines += [
+            f"  {f.name}: owner={f.owner or '-'} attached_to={f.attached_to}"
+            f" {_pose(f.pose)}"
+            for f in report.frames
+        ]
+    return "\n".join(lines)

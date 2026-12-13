@@ -31,12 +31,12 @@ def test_ambiguous_local_name_lists_candidates(model):
         resolve_name(model, "tool0", "frame")
     (issue,) = caught.value.diagnostics
     assert issue.code == "KF207"
-    assert issue.related == ("left/tool0", "right/tool0")
-    assert "left/tool0" in str(caught.value) and "right/tool0" in str(caught.value)
+    assert issue.related == ("/model/frames/0",)
+    assert "left/tool0, right/tool0" in issue.message
 
 
 def test_unknown_name(model):
-    with pytest.raises(ValueError, match="Unknown joint 'nope'"):
+    with pytest.raises(ValueError, match="Unknown joint .nope."):
         resolve_name(model, "nope", "joint")
 
 
