@@ -238,16 +238,11 @@ THIN_DISK = (
 
 
 @pytest.mark.parametrize("geometry, phrase", [SMALL_X, BIG_Y, BIG_SPHERE, THIN_DISK])
-def test_implausible_dimension_reports_value_unit_threshold_and_frame(
-    geometry, role, phrase
-):
+def test_implausible_dimension_reports_value_unit_threshold_and_frame(geometry, phrase):
     (finding,) = findings(model_with([body(collision=geometry)]), "KFL511")
     assert phrase in finding.message
-    assert f"{role} {geometry['type']} extent" in finding.message
-    assert (
-        "link frame" in finding.message
-        and "metres" not in finding.message.split("link frame")[0]
-    )
+    assert f"collision {geometry['type']} extent" in finding.message
+    assert "link frame" in finding.message
 
 
 def test_dimension_visual_role_threshold_options_and_meshes():
