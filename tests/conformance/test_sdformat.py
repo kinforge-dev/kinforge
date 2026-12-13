@@ -16,12 +16,10 @@ sdformat = pytest.importorskip(
     reason="libsdformat Python bindings (python3-sdformat14) are not installed",
 )
 
-from kinforge.compiler.compiler_v0 import compile_v0  # noqa: E402
-from kinforge.compiler.compiler_v1 import compile_v1  # noqa: E402
+from kinforge import api  # noqa: E402
 from kinforge.compiler.kinematics import forward_kinematics  # noqa: E402
 from kinforge.exporters.sdf import render_sdf  # noqa: E402
 from kinforge.model.pose import Pose, Transform  # noqa: E402
-from kinforge.parser.loader import load_document  # noqa: E402
 from kinforge.utils.names import ns_join  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +33,9 @@ SOURCES = [
     "examples/warehouse_world.json",
     "tests/fixtures/two_arms.json",
     "tests/fixtures/dual_arm_moved.json",
+    "tests/fixtures/inertial/industrial_arm_1_1.json",
+    "tests/fixtures/inertial/mixed_chain_1_1.json",
+    "tests/fixtures/inertial/dual_arm_1_1.json",
 ]
 
 
@@ -48,8 +49,7 @@ def to_transform(pose3d):
 
 
 def compile_file(path):
-    doc = load_document(path)
-    return compile_v1(doc) if doc.version == "1.0" else compile_v0(doc)
+    return api.compile(api.load(path))
 
 
 def load_models(xml):
@@ -59,6 +59,28 @@ def load_models(xml):
         world = root.world_by_index(0)
         return [world.model_by_index(i) for i in range(world.model_count())]
     return [root.model()]
+
+
+def assert_inertial(link, body, key):
+    """The inertial's mass, centre-of-mass pose and tensor survive the parse.
+
+    SDF reads ``<inertial><pose>`` in the link frame, and the tensor in the axes
+    of that pose, which is how Kinforge defines its authored ``inertial``.
+    """
+    spec = body.inertial
+    inertial = link.inertial()
+    assert inertial.mass_matrix().mass() == pytest.approx(spec.mass, abs=TOL), key
+    com = spec.com or Pose()
+    got = to_transform(inertial.pose())
+    assert_same(got, Transform.from_pose(com), key + " centre of mass")
+    diagonal = inertial.mass_matrix().diagonal_moments()
+    assert (diagonal.x(), diagonal.y(), diagonal.z()) == pytest.approx(
+        (spec.ixx, spec.iyy, spec.izz), abs=TOL
+    ), key
+    products = inertial.mass_matrix().off_diagonal_moments()
+    assert (products.x(), products.y(), products.z()) == pytest.approx(
+        (spec.ixy, spec.ixz, spec.iyz), abs=TOL
+    ), key
 
 
 def assert_same(got, want, label):
@@ -86,6 +108,17 @@ def check(compiled):
             )
             assert_same(got, fk.world[key], key)
             checked += 1
+            body = compiled.bodies.get(key)
+            if body is not None and body.inertial is not None:
+                assert_inertial(element, body, key)
+                # The centre of mass in the world frame is the link pose carried
+                # through the authored offset.
+                com = Transform.from_pose(body.inertial.com or Pose())
+                resolved = model_world.compose(
+                    to_transform(element.semantic_pose().resolve(MODEL_FRAME))
+                ).compose(to_transform(element.inertial().pose()))
+                assert_same(resolved, fk.world[key].compose(com), key + " world com")
+                checked += 1
         for local, key in members.joints.items():
             joint = compiled.joints[key]
             sdf_joint = model.joint_by_name(ns_join(inst.namespace, local))
@@ -119,3 +152,16 @@ def test_rotated_parent_with_x_axis_child(tmp_path):
     path = tmp_path / "rotated.json"
     path.write_text(json.dumps(data))
     assert check(compile_file(path)) > 0
+
+
+def test_offset_centre_of_mass_is_checked_on_the_inertial_fixtures():
+    """The 1.1 fixtures carry offset and rotated centres of mass and a product of
+    inertia, so the inertial pose case is exercised, not skipped."""
+    model = compile_file(ROOT / "tests/fixtures/inertial/industrial_arm_1_1.json")
+    offsets = [
+        key
+        for key, body in model.bodies.items()
+        if body.inertial is not None and body.inertial.com is not None
+    ]
+    assert offsets, "the fixture needs a body with an offset centre of mass"
+    assert check(model) > len(model.bodies)
