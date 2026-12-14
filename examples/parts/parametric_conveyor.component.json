@@ -1,0 +1,405 @@
+{
+  "format": "kinforge.component/1",
+  "name": "parametric_conveyor",
+  "version": "1",
+  "parameters": {
+    "length": {
+      "type": "length",
+      "unit": "m",
+      "default": 5.0,
+      "minimum": 0.5,
+      "maximum": 30.0
+    },
+    "width": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.6,
+      "minimum": 0.2,
+      "maximum": 3.0
+    },
+    "height": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.2,
+      "minimum": 0.05,
+      "maximum": 2.0
+    },
+    "end_margin": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.1,
+      "minimum": 0.0,
+      "maximum": 2.0
+    },
+    "roller_radius": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.04,
+      "minimum": 0.01,
+      "maximum": 0.2
+    },
+    "roller_count": {
+      "type": "integer",
+      "default": 13,
+      "minimum": 2,
+      "maximum": 200
+    }
+  },
+  "constraints": [
+    {
+      "require": {
+        "op": "ge",
+        "args": [
+          {
+            "op": "div",
+            "args": [
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "param": "length"
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      2,
+                      {
+                        "param": "end_margin"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "param": "roller_count"
+                  },
+                  1
+                ]
+              }
+            ]
+          },
+          {
+            "op": "mul",
+            "args": [
+              2,
+              {
+                "param": "roller_radius"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "rollers closer than one diameter would intersect; use fewer rollers or a longer span"
+    }
+  ],
+  "model": {
+    "bodies": [
+      {
+        "name": "frame",
+        "mass": 40.0,
+        "visual": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            {
+              "param": "height"
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            {
+              "param": "height"
+            }
+          ]
+        }
+      }
+    ],
+    "joints": [],
+    "frames": [
+      {
+        "name": "entry",
+        "attached_to": "frame",
+        "pose": {
+          "xyz": [
+            {
+              "op": "mul",
+              "args": [
+                -0.5,
+                {
+                  "param": "length"
+                }
+              ]
+            },
+            0,
+            {
+              "op": "add",
+              "args": [
+                {
+                  "op": "mul",
+                  "args": [
+                    0.5,
+                    {
+                      "param": "height"
+                    }
+                  ]
+                },
+                {
+                  "op": "mul",
+                  "args": [
+                    2,
+                    {
+                      "param": "roller_radius"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "exit",
+        "attached_to": "frame",
+        "pose": {
+          "xyz": [
+            {
+              "op": "mul",
+              "args": [
+                0.5,
+                {
+                  "param": "length"
+                }
+              ]
+            },
+            0,
+            {
+              "op": "add",
+              "args": [
+                {
+                  "op": "mul",
+                  "args": [
+                    0.5,
+                    {
+                      "param": "height"
+                    }
+                  ]
+                },
+                {
+                  "op": "mul",
+                  "args": [
+                    2,
+                    {
+                      "param": "roller_radius"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "surface",
+        "attached_to": "frame",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            {
+              "op": "add",
+              "args": [
+                {
+                  "op": "mul",
+                  "args": [
+                    0.5,
+                    {
+                      "param": "height"
+                    }
+                  ]
+                },
+                {
+                  "op": "mul",
+                  "args": [
+                    2,
+                    {
+                      "param": "roller_radius"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "repeats": [
+    {
+      "index": "i",
+      "count": {
+        "param": "roller_count"
+      },
+      "spacing": [
+        {
+          "op": "div",
+          "args": [
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "param": "length"
+                },
+                {
+                  "op": "mul",
+                  "args": [
+                    2,
+                    {
+                      "param": "end_margin"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "param": "roller_count"
+                },
+                1
+              ]
+            }
+          ]
+        },
+        0,
+        0
+      ],
+      "bodies": [
+        {
+          "name": "roller_{i}",
+          "mass": 0.5,
+          "visual": {
+            "type": "cylinder",
+            "radius": {
+              "param": "roller_radius"
+            },
+            "length": {
+              "op": "sub",
+              "args": [
+                {
+                  "param": "width"
+                },
+                0.04
+              ]
+            }
+          },
+          "collision": {
+            "type": "cylinder",
+            "radius": {
+              "param": "roller_radius"
+            },
+            "length": {
+              "op": "sub",
+              "args": [
+                {
+                  "param": "width"
+                },
+                0.04
+              ]
+            }
+          }
+        }
+      ],
+      "joints": [
+        {
+          "name": "roller_{i}_joint",
+          "type": "fixed",
+          "parent": "frame",
+          "child": "roller_{i}",
+          "origin": {
+            "xyz": [
+              {
+                "op": "sub",
+                "args": [
+                  {
+                    "param": "end_margin"
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      0.5,
+                      {
+                        "param": "length"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "op": "mul",
+                "args": [
+                  0.5,
+                  {
+                    "op": "sub",
+                    "args": [
+                      {
+                        "param": "width"
+                      },
+                      0.04
+                    ]
+                  }
+                ]
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      0.5,
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  },
+                  {
+                    "param": "roller_radius"
+                  }
+                ]
+              }
+            ],
+            "rpy": [
+              1.5707963267948966,
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "assembly": {
+    "root": "frame"
+  },
+  "ports": {
+    "entry": "entry",
+    "exit": "exit",
+    "surface": "surface"
+  }
+}

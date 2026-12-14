@@ -103,3 +103,27 @@ The [broken fixture](../tests/fixtures/dual_arm_broken.json) attaches the
 marker to an unknown body. Compilation reports KF201 at
 `/model/frames/1/attached_to`. See [workcell tests](../tests/test_workcell.py)
 for the numerical and export checks.
+
+## [Conveyor cell](conveyor_cell.json)
+
+An infeed (5 m, 13 rollers) and an outfeed (3 m, 0.8 m wide, 7 rollers) of one
+parameterized component, [`parts/parametric_conveyor.component.json`](parts/parametric_conveyor.component.json).
+The outfeed is placed with `attach` (`infeed/exit` to its own `entry`), so it needs no
+pose and follows the infeed's length. The component is a geometry-only model: a frame
+box, fixed-joint rollers (cylinders turned so the axis runs across the belt) and the
+ports `entry`, `exit` and `surface` (the centre of the transport surface).
+
+| Parameter | Type | Default | Bounds | Meaning |
+| --- | --- | --- | --- | --- |
+| `length` | length (m) | 5.0 | 0.5 to 30 | frame length along x |
+| `width` | length (m) | 0.6 | 0.2 to 3 | frame width; rollers are `width - 0.04` long |
+| `height` | length (m) | 0.2 | 0.05 to 2 | frame height |
+| `end_margin` | length (m) | 0.1 | 0 to 2 | distance from each end to the nearest roller |
+| `roller_radius` | length (m) | 0.04 | 0.01 to 0.2 | roller radius |
+| `roller_count` | integer | 13 | 2 to 200 | number of rollers |
+
+The pitch is derived, with the closed expression layer: `pitch = (length - 2 * end_margin)
+/ (roller_count - 1)`, so 5 m with 0.1 m margins and 13 rollers gives a 4.8 m span and a
+0.4 m pitch. A single roller is rejected at the `roller_count` bound, and a pitch below
+one roller diameter (`pitch >= 2 * roller_radius`) is a constraint error (`KF218`) that
+prints the bound values. See [the design record](../docs/design/components.md#expressions-and-constraints).

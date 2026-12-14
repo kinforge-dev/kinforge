@@ -334,8 +334,8 @@ def test_a_member_offset_that_overflows_is_a_located_diagnostic(tmp_path):
         ),
     )
     found = issues(path)
-    assert found and all(code == "KF103" for code, _ in found)
-    assert all("repeats/0/joints/0/origin" in ptr for _, ptr in found)
+    assert found and all(code == "KF217" for code, _ in found)
+    assert all("repeats/0/joints/0/origin/xyz/0" in ptr for _, ptr in found)
 
 
 def test_the_limits_themselves_are_accepted(tmp_path):
