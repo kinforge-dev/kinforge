@@ -490,6 +490,10 @@ expression that divides by zero or is not finite, `KF218` for a violated constra
 See [Expressions and constraints](design/components.md#expressions-and-constraints) and
 the parameterized conveyor in [`examples/`](../examples/README.md#conveyor-cell).
 
+A component's `mass` and `inertial` fields take the same expressions (parameter types
+`mass` in kg and `density` in kg/m^3), so a roller's mass and tensor can follow its radius
+and length; see [Parametric mass and inertia](design/components.md#parametric-mass-and-inertia).
+
 ### Not covered yet
 
 `kinforge diff` does not yet compare `inertial` or `static`, so a change to

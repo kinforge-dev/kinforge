@@ -43,6 +43,20 @@
       "default": 13,
       "minimum": 2,
       "maximum": 200
+    },
+    "frame_density": {
+      "type": "density",
+      "unit": "kg/m^3",
+      "default": 400.0,
+      "minimum": 50.0,
+      "maximum": 8000.0
+    },
+    "roller_density": {
+      "type": "density",
+      "unit": "kg/m^3",
+      "default": 2000.0,
+      "minimum": 50.0,
+      "maximum": 8000.0
     }
   },
   "constraints": [
@@ -99,7 +113,6 @@
     "bodies": [
       {
         "name": "frame",
-        "mass": 40.0,
         "visual": {
           "type": "box",
           "size": [
@@ -127,6 +140,230 @@
               "param": "height"
             }
           ]
+        },
+        "inertial": {
+          "mass": {
+            "op": "mul",
+            "args": [
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "frame_density"
+                      },
+                      {
+                        "param": "length"
+                      }
+                    ]
+                  },
+                  {
+                    "param": "width"
+                  }
+                ]
+              },
+              {
+                "param": "height"
+              }
+            ]
+          },
+          "ixx": {
+            "op": "mul",
+            "args": [
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "mul",
+                        "args": [
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "param": "frame_density"
+                              },
+                              {
+                                "param": "length"
+                              }
+                            ]
+                          },
+                          {
+                            "param": "width"
+                          }
+                        ]
+                      },
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  },
+                  12
+                ]
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "width"
+                      },
+                      {
+                        "param": "width"
+                      }
+                    ]
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "height"
+                      },
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "iyy": {
+            "op": "mul",
+            "args": [
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "mul",
+                        "args": [
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "param": "frame_density"
+                              },
+                              {
+                                "param": "length"
+                              }
+                            ]
+                          },
+                          {
+                            "param": "width"
+                          }
+                        ]
+                      },
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  },
+                  12
+                ]
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "length"
+                      },
+                      {
+                        "param": "length"
+                      }
+                    ]
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "height"
+                      },
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "izz": {
+            "op": "mul",
+            "args": [
+              {
+                "op": "div",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "op": "mul",
+                        "args": [
+                          {
+                            "op": "mul",
+                            "args": [
+                              {
+                                "param": "frame_density"
+                              },
+                              {
+                                "param": "length"
+                              }
+                            ]
+                          },
+                          {
+                            "param": "width"
+                          }
+                        ]
+                      },
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  },
+                  12
+                ]
+              },
+              {
+                "op": "add",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "length"
+                      },
+                      {
+                        "param": "length"
+                      }
+                    ]
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "width"
+                      },
+                      {
+                        "param": "width"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
         }
       }
     ],
@@ -293,7 +530,6 @@
       "bodies": [
         {
           "name": "roller_{i}",
-          "mass": 0.5,
           "visual": {
             "type": "cylinder",
             "radius": {
@@ -321,6 +557,319 @@
                   "param": "width"
                 },
                 0.04
+              ]
+            }
+          },
+          "inertial": {
+            "mass": {
+              "op": "mul",
+              "args": [
+                {
+                  "op": "mul",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "param": "roller_density"
+                        },
+                        3.141592653589793
+                      ]
+                    },
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "param": "roller_radius"
+                        },
+                        {
+                          "param": "roller_radius"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "width"
+                    },
+                    0.04
+                  ]
+                }
+              ]
+            },
+            "pose": {
+              "xyz": [
+                0,
+                0,
+                {
+                  "op": "mul",
+                  "args": [
+                    0.5,
+                    {
+                      "op": "sub",
+                      "args": [
+                        {
+                          "param": "width"
+                        },
+                        0.04
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "ixx": {
+              "op": "mul",
+              "args": [
+                {
+                  "op": "div",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "op": "mul",
+                          "args": [
+                            {
+                              "op": "mul",
+                              "args": [
+                                {
+                                  "param": "roller_density"
+                                },
+                                3.141592653589793
+                              ]
+                            },
+                            {
+                              "op": "mul",
+                              "args": [
+                                {
+                                  "param": "roller_radius"
+                                },
+                                {
+                                  "param": "roller_radius"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        }
+                      ]
+                    },
+                    12
+                  ]
+                },
+                {
+                  "op": "add",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        3,
+                        {
+                          "op": "mul",
+                          "args": [
+                            {
+                              "param": "roller_radius"
+                            },
+                            {
+                              "param": "roller_radius"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        },
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "iyy": {
+              "op": "mul",
+              "args": [
+                {
+                  "op": "div",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "op": "mul",
+                          "args": [
+                            {
+                              "op": "mul",
+                              "args": [
+                                {
+                                  "param": "roller_density"
+                                },
+                                3.141592653589793
+                              ]
+                            },
+                            {
+                              "op": "mul",
+                              "args": [
+                                {
+                                  "param": "roller_radius"
+                                },
+                                {
+                                  "param": "roller_radius"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        }
+                      ]
+                    },
+                    12
+                  ]
+                },
+                {
+                  "op": "add",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        3,
+                        {
+                          "op": "mul",
+                          "args": [
+                            {
+                              "param": "roller_radius"
+                            },
+                            {
+                              "param": "roller_radius"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        },
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "izz": {
+              "op": "mul",
+              "args": [
+                {
+                  "op": "div",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "op": "mul",
+                          "args": [
+                            {
+                              "op": "mul",
+                              "args": [
+                                {
+                                  "param": "roller_density"
+                                },
+                                3.141592653589793
+                              ]
+                            },
+                            {
+                              "op": "mul",
+                              "args": [
+                                {
+                                  "param": "roller_radius"
+                                },
+                                {
+                                  "param": "roller_radius"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "param": "width"
+                            },
+                            0.04
+                          ]
+                        }
+                      ]
+                    },
+                    2
+                  ]
+                },
+                {
+                  "op": "mul",
+                  "args": [
+                    {
+                      "param": "roller_radius"
+                    },
+                    {
+                      "param": "roller_radius"
+                    }
+                  ]
+                }
               ]
             }
           }

@@ -27,6 +27,7 @@ EXTRA_UNITS = {
     "N*m": "newton metre",
     "m/s": "metre per second",
     "rad/s": "radian per second",
+    "kg/m^3": "kilogram per cubic metre",
 }
 
 Side = Literal["base", "head"]
@@ -404,8 +405,12 @@ def _compare_parameters(c: _Compare, b: Any, h: Any) -> None:
         kind = _parameter_kind(c.head[0], h, name) or _parameter_kind(
             c.base[0], b, name
         )
-        unit = {"length": "m", "angle": "rad"}.get(str(kind))
-        tol = {"length": c.tol.length, "angle": c.tol.angle}.get(str(kind), 0.0)
+        unit = {"length": "m", "angle": "rad", "mass": "kg", "density": "kg/m^3"}.get(
+            str(kind)
+        )
+        tol = {"length": c.tol.length, "angle": c.tol.angle, "mass": c.tol.mass}.get(
+            str(kind), 0.0
+        )
         c.value(("parameters", name), before.get(name), after.get(name), unit, tol)
 
 

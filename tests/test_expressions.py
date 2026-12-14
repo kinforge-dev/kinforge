@@ -13,6 +13,8 @@ from kinforge.parser import expressions as ex
 from kinforge.parser.components import ParameterDef
 
 PARAMS = {
+    "density": ParameterDef(type="density", unit="kg/m^3", default=2000.0),
+    "mass": ParameterDef(type="mass", unit="kg", default=3.0),
     "length": ParameterDef(type="length", unit="m", default=5.0),
     "other": ParameterDef(type="length", unit="m", default=1.0),
     "angle": ParameterDef(type="angle", unit="rad", default=0.5),
@@ -49,18 +51,46 @@ def op(name, *args):
         (op("div", op("sub", P("length"), 1), op("sub", P("count"), 1)), "length"),
         (op("mul", op("div", P("length"), P("other")), P("angle")), "angle"),
         (op("add", 1, 2), "literal"),
+        (
+            op(
+                "mul",
+                P("density"),
+                op("mul", P("length"), op("mul", P("other"), P("other"))),
+            ),
+            "mass",
+        ),
+        (op("mul", P("mass"), op("mul", P("length"), P("length"))), "inertia"),
+        (
+            op(
+                "div",
+                P("mass"),
+                op("mul", P("length"), op("mul", P("length"), P("length"))),
+            ),
+            "density",
+        ),
+        (op("mul", 3.14159, op("mul", P("length"), P("length"))), "area"),
+        (op("div", 1, P("length")), "per_length"),
     ],
 )
 def test_kinds(node, kind):
-    assert ex.result_kind(node, PARAMS) == kind
+    want = {
+        "area": ex.Kind(length=2),
+        "per_length": ex.Kind(length=-1),
+    }.get(
+        kind
+    ) or ex.KINDS[kind]
+    assert ex.result_kind(node, PARAMS) == want
 
 
 @pytest.mark.parametrize(
     "node,words",
     [
         (op("add", P("length"), P("angle")), "cannot add a length and an angle"),
-        (op("mul", P("length"), P("length")), "cannot multiply a length by a length"),
-        (op("div", 1, P("length")), "cannot divide a plain number by a length"),
+        (
+            op("add", P("length"), op("mul", P("length"), P("length"))),
+            "cannot add a length and an area",
+        ),
+        (op("sub", P("mass"), P("density")), "cannot sub a mass and a density"),
         (op("sub", P("count"), P("length")), "cannot sub an integer and a length"),
         (op("add", P("flag"), 1), "boolean and has no numeric value"),
         (op("pow", 1, 2), "unknown operator 'pow'"),
@@ -243,7 +273,10 @@ def test_plain_numbers_and_affine_references_behave_as_before(tmp_path):
 @pytest.mark.parametrize(
     "size,words",
     [
-        (op("mul", P("length"), P("length")), "cannot multiply a length by a length"),
+        (
+            op("mul", P("length"), P("length")),
+            "takes a length, the expression is an area",
+        ),
         (P("tilt"), "is a angle but this position takes a length"),
         (op("div", P("length"), P("length")), "takes a length"),
         (op("add", P("length"), P("tilt")), "cannot add a length and an angle"),
