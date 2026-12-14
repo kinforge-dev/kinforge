@@ -30,8 +30,8 @@ from typing import Any
 
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.compiler.kinematics import forward_kinematics
-from kinforge.parser.loader import load_document
 from kinforge.lint import run_rules
+from kinforge.parser.loader import load_document
 from kinforge.review.diff import compare
 from kinforge.review.impact import analyze
 from kinforge.review.query import inspect_model
@@ -126,7 +126,9 @@ def moved(doc: dict[str, Any]) -> dict[str, Any]:
 STAGES = ("load", "compile", "fk", "inspect", "compare", "lint", "impact")
 
 
-def build_stages(family: str, size: int, workdir: Path) -> tuple[Any, dict[str, Callable[[], Any]]]:
+def build_stages(
+    family: str, size: int, workdir: Path
+) -> tuple[Any, dict[str, Callable[[], Any]]]:
     """Write the documents and return the compiled model and one callable per stage."""
     doc = GENERATORS[family](size)
     base, head = workdir / "base.json", workdir / "head.json"
