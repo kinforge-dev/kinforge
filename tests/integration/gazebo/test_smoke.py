@@ -9,10 +9,11 @@ import json
 import math
 import shutil
 import time
-import xml.etree.ElementTree as ET  # nosec B405 - reads the file this test wrote
+import xml.etree.ElementTree as ET  # nosec B405 - reads files this test wrote
 from pathlib import Path
 
 import pytest
+from conftest import record_conformance
 from gazebo_harness import GazeboSession, HarnessTimeout, joint_positions, log_tail
 
 from kinforge.cli import main
@@ -37,21 +38,37 @@ JOINT_PLUGIN = (
 LIMIT_SLACK = 0.1
 
 
-def build_world(source: Path, directory: Path, joint_state: bool = False) -> Path:
-    """Build ``source`` to SDF; optionally add the joint-state publisher to each model.
+def build_world(
+    source: Path,
+    directory: Path,
+    joint_state: bool = False,
+    gravity: bool = True,
+) -> Path:
+    """Build ``source`` to SDF for a test.
 
-    The plugin is added to this test copy only. The exporter writes no plugins.
+    ``joint_state`` adds the joint-state publisher plugin to each model and
+    ``gravity=False`` gives the world zero gravity. Both change only this test
+    copy: the exporter writes no plugins and no physics settings.
     """
     world = directory / f"{source.stem}.sdf"
     assert main(["build", str(source), "--out", str(world)]) == 0
-    if joint_state:
-        tree = ET.parse(world)  # nosec B314
-        for model in tree.getroot().iter("model"):
-            ET.SubElement(
-                model, "plugin", filename=JOINT_PLUGIN[0], name=JOINT_PLUGIN[1]
-            )
+    if joint_state or not gravity:
+        tree = ET.parse(world)  # nosec B314 - reads the file this test wrote
+        if joint_state:
+            for model in tree.getroot().iter("model"):
+                ET.SubElement(
+                    model, "plugin", filename=JOINT_PLUGIN[0], name=JOINT_PLUGIN[1]
+                )
+        if not gravity:
+            tree.getroot().find("world").insert(0, _gravity_element())
         tree.write(world, encoding="utf-8", xml_declaration=True)
     return world
+
+
+def _gravity_element() -> ET.Element:
+    element = ET.Element("gravity")
+    element.text = "0 0 0"
+    return element
 
 
 def quaternion_matrix(q):
@@ -127,23 +144,60 @@ def session(tmp_path):
         assert not live.group.group_alive(), "server processes survived teardown"
 
 
+@pytest.fixture
+def still_session(tmp_path):
+    """The dual-arm world with gravity off, so only the placement is measured."""
+    world = build_world(DUAL_ARM, tmp_path, gravity=False)
+    live = GazeboSession(world, tmp_path)
+    try:
+        yield live
+    finally:
+        live.close()
+        assert not live.group.group_alive(), "server processes survived teardown"
+
+
 def test_dual_arm_links_match_forward_kinematics_after_one_step(
-    session, record_property
+    still_session, record_property
 ):
+    """With physics running and gravity off, the sampled poses are the placement.
+
+    The pose message is the first one after the harness's 1-step request, stamped
+    with the simulation time (and iteration) recorded below; nothing is falling,
+    so a link may be off by the stated tolerance only.
+    """
+    session = still_session
     startup = session.wait_ready()
     record_property("startup_seconds", round(startup, 2))
     stats, poses = session.step(1)
     elapsed = sim_seconds(poses)
-    allowed = FIRST_STEP_TOLERANCE + 0.5 * GRAVITY * elapsed**2
+    allowed = FIRST_STEP_TOLERANCE
     want, owner = reference()
     got = world_poses(poses, owner)
     assert set(got) == set(want)
+    translation = max(
+        math.dist(got[key].translation, expected.translation)
+        for key, expected in want.items()
+    )
+    angle = max(
+        angle_between(got[key].rotation, expected.rotation)
+        for key, expected in want.items()
+    )
+    record_conformance(
+        "dual_arm",
+        translation,
+        angle,
+        allowed,
+        FIRST_STEP_TOLERANCE,
+        f"pose stream after the first 1-step request, simulation time {elapsed:.3f} s "
+        f"(iteration {stats.iterations}), physics running with gravity off",
+    )
     for key, expected in want.items():
         assert got[key].translation == pytest.approx(
             expected.translation, abs=allowed
         ), key
-        angle = angle_between(got[key].rotation, expected.rotation)
-        assert angle < FIRST_STEP_TOLERANCE, (key, angle)
+        assert (
+            angle_between(got[key].rotation, expected.rotation) < FIRST_STEP_TOLERANCE
+        ), key
 
 
 def test_state_after_many_steps_is_finite_advances_and_drift_is_bounded(
@@ -164,6 +218,11 @@ def test_state_after_many_steps_is_finite_advances_and_drift_is_bounded(
         error = math.dist(pose.translation, want[key].translation)
         drift = max(drift, error)
         assert error <= bound, (key, error, bound)
+    # Physics must be running: unanchored links fall about half of free fall at least.
+    assert drift >= 0.25 * GRAVITY * elapsed**2, (
+        f"links moved {drift:.2e} m in {elapsed:.3f} s; free fall is "
+        f"{0.5 * GRAVITY * elapsed**2:.2e} m, so physics is probably not running"
+    )
     record_property("max_drift_m", round(drift, 6))
     record_property("sim_seconds", round(elapsed, 4))
 
