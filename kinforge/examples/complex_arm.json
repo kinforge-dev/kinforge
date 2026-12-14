@@ -1,0 +1,369 @@
+{
+    "version": "0.1",
+    "model": {
+        "bodies": [
+            {
+                "name": "base",
+                "mass": 15.0,
+                "visual": {
+                    "type": "box",
+                    "size": [
+                        0.4,
+                        0.4,
+                        0.2
+                    ]
+                },
+                "collision": {
+                    "type": "box",
+                    "size": [
+                        0.4,
+                        0.4,
+                        0.2
+                    ]
+                }
+            },
+            {
+                "name": "shoulder_link",
+                "mass": 8.0,
+                "visual": {
+                    "type": "cylinder",
+                    "radius": 0.08,
+                    "length": 0.15
+                },
+                "collision": {
+                    "type": "cylinder",
+                    "radius": 0.08,
+                    "length": 0.15
+                }
+            },
+            {
+                "name": "shoulder_roll_link",
+                "mass": 3.0,
+                "visual": {
+                    "type": "box",
+                    "size": [
+                        0.12,
+                        0.12,
+                        0.1
+                    ]
+                },
+                "collision": {
+                    "type": "box",
+                    "size": [
+                        0.12,
+                        0.12,
+                        0.1
+                    ]
+                }
+            },
+            {
+                "name": "upper_arm",
+                "mass": 5.5,
+                "visual": {
+                    "type": "cylinder",
+                    "radius": 0.06,
+                    "length": 0.5
+                },
+                "collision": {
+                    "type": "cylinder",
+                    "radius": 0.06,
+                    "length": 0.5
+                }
+            },
+            {
+                "name": "forearm",
+                "mass": 4.0,
+                "visual": {
+                    "type": "cylinder",
+                    "radius": 0.05,
+                    "length": 0.45
+                },
+                "collision": {
+                    "type": "cylinder",
+                    "radius": 0.05,
+                    "length": 0.45
+                }
+            },
+            {
+                "name": "wrist_link",
+                "mass": 2.5,
+                "visual": {
+                    "type": "box",
+                    "size": [
+                        0.1,
+                        0.1,
+                        0.12
+                    ]
+                },
+                "collision": {
+                    "type": "box",
+                    "size": [
+                        0.1,
+                        0.1,
+                        0.12
+                    ]
+                }
+            },
+            {
+                "name": "end_effector",
+                "mass": 1.5,
+                "visual": {
+                    "type": "box",
+                    "size": [
+                        0.08,
+                        0.08,
+                        0.1
+                    ]
+                },
+                "collision": {
+                    "type": "box",
+                    "size": [
+                        0.08,
+                        0.08,
+                        0.1
+                    ]
+                }
+            }
+        ],
+        "joints": [
+            {
+                "name": "base_rotate",
+                "type": "revolute",
+                "parent": "base",
+                "child": "shoulder_link",
+                "origin": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.1
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "axis": [
+                    0.0,
+                    0.0,
+                    1.0
+                ],
+                "limits": {
+                    "lower": -3.14159,
+                    "upper": 3.14159
+                }
+            },
+            {
+                "name": "shoulder_roll",
+                "type": "revolute",
+                "parent": "shoulder_link",
+                "child": "shoulder_roll_link",
+                "origin": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.075
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "axis": [
+                    1.0,
+                    0.0,
+                    0.0
+                ],
+                "limits": {
+                    "lower": -1.5708,
+                    "upper": 1.5708
+                }
+            },
+            {
+                "name": "shoulder_pitch",
+                "type": "revolute",
+                "parent": "shoulder_roll_link",
+                "child": "upper_arm",
+                "origin": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.05
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "axis": [
+                    0.0,
+                    1.0,
+                    0.0
+                ],
+                "limits": {
+                    "lower": -1.5708,
+                    "upper": 1.5708
+                }
+            },
+            {
+                "name": "elbow",
+                "type": "revolute",
+                "parent": "upper_arm",
+                "child": "forearm",
+                "origin": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.25
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "axis": [
+                    0.0,
+                    1.0,
+                    0.0
+                ],
+                "limits": {
+                    "lower": -2.35619,
+                    "upper": 2.35619
+                }
+            },
+            {
+                "name": "wrist_pitch",
+                "type": "revolute",
+                "parent": "forearm",
+                "child": "wrist_link",
+                "origin": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.225
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "axis": [
+                    0.0,
+                    1.0,
+                    0.0
+                ],
+                "limits": {
+                    "lower": -1.5708,
+                    "upper": 1.5708
+                }
+            },
+            {
+                "name": "wrist_roll",
+                "type": "revolute",
+                "parent": "wrist_link",
+                "child": "end_effector",
+                "origin": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.06
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                },
+                "axis": [
+                    1.0,
+                    0.0,
+                    0.0
+                ],
+                "limits": {
+                    "lower": -3.14159,
+                    "upper": 3.14159
+                }
+            }
+        ],
+        "frames": [
+            {
+                "name": "tool0",
+                "attached_to": "end_effector",
+                "pose": {
+                    "xyz": [
+                        0.0,
+                        0.0,
+                        0.05
+                    ],
+                    "rpy": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "name": "camera_mount",
+                "attached_to": "wrist_link",
+                "pose": {
+                    "xyz": [
+                        0.05,
+                        0.0,
+                        0.0
+                    ],
+                    "rpy": [
+                        0.0,
+                        1.5708,
+                        0.0
+                    ]
+                }
+            }
+        ]
+    },
+    "assemblies": [
+        {
+            "name": "robot_arm",
+            "root": "base",
+            "bodies": [
+                "base",
+                "shoulder_link",
+                "shoulder_roll_link",
+                "upper_arm",
+                "forearm",
+                "wrist_link",
+                "end_effector"
+            ],
+            "joints": [
+                "base_rotate",
+                "shoulder_roll",
+                "shoulder_pitch",
+                "elbow",
+                "wrist_pitch",
+                "wrist_roll"
+            ]
+        }
+    ],
+    "instances": [
+        {
+            "name": "arm1",
+            "assembly": "robot_arm",
+            "namespace": "robot1",
+            "pose": {
+                "xyz": [
+                    0.0,
+                    0.0,
+                    0.0
+                ],
+                "rpy": [
+                    0.0,
+                    0.0,
+                    0.0
+                ]
+            }
+        }
+    ]
+}

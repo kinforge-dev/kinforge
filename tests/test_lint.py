@@ -13,6 +13,8 @@ from kinforge.lint import RULES, load_config, run_rules
 from kinforge.model.joint import JointLimits
 from kinforge.parser.models_v1 import DocumentV1
 
+DEFAULT_ENABLED = sum(rule.default_enabled for rule in RULES.values())
+
 DUAL_ARM = Path(__file__).resolve().parents[1] / "examples" / "dual_arm.json"
 
 
@@ -108,7 +110,7 @@ def test_clean_report(model):
     """Report all enabled rules even when none finds a problem."""
     report = run_rules(model)
     assert report.findings == ()
-    assert report.rules_evaluated == len(RULES)
+    assert report.rules_evaluated == DEFAULT_ENABLED
 
 
 def test_empty_limits_and_fallback_pointer(model):
@@ -130,7 +132,7 @@ def test_configuration(model):
         model,
         {"rules": {"KFL501": {"enabled": False}, "KFL504": {"severity": "error"}}},
     )
-    assert report.rules_evaluated == len(RULES) - 1
+    assert report.rules_evaluated == DEFAULT_ENABLED - 1
     (finding,) = report.findings
     assert (finding.code, finding.severity) == ("KFL504", "error")
 
@@ -267,14 +269,14 @@ def test_suppressing_a_disabled_rule_is_not_stale(model):
     }
     report = run_rules(model, config)
     assert report.findings == ()
-    assert report.rules_evaluated == 9
+    assert report.rules_evaluated == DEFAULT_ENABLED - 1
 
 
 def test_report_json_shape(model):
     strip(model)
     data = json.loads(run_rules(model).to_json())
     assert list(data) == sorted(data) == ["findings", "rules_evaluated", "version"]
-    assert data["version"] == 1 and data["rules_evaluated"] == 10
+    assert data["version"] == 1 and data["rules_evaluated"] == DEFAULT_ENABLED
     assert {"code", "message", "pointer", "related", "remedy", "severity"} <= set(
         data["findings"][0]
     )

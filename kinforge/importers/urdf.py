@@ -25,6 +25,11 @@ from kinforge.model.pose import Pose, Vec3
 _MAX_BYTES = 16 * 1024 * 1024
 _XACRO = "{http://www.ros.org/wiki/xacro}"
 _UNSUPPORTED = "KF104"
+_PARTIAL_JOINTS = {
+    "continuous": "it would become a revolute joint with no limits",
+    "floating": "it would be left out",
+    "planar": "it would be left out",
+}
 _NUMBER = re.compile(
     r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[+-]?(?:nan|inf(?:inity)?)",
     re.ASCII | re.IGNORECASE,
@@ -255,9 +260,19 @@ def _body(node: _Node, name: str, notes: list[Diagnostic]) -> Body:
     )
 
 
-def _joint(node: _Node, name: str, notes: list[Diagnostic]) -> Joint | None:
+def _joint(
+    node: _Node, name: str, notes: list[Diagnostic], allow_partial: bool
+) -> Joint | None:
     source_type = node.require_attr("type")
     joint_type: JointType
+    if source_type in _PARTIAL_JOINTS and not allow_partial:
+        raise _error(
+            f"{node.path}/@type",
+            f"Joint {name!r} has type {source_type!r}, which is outside the analysis "
+            f"subset ({_PARTIAL_JOINTS[source_type]}). Pass allow_partial=True "
+            "(--allow-partial) to import anyway, with a KF104 warning",
+            _UNSUPPORTED,
+        )
     if source_type in ("floating", "planar"):
         node.omitted = f"Skipped unsupported joint type {source_type!r}"
         return None
@@ -348,7 +363,7 @@ def _build_model(
     bodies = {name: _body(node, name, notes) for name, node in links.items()}
     joints = {}
     for name, node in _named_nodes(root, "joint"):
-        joint = _joint(node, name, notes)
+        joint = _joint(node, name, notes, allow_partial)
         if joint is not None:
             joints[name] = joint
     frames = _restore_frames(
@@ -406,9 +421,12 @@ def _read_xml(path: Path) -> tuple[Element, str]:
 def read_urdf(path: str | PathLike[str], *, allow_partial: bool = False) -> UrdfImport:
     """Read a URDF model with its warnings and the SHA-256 of the source bytes.
 
-    A URDF with several root links gives no relative placement between them,
-    so it raises ``SchemaValidationError`` naming the roots unless
-    ``allow_partial`` is true, in which case a warning is reported instead.
+    Content outside the analysis subset is an error unless ``allow_partial`` is
+    true, in which case a ``KF104`` warning is reported instead: a ``continuous``
+    joint (it would become an unlimited revolute joint), a ``floating`` or
+    ``planar`` joint (it would be left out), and several root links (URDF gives
+    no relative placement between them; the error names the roots). Other
+    unsupported elements and attributes are always warnings.
     """
     robot, digest = _read_xml(Path(path))
     for element in robot.iter():

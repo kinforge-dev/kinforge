@@ -1,0 +1,83 @@
+{
+  "checked_pairs": 1,
+  "groups": [
+    {
+      "assemblies": [
+        "conveyor",
+        "pedestal"
+      ],
+      "findings": [
+        {
+          "a": {
+            "assembly": "conveyor",
+            "body": "conveyor/conveyor",
+            "body_pointer": "/model/bodies/1",
+            "instance": "conveyor",
+            "local_name": "conveyor",
+            "placement_pointer": "/instances/1"
+          },
+          "b": {
+            "assembly": "pedestal",
+            "body": "pedestal/pedestal",
+            "body_pointer": "/model/bodies/0",
+            "instance": "pedestal",
+            "local_name": "pedestal",
+            "placement_pointer": "/instances/0"
+          },
+          "distance_m": 0.08200000000000007,
+          "exact": true,
+          "kind": "too_close",
+          "penetration_m": null,
+          "required_m": 0.15,
+          "shortfall_m": 0.06799999999999992,
+          "suggestions": [
+            {
+              "body": "pedestal/pedestal",
+              "placement_pointer": "/instances/0",
+              "translation_m": [
+                -0.06799999999999992,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "body": "conveyor/conveyor",
+              "placement_pointer": "/instances/1",
+              "translation_m": [
+                0.06799999999999992,
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "witness": [
+            [
+              0.5820000000000001,
+              0.5,
+              0.5
+            ],
+            [
+              0.5,
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "instances": [
+        "conveyor",
+        "pedestal"
+      ],
+      "worst_shortfall_m": 0.06799999999999992
+    }
+  ],
+  "mode": "default",
+  "not_checked": [],
+  "overrides": [],
+  "required_m": 0.15,
+  "scope": "single configuration",
+  "tolerance_m": 1e-09,
+  "units": {
+    "length": "m"
+  }
+}

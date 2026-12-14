@@ -30,10 +30,10 @@ filenames as strings, including relative paths and `package://` URIs.
 | Visual and collision | First geometry in the first visual and collision, with box, cylinder, sphere, and mesh support |
 | Joint origin | Parent-relative XYZ and roll, pitch, yaw. Omitted components behave as identity |
 | Revolute and prismatic joints | Joint axis and optional lower and upper position limits, plus the `effort` and `velocity` of `<limit>` when present (read into `JointLimits`, not reported). The default axis is +X |
-| Continuous joint | Revolute joint with no position limits, with a `KF104` warning at the joint's `type` attribute |
+| Continuous joint | `KF104` error at the joint's `type` attribute. With `allow_partial=True`: a revolute joint with no position limits and a `KF104` warning |
 | Fixed joint | Fixed connection |
 | Bare leaf link and matching `<link>__fixed` joint | Frame attached to the joint's parent, following Kinforge's exporter convention |
-| Floating and planar joints | Warning. The connection is omitted and the links are retained |
+| Floating and planar joints | `KF104` error at the joint's `type` attribute. With `allow_partial=True`: a warning, the connection is omitted and the links are retained |
 
 The reader returns one explicit instance named after the URDF robot. URDF
 gives no relative placement between disconnected roots, so a file with
@@ -58,3 +58,24 @@ and extensions such as `transmission`, `gazebo`, `mimic`,
 element covers its subtree. Warnings describe gaps in the analysis model,
 which can affect physical or kinematic behavior. File, XML, field, and model
 validation errors raise `SchemaValidationError` with a diagnostic code.
+
+## Partial imports
+
+Content that the analysis subset cannot hold is an error by default, so a clean
+result means nothing was changed or left out: a `continuous`, `floating` or
+`planar` joint, and several root links. Pass `allow_partial=True` (the
+`--allow-partial` flag of `kinforge inspect`) to import anyway; each case is then a
+`KF104` warning. Elements and attributes the reader skips (`mimic`, `dynamics`,
+`<gazebo>`, `<transmission>` and so on) are always
+warnings. `tests/fixtures/urdf/partial_robot.urdf` has one of several of these, and
+`tests/test_urdf_import.py` pins its exact coverage report.
+
+## `kinforge inspect robot.urdf`
+
+`kinforge inspect FILE.urdf` reads the file with `read_urdf` and reports it like a
+Kinforge document: the robot is one instance named after `<robot name>`, and
+`--frame`, `--relative-to`, `--set` and `--format json` work as usual. The joint
+state is zero, because a URDF has no initial joint positions. The coverage warnings
+go to stderr, so JSON on stdout stays a pure report. The viewer
+(`kinforge view robot.urdf`) imports with `allow_partial=True` and still refuses
+several roots.

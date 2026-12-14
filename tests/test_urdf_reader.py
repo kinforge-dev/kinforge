@@ -161,7 +161,7 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
         </robot>""",
         encoding="utf-8",
     )
-    result = read_urdf(str(source))
+    result = read_urdf(str(source), allow_partial=True)
     model, warnings = result.model, result.coverage
     base, slider = model.bodies["robot/base"], model.bodies["robot/slider"]
     assert base.mass == 5.5
