@@ -1,0 +1,1 @@
+**CI runs in GitHub's merge queue:** the CI workflow also runs on `merge_group` events, so pull requests can merge through GitHub's merge queue, which tests each one on top of `master` and the entries ahead of it.
