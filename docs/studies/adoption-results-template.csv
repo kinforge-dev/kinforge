@@ -1,0 +1,1 @@
+participant_id,independent_user,workflow,workflow_order,kinforge_version,onboarding_s,task1_build_s,task1_completed,task2_revision_s,task2_completed,task3_diagnosis_s,task3_completed,censored,escaped_errors,validation_attempts,followup_status,second_revision_artifact,friction_tags

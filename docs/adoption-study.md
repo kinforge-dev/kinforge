@@ -168,7 +168,9 @@ and no personally identifying fields:
 | `friction_tags` | semicolon-separated tags | Short anonymized categories (for example `install`, `schema_field`, `pose_rpy`, `missing_importer`). |
 
 Blank CSV header template (copy to an untracked study work directory during data
-collection; commit only reviewed, anonymized tables):
+collection; commit only reviewed, anonymized tables). The same header is
+committed as [studies/adoption-results-template.csv](studies/adoption-results-template.csv),
+which `scripts/adoption_summary.py` reads:
 
 ```csv
 participant_id,independent_user,workflow,workflow_order,kinforge_version,onboarding_s,task1_build_s,task1_completed,task2_revision_s,task2_completed,task3_diagnosis_s,task3_completed,censored,escaped_errors,validation_attempts,followup_status,second_revision_artifact,friction_tags
@@ -205,6 +207,13 @@ Data-handling rules:
 ---
 
 ## 6. Analysis rules
+
+[scripts/adoption_summary.py](../scripts/adoption_summary.py) (standard library only)
+applies these rules to a results sheet: `python scripts/adoption_summary.py results.csv`
+(`--format json` for a machine-readable summary). It refuses a sheet that does not match
+the template and lists every bad row with its line. On the blank template it prints
+`no evidence collected` and the next experiment. Its tests use invented rows and say so;
+no study has been run.
 
 1. **Empty dataset (`N = 0`, current state):** Report `"no evidence collected"`
    and name the next prerequisite experiment (currently [#30](https://github.com/kinforge-dev/kinforge/issues/30)).
