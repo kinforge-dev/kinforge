@@ -692,8 +692,9 @@ def test_cli_validate_build_and_migrate_accept_components(tmp_path, capsys):
     assert main(["build", str(EXAMPLE), "--out", str(out)]) == 0
     assert out.exists()
     raw = json.loads(EXAMPLE.read_text())
-    migrated, report = migrate(raw, "1.1", base_dir=EXAMPLE.parent)
-    assert (migrated, report) == (raw, [])
+    with pytest.raises(KinforgeError) as same:  # already 1.1: refused after it compiles
+        migrate(raw, "1.1", base_dir=EXAMPLE.parent)
+    assert [d.code for d in same.value.diagnostics] == ["KF116"]
     with pytest.raises(SchemaValidationError):
         migrate(raw, "1.1")  # a bare dict has no directory to read components from
 
@@ -838,8 +839,9 @@ def test_base_dir_accepts_a_string_or_a_path(tmp_path):
     raw = json.loads(path.read_text())
     for directory in (str(tmp_path), tmp_path):
         assert parse_object(raw, base_dir=directory).loaded_components
-        migrated, report = migrate(raw, "1.1", base_dir=directory)
-        assert (migrated, report) == (raw, [])
+        with pytest.raises(KinforgeError) as same:
+            migrate(raw, "1.1", base_dir=directory)
+        assert [d.code for d in same.value.diagnostics] == ["KF116"]
 
 
 def test_a_placement_with_neither_assembly_nor_component_reports_only_kf209(tmp_path):

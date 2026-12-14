@@ -43,9 +43,12 @@ pointers in tooling because human messages and remedies can change.
 | KF109 | Mesh or external model URI requires an external resolver or has an unsupported form (a remote, Fuel or `package://` URI) |
 
 | KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
+| KF111 | A lock file is missing, unreadable or malformed |
+| KF112 | A document, component file or mesh differs from the lock file (`kinforge build --frozen`) |
 | KF113 | `kinforge forge`: the mesh is not a closed solid (open, non-manifold, zero volume or an integrated inertia that is not physical), so its bounding box stands in for it in the mass properties (warning) |
 | KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
 | KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
+| KF116 | A migration was requested to the schema version the document already has (an explicit `kinforge migrate --to`, or the Python target), so there is nothing to migrate |
 | KF117 | An `external_models` SDF file is not one readable model: not XML, a DTD or entity, a world file, several models, no model name, too many elements or levels, or over the size limit; or a declared anchor is not a link, frame or joint of the model |
 | KF118 | An external SDF model's `<include>` chain loops or nests deeper than 8 files; the message lists the chain |
 | KF201 | A joint or frame references an unknown body |
