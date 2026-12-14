@@ -272,9 +272,34 @@ def _write(name: str, frames: list[Image.Image], out: Path, still: int) -> None:
     print(f"wrote {name}: {', '.join(p.name for p in sorted(out.glob(name + '.*')))}")
 
 
+# Colours by what a placement is, for scenes whose instances are many copies of a few
+# parts (the viewer's own palette gives each instance a different colour).
+CELL_COLORS = {
+    "palletizing_arm": (51, 115, 204),
+    "parametric_conveyor": (84, 160, 172),
+    "conveyor_stand": (96, 106, 122),
+    "pallet": (196, 160, 112),
+    "carton": (184, 138, 86),
+}
+CELL_FLOOR = (228, 232, 238)
+
+
+def _role_colors(model):
+    """One colour per placement from its component (the floor is a neutral grey)."""
+    return {
+        name: CELL_COLORS.get((inst.component or "").partition("@")[0], CELL_FLOOR)
+        for name, inst in model.instances.items()
+    }
+
+
 def _capture(demo: str, out: Path, playwright) -> None:
     document, name, gif = EXAMPLES[demo]
     model = _compile_file(str(ROOT / "examples" / f"{document}.json"))
+    from kinforge.viewer import scene
+
+    default_colors = scene.instance_colors
+    if demo == "palletizing":
+        scene.instance_colors = _role_colors  # this scene only, restored below
     viewer = Viewer(model, port=_free_port())
     try:
         target = initial_state(model)
@@ -284,6 +309,7 @@ def _capture(demo: str, out: Path, playwright) -> None:
         frames = _media(viewer, model, poses, playwright, extents=demo != "industrial")
     finally:
         viewer.close()
+        scene.instance_colors = default_colors
     _write(name, frames, out, still=-1)
 
 
