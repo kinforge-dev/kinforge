@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, NoReturn, Union
 
@@ -204,6 +204,44 @@ def _object_from_text(text: str, source: str, limits: Limits) -> dict[str, Any]:
     if tracker.repeated:
         raise SchemaValidationError(diagnostics=_duplicate_key_issues(data, tracker))
     return data
+
+
+def object_from_bytes(
+    raw: bytes, source: str = "<bytes>", limits: Limits = DEFAULT_LIMITS
+) -> dict[str, Any]:
+    """Parse JSON bytes with the same limits and checks as a file.
+
+    ``source`` labels the diagnostics, as the file name does for a file.
+    """
+    if len(raw) > limits.max_input_bytes:
+        _fail_read(
+            f"input size ({len(raw)} bytes) exceeds maximum "
+            f"({limits.max_input_bytes} bytes)",
+            source,
+        )
+    return _object_from_text(_decode(raw, source), source, limits)
+
+
+def object_from_text(
+    text: str, source: str = "<text>", limits: Limits = DEFAULT_LIMITS
+) -> dict[str, Any]:
+    """Parse JSON text with the same limits and checks as a file."""
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError as e:
+        _fail_read(f"text is not valid Unicode ({e})", source, e)
+    return object_from_bytes(raw, source, limits)
+
+
+def check_object(
+    data: Mapping[str, Any], source: str = "<mapping>", limits: Limits = DEFAULT_LIMITS
+) -> None:
+    """The size checks that apply to already decoded data (array lengths).
+
+    Nesting depth, integer digits and duplicate keys are properties of text, and
+    are not checked on a mapping.
+    """
+    _check_array_sizes(data, source, limits.max_array_items)
 
 
 def read_object(path: str | Path, limits: Limits = DEFAULT_LIMITS) -> dict[str, Any]:

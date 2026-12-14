@@ -28,6 +28,7 @@ EXTRA_UNITS = {
     "N*m": "newton metre",
     "m/s": "metre per second",
     "rad/s": "radian per second",
+    "kg*m^2": "kilogram square metre",
 }
 
 Side = Literal["base", "head"]
@@ -42,6 +43,11 @@ class Tolerance:
     length: float = 1e-9  # metres
     angle: float = 1e-9  # radians
     mass: float = 1e-9  # kilograms
+    # Of the larger value: the mass and tensor of an ``inertial``. A tensor
+    # component is judged against the largest diagonal moment of either side, so a
+    # product of inertia that is zero on one side and rounding noise on the other
+    # is not a change.
+    relative: float = 1e-9
 
 
 DEFAULT_TOLERANCE = Tolerance()
@@ -88,13 +94,20 @@ class DiffResult:
                     if unit in EXTRA_UNITS
                 },
             },
-            "tolerance": {
-                "angle": self.tolerance.angle,
-                "length": self.tolerance.length,
-                "mass": self.tolerance.mass,
-            },
+            "tolerance": self._tolerance_json(),
             "changes": [_change_json(c) for c in self.changes],
         }
+
+    def _tolerance_json(self) -> dict[str, float]:
+        out = {
+            "angle": self.tolerance.angle,
+            "length": self.tolerance.length,
+            "mass": self.tolerance.mass,
+        }
+        # Declared only when an inertia change used it, like the extra units.
+        if any(c.field.startswith("inertial") for c in self.changes):
+            out["relative"] = self.tolerance.relative
+        return out
 
     def to_json(self) -> str:
         return json.dumps(self._json_payload(), indent=2, sort_keys=True) + "\n"
@@ -326,10 +339,86 @@ class _Compare:
             self.pose((*path, "origin"), before_origin, after_origin)
 
 
+@dataclass(frozen=True)
+class _Inertia:
+    """The comparable part of an inertial, whether authored or on the model."""
+
+    mass: float
+    pose: Any  # an object with xyz and rpy, or None
+    tensor: Optional[tuple[float, ...]]  # ixx iyy izz ixy ixz iyz; None when derived
+    source: str
+
+
+_TENSOR = ("ixx", "iyy", "izz", "ixy", "ixz", "iyz")
+
+
+def _inertia(inertial: Any) -> Optional[_Inertia]:
+    """View an authored ``InertialV11`` or a model ``Inertial`` the same way."""
+    if inertial is None:
+        return None
+    if hasattr(inertial, "derive_from"):  # authored, schema 1.1
+        tensor = (
+            tuple(float(getattr(inertial, n)) for n in _TENSOR)
+            if inertial.has_tensor
+            else None
+        )
+        source = "tensor" if tensor is not None else f"from {inertial.derive_from}"
+        return _Inertia(inertial.mass, inertial.pose, tensor, source)
+    tensor = tuple(float(getattr(inertial, n)) for n in _TENSOR)
+    return _Inertia(inertial.mass, inertial.com, tensor, inertial.source)
+
+
+def _relative_differs(a: float, b: float, scale: float, tol: float) -> bool:
+    return abs(a - b) > tol * scale
+
+
+def _compare_inertial(c: _Compare, b: Any, h: Any) -> None:
+    """Mass, centre of mass, tensor and source of a body's inertial.
+
+    Mass and tensor use the relative tolerance; the centre of mass uses the length
+    and angle tolerances like any pose. A derived tensor (``from``) has no authored
+    numbers to compare, so an edit to its mass or source shows up on those fields
+    and an edit to the primitive it follows shows up as a geometry change.
+    """
+    before, after = _inertia(getattr(b, "inertial", None)), _inertia(
+        getattr(h, "inertial", None)
+    )
+    if before is None and after is None:
+        return
+    if before is None or after is None:
+        c.emit(
+            ("inertial",),
+            None if before is None else before.source,
+            None if after is None else after.source,
+            None,
+        )
+        return
+    rel = c.tol.relative
+    # A body with both masses must keep them equal, so a change of both is one edit,
+    # already reported on the body's own ``mass``.
+    covered = (
+        getattr(b, "mass", None) == before.mass
+        and getattr(h, "mass", None) == after.mass
+    )
+    if not covered and _relative_differs(
+        before.mass, after.mass, max(abs(before.mass), abs(after.mass)), rel
+    ):
+        c.emit(("inertial", "mass"), before.mass, after.mass, "kg")
+    c.pose(("inertial", "pose"), before.pose, after.pose)
+    c.value(("inertial", "source"), before.source, after.source)
+    if before.tensor is None or after.tensor is None:
+        return
+    scale = max(abs(v) for v in (*before.tensor[:3], *after.tensor[:3]))
+    for name, x, y in zip(_TENSOR, before.tensor, after.tensor, strict=True):
+        if _relative_differs(x, y, scale, rel):
+            c.emit(("inertial", name), x, y, "kg*m^2")
+
+
 def _compare_body(c: _Compare, b: Any, h: Any) -> None:
     c.value(("mass",), b.mass, h.mass, "kg", c.tol.mass)
     c.geometry(("visual",), b.visual, h.visual)
     c.geometry(("collision",), b.collision, h.collision)
+    _compare_inertial(c, b, h)
 
 
 def _joint_unit(joint_type: Optional[str]) -> str:

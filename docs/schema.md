@@ -507,6 +507,13 @@ their names and a `spacing`), and a `1.1` placement may carry
 100000 bodies (KF308). The rules, the offset of generated joints and frames and the
 provenance fields are in [the design record](design/components.md#repeats).
 
+Numbers in a component's model may also be expressions (`add`, `sub`, `mul`, `div`,
+`neg` over parameters and numbers, typed by kind and capped in depth and size), and a
+component may list `constraints` that the bound values must satisfy (`KF217` for an
+expression that divides by zero or is not finite, `KF218` for a violated constraint).
+See [Expressions and constraints](design/components.md#expressions-and-constraints) and
+the parameterized conveyor in [`examples/`](../examples/README.md#conveyor-cell).
+
 ### External SDF models
 
 `external_models` places an existing SDF model without importing it. The model stays a

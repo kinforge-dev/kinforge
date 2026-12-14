@@ -251,3 +251,46 @@ def test_mesh_and_scaled_primitive_remain_unresolved() -> None:
 def test_invalid_distances_are_rejected(name: str, value: float) -> None:
     with pytest.raises(ValueError, match=name):
         world_bounds(_model("dual_arm"), **{name: value})
+
+
+def test_role_selects_collision_visual_or_the_fallback() -> None:
+    both = Body(
+        "both",
+        visual=Geometry("box", size=(2, 2, 2)),
+        collision=Geometry("box", size=(1, 1, 1)),
+    )
+    visual_only = Body("v", visual=Geometry("sphere", radius=1.0))
+    model = CompiledModel(
+        {"root": Body("root"), "both": both, "v": visual_only},
+        {
+            "a": Joint("a", "fixed", "root", "both"),
+            "b": Joint("b", "fixed", "root", "v"),
+        },
+        {},
+        {},
+    )
+
+    def records(role):
+        return {b.body: b for b in world_bounds(model, role=role).bodies}
+
+    default, collision, visual = records("any"), records("collision"), records("visual")
+    assert default["both"].source == "collision" and default["v"].source == "visual"
+    assert collision["both"].source == "collision"
+    assert (collision["v"].bounds, collision["v"].reason) == (None, "no_geometry")
+    assert visual["both"].source == "visual"
+    _assert_box(visual["both"].bounds, (-1, -1, -1), (1, 1, 1))
+    _assert_box(collision["both"].bounds, (-0.5, -0.5, -0.5), (0.5, 0.5, 0.5))
+    assert world_bounds(model, role="visual").role == "visual"
+    assert json.loads(world_bounds(model).to_json())["role"] == "any"
+    with pytest.raises(ValueError, match="role must be"):
+        world_bounds(model, role="both")  # type: ignore[arg-type]
+
+
+def test_a_precomputed_configuration_gives_the_same_bounds() -> None:
+    from kinforge.compiler.kinematics import forward_kinematics
+
+    model = _model("dual_arm")
+    shared = forward_kinematics(model, mode="zero")
+    assert world_bounds(model, kinematics=shared).bodies == (
+        world_bounds(model, mode="zero").bodies
+    )

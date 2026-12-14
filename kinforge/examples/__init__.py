@@ -25,6 +25,7 @@ from kinforge.exporters.artifacts import write_artifacts
 _EXAMPLES = {
     "complex_arm": "A seven-link arm with boxes and cylinders (version 0.1)",
     "conveyor_line": "Three copies of a roller conveyor with eleven rollers, repeated (1.1)",
+    "conveyor_cell": "An infeed and a shorter, wider outfeed mated end to end (1.1)",
     "conveyor_component": "Two placements of a local conveyor component file (1.1)",
     "external_models": "An arm beside two placed copies of an SDF crate and an SDF rack (1.1)",
     "dual_arm": "Two arms, one assembly, two placements, the demo workcell (1.0)",
@@ -58,6 +59,7 @@ _EXTRA = {
         "models/pallet_rack/model.config",
     ),
     "conveyor_component": ("parts/conveyor.component.json",),
+    "conveyor_cell": ("parts/parametric_conveyor.component.json",),
     "conveyor_line": ("parts/roller_conveyor.component.json",),
 }
 
