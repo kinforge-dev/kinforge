@@ -2,6 +2,8 @@
 
 This document explains the architectural decisions behind Kinforge.
 For observed CLI and exporter behavior, see the [1.1.1 release baseline](baseline-1.1.1.md).
+For what the project claims, what evidence each claim has and what is still unassessed,
+see the [project assessment](assessment.md).
 
 It is intended for:
 - maintainers
