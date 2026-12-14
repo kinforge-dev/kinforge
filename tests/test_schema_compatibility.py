@@ -23,7 +23,7 @@ SCHEMAS = {
     ),
     "1.1": (
         "v1.1.json",
-        "5de532db2935323655c3d5a7f100eb3cf980c29bd518a94a2784d7da1a15018b",
+        "ac5596731d3dba7dd42bf7992e8f178f74c2a66f4e9b1398ca6efd72f662de70",
     ),
 }
 
@@ -157,7 +157,30 @@ def with_inertial(version, inertial=None, **body):
         # A thin rod: one principal moment is exactly zero.
         ({"mass": 1, "ixx": 1, "iyy": 1, "izz": 0}, True, None),
         ({**INERTIA, "izz": None}, False, "/model/bodies/0/inertial/izz"),
-        ({"mass": 2, "ixx": 1, "iyy": 1}, False, "/model/bodies/0/inertial/izz"),
+        ({"mass": 2, "ixx": 1, "iyy": 1}, False, "/model/bodies/0/inertial"),
+        ({"mass": 2}, False, "/model/bodies/0/inertial"),
+        # A derived tensor: from names the geometry, and a written tensor wins.
+        ({"mass": 2, "from": "collision"}, True, None),
+        ({"mass": 2, "from": "visual"}, True, None),
+        ({**INERTIA, "from": "collision"}, True, None),
+        ({"mass": 2, "from": "both"}, False, "/model/bodies/0/inertial/from"),
+        (
+            {"mass": 2, "ixx": 1, "iyy": 1, "from": "collision"},
+            False,
+            "/model/bodies/0/inertial",
+        ),
+        # A pose or products of inertia belong to a written tensor, and the
+        # diagonal comes whole: the schema and the loader refuse the same cases.
+        (
+            {"mass": 2, "from": "collision", "pose": {"xyz": [0, 0, 0.1]}},
+            False,
+            "/model/bodies/0/inertial",
+        ),
+        (
+            {"mass": 2, "from": "collision", "ixy": 0.1},
+            False,
+            "/model/bodies/0/inertial",
+        ),
         ({**INERTIA, "mass": 0}, False, "/model/bodies/0/inertial/mass"),
         ({**INERTIA, "ixx": -1}, False, "/model/bodies/0/inertial"),
         ({**INERTIA, "ixx": "1"}, False, None),

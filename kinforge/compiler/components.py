@@ -20,7 +20,7 @@ from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body
 from kinforge.model.frame import Frame
-from kinforge.model.inertia import Inertial
+from kinforge.model.inertia import Inertial, InertialRequest
 from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.numeric import check_state
 from kinforge.model.pose import Pose
@@ -82,7 +82,7 @@ class LoweredComponent:
     bodies: Dict[str, Body]
     joints: Dict[str, Joint]
     frames: Dict[str, Frame]
-    inertials: Dict[str, Inertial]
+    inertials: Dict[str, Inertial | InertialRequest]
     sources: Dict[str, str]
     values: Dict[str, Value]
     ports: Dict[str, str]

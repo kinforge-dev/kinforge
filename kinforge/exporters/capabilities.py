@@ -154,7 +154,8 @@ CAPABILITIES: tuple[Capability, ...] = (
         _A,
         "A body with a mass but no inertia tensor is written with the mass alone, "
         "so the simulator chooses the inertia",
-        "Give the body an inertial (schema 1.1).",
+        "Give the body an inertial (schema 1.1), or derive one with "
+        '"inertial": {"mass": <kg>, "from": "collision"} (or "visual").',
     ),
     _row(
         "unknown-inertia",
@@ -163,7 +164,8 @@ CAPABILITIES: tuple[Capability, ...] = (
         "urdfdom needs an inertia tensor with the mass, so a body with a mass but "
         "no inertia tensor gets an approximate uniform-density tensor of its "
         "single primitive geometry, or no inertial element at all",
-        "Give the body an inertial (schema 1.1).",
+        "Give the body an inertial (schema 1.1), or derive one with "
+        '"inertial": {"mass": <kg>, "from": "collision"} (or "visual").',
     ),
     _row("limit-defaults", "sdf", _E, "Effort and velocity are not written"),
     _row(
@@ -277,6 +279,9 @@ def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
             note = "no single primitive geometry, so no inertial element and the mass is dropped"
         else:
             note = f"uniform density over its {derived[1]}, centre of mass included"
+            geometry = body.collision or body.visual
+            if geometry is not None and geometry.scale not in (None, (1.0, 1.0, 1.0)):
+                note += "; the geometry's scale is ignored, as it is in the file"
         yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
