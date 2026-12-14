@@ -90,7 +90,8 @@ pointers in tooling because human messages and remedies can change.
 | KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
-and KF4xx for export. A failed validation phase can stop subsequent phases.
+and KF4xx for export. KF209 to KF218 are the component codes (declaration, loading, binding,
+references, expressions and constraints). A failed validation phase can stop subsequent phases.
 
 KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The

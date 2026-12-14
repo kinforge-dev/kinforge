@@ -365,6 +365,6 @@ errors, a goldens-unchanged check and strict `StrictInt`/number checks (pydantic
 3. **`v1.1.json` is extended in place** (1.1 is unreleased; its digest changes);
    #48 and #49 edit the same file, so they land one at a time.
 4. **One assembly per component** and **exact version equality**.
-5. **Reserve KF209 to KF216** (taken from `docs/diagnostics.md` on master; the open
+5. **Reserve KF209 to KF218** (KF217 and KF218, expressions and constraints, were added by #52; taken from `docs/diagnostics.md` on master; the open
    asset PR #142 uses KF106 to KF109, lint #143 also uses KF106 and should be
    reconciled separately).
