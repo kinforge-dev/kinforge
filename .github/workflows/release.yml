@@ -1,21 +1,111 @@
 name: Release
 
+# Pushing a version tag publishes. Read docs/releasing.md first, and rehearse with
+# the "Release rehearsal" workflow: nothing here has been run, it is reviewed.
+#
+#   guard    the tag is v + project.version, its commit is on the default branch
+#            and the "Required checks" job succeeded on it
+#   build    builds twice from copies of the tagged commit, compares, checks the
+#            candidate strictly and records SHA256SUMS
+#   install  installs those exact files on the oldest and the newest Python
+#   publish  verifies SHA256SUMS and uploads the same files to PyPI through
+#            trusted publishing; it has no checkout, no build and no secret
+#   release  attaches the same files and SHA256SUMS to the GitHub release
 on:
   push:
     tags:
       - "v*.*.*"
 
-permissions:
-  contents: read
+# No job gets anything it does not ask for.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  test:
-    name: Test Python ${{ matrix.python }}
+  guard:
+    name: Guard the tag
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The tag is v plus project.version
+        run: python scripts/check_release.py tag "$GITHUB_REF_NAME"
+      - name: The tagged commit is on the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          default="$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)"
+          git merge-base --is-ancestor "$GITHUB_SHA" "origin/$default" || {
+            echo "::error::$GITHUB_SHA is not reachable from $default"
+            exit 1
+          }
+      - name: Required checks succeeded on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusions="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Required%20checks&per_page=100" \
+            --jq '.check_runs[].conclusion')"
+          echo "Required checks on $GITHUB_SHA: ${conclusions:-none}"
+          test -n "$conclusions"
+          ! grep -qv '^success$' <<<"$conclusions"
+
+  build:
+    name: Build and check the candidate
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build twine
+      - name: Build twice, each from its own copy of the tagged commit
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          for n in a b; do
+            mkdir "src-$n"
+            git archive HEAD | tar -x -C "src-$n"
+            (cd "src-$n" && python -m build --sdist --wheel --outdir "$GITHUB_WORKSPACE/dist-$n")
+          done
+      - run: python scripts/check_release.py compare dist-a dist-b
+      - run: python -m twine check --strict dist-a/*
+      - run: python scripts/check_release.py sums dist-a
+      - name: Check the candidate strictly (changelog folded, sums present)
+        run: python scripts/check_release.py check dist-a --tag "$GITHUB_REF_NAME" --require-sums
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist-a/
+          if-no-files-found: error
+
+  install:
+    name: Install the candidate on Python ${{ matrix.python }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        python: ["3.10", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,131 +113,56 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -e ".[test]"
-      - run: python -m pytest tests -q
-
-  build:
-    name: Build and Check Distributions
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Check release tag
-        run: |
-          python - <<'PY'
-          import os
-          import tomllib
-
-          with open("pyproject.toml", "rb") as project:
-              expected = "v" + tomllib.load(project)["project"]["version"]
-          tag = os.environ["GITHUB_REF_NAME"]
-          if tag != expected:
-              raise SystemExit(f"Release tag {tag!r} must match {expected!r}")
-          PY
-
-      - name: Build distributions
-        run: |
-          python -m pip install build twine
-          python -m build
-
-      - name: Check and install distributions
-        run: |
-          python -m twine check --strict dist/*
-          # Follow scripts/check-distributions.sh: exercise each install outside the checkout.
-          unset PYTHONPATH PYTHONHOME
-          dist="$PWD/dist"
-          example="$PWD/examples/industrial_arm.json"
-          work=$(mktemp -d)
-          trap 'rm -rf -- "$work"' EXIT
-
-          cd "$work"
-          for artifact in "$dist"/*.whl "$dist"/*.tar.gz; do
-            (
-              mkdir "$(basename "$artifact")"
-              cd "$(basename "$artifact")"
-              python -m venv env
-              source env/bin/activate
-              python -m pip install --no-cache-dir "$artifact"
-              python -m pip check
-              python -I - <<'PY'
-          import sys
-          from importlib import resources
-          from pathlib import Path
-
-          import kinforge.cli
-
-          assert Path(kinforge.cli.__file__).is_relative_to(sys.prefix)
-          for name in ("v0.json", "v1.json"):
-              assert resources.files("kinforge.schema").joinpath(name).is_file()
-          PY
-              kinforge --help
-              kinforge build "$example" --out arm.sdf
-              test -s arm.sdf
-            )
-          done
-
-      - name: Upload checked distributions
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
-          path: dist/
-          if-no-files-found: error
+          path: candidate
+      - run: cd candidate && sha256sum -c SHA256SUMS
+      - name: Install each archive in a clean environment and run the workflow
+        run: |
+          python -m pip install build twine
+          mkdir verify && cp candidate/*.whl candidate/*.tar.gz verify/
+          DIST_DIR="$PWD/verify" bash scripts/check-distributions.sh
 
   publish:
     name: Publish to PyPI
+    needs: [guard, build, install]
     runs-on: ubuntu-latest
-    needs: [test, build]
+    timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/p/kinforge
+    permissions:
+      id-token: write
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Install Twine
-        run: python -m pip install twine
-
-      - name: Download checked distributions
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
-          path: dist/
+          path: candidate
+      - name: Verify the checksums of what was downloaded
+        run: cd candidate && sha256sum -c SHA256SUMS
+      - name: Keep only the archives for the upload
+        run: mkdir dist && mv candidate/*.whl candidate/*.tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
-      - name: Publish to TestPyPI
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.TEST_PYPI_API_TOKEN }}
-        run: python -m twine upload --repository testpypi --skip-existing dist/*
-
-      - name: Publish to PyPI
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: python -m twine upload dist/*
-
-  create-release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
+  github-release:
+    name: Create the GitHub release
     needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Download checked distributions
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
-          path: dist/
-
-      - name: Create Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          files: dist/*
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-          draft: false
-          prerelease: false
+          path: candidate
+      - name: Verify the checksums of what was downloaded
+        run: cd candidate && sha256sum -c SHA256SUMS
+      - name: Attach the same files and their checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" candidate/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes

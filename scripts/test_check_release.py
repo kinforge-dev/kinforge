@@ -127,6 +127,14 @@ class ReleaseTests(TestCase):
             code = cr.main(["check", str(self.dist), "--root", str(self.root), *extra])
         return code, out.getvalue()
 
+    def test_the_tag_command_accepts_only_v_plus_the_version(self) -> None:
+        """The release guard: the tag must be v plus project.version."""
+        for tag, want in ((f"v{VERSION}", 0), (VERSION, 1), ("v9.9.9", 1)):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = cr.main(["tag", tag, "--root", str(self.root)])
+            self.assertEqual(code, want, out.getvalue())
+
     def test_a_good_candidate_passes(self) -> None:
         """Everything agrees: no problem, the tag included."""
         code, text = self.run_check("--tag", f"v{VERSION}")
