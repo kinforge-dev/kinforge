@@ -6,6 +6,10 @@ on:
     # labeled and unlabeled re-run the changelog check when a maintainer adds
     # or removes the "no changelog" label
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  # GitHub's merge queue tests each queued pull request on top of master and
+  # the entries ahead of it before merging.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main, master]
   schedule:

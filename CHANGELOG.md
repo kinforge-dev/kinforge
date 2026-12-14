@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Optional geometry `origin` (schema 1.1):** a visual or collision may carry `origin` with `xyz` and `rpy`, read from a URDF `<origin>` and written back by the URDF and SDF exporters (the world bounds apply it; MJCF refuses it). Documents without it, and every `0.1` and `1.0` document, compile and export byte for byte as before; a URDF cylinder with no `<origin>` is now stored as centred, as URDF defines it. The `1.1` JSON schema gains the field, so its pinned checksum in `tests/test_schema_compatibility.py` changed.
+
+
 - **Joint effort and velocity limits (#36):** schema 1.1 accepts optional `effort` and `velocity` in a joint's `limits` (numbers >= 0, N·m or N and rad/s or m/s). URDF and SDF write them when given (URDF keeps the `1.0` placeholder, reported as KF409, only for one that is missing), the URDF reader reads `effort` and `velocity` instead of skipping them, and `kinforge diff` compares them. **Changed behaviour:** a URDF exported by Kinforge no longer has coverage warnings, so `kinforge diff` of two unchanged exported URDFs exits 0, not 7, and the reader returns `JointLimits` with the placeholder values as given. `0.1` and `1.0` documents, SDF output and all goldens are unchanged. `kinforge/schema/v1.1.json` changed (new digest); `v0.json` and `v1.json` did not.
 
 - **libsdformat inertial pose conformance (#33):** the conformance test now parses each body's `inertial` through libsdformat and compares the mass, the centre-of-mass pose (also carried to the world frame through the link pose) and the tensor with the authored values at 1e-9, on the schema 1.1 inertial fixtures that have instances (offset and rotated centres of mass, products of inertia). The conformance fixtures are compiled through `kinforge.api`, so they accept schema 1.1.
