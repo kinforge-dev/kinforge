@@ -1,0 +1,34 @@
+{
+  "cases": {
+    "dual_arm": {
+      "angle_error_rad": 0.0,
+      "detail": "",
+      "status": "passed",
+      "tolerance_angle_rad": 1e-09,
+      "tolerance_translation_m": 1e-09,
+      "translation_error_m": 0.0
+    },
+    "industrial_arm": {
+      "angle_error_rad": 0.0,
+      "detail": "",
+      "status": "passed",
+      "tolerance_angle_rad": 1e-09,
+      "tolerance_translation_m": 1e-09,
+      "translation_error_m": 0.0
+    },
+    "mixed_chain": {
+      "angle_error_rad": 0.0,
+      "detail": "",
+      "status": "passed",
+      "tolerance_angle_rad": 1e-09,
+      "tolerance_translation_m": 1e-09,
+      "translation_error_m": 1.1102230246251565e-16
+    }
+  },
+  "target": "urdf",
+  "tools": {
+    "liburdfdom-tools": "4.0.0-0ubuntu1",
+    "pinocchio": "4.1.0"
+  },
+  "version": 1
+}
