@@ -24,6 +24,21 @@ class HarnessTimeout(AssertionError):
     """A bounded wait ran out; the message carries the server log tail."""
 
 
+def physics_engine_path() -> str:
+    """Where the dartsim engine plugin is installed, for ``GZ_SIM_PHYSICS_ENGINE_PATH``.
+
+    ``KINFORGE_GZ_PHYSICS_ENGINE_PATH`` wins; otherwise the usual Debian location
+    is searched. An empty string means Gazebo's own default search is used.
+    """
+    given = os.environ.get("KINFORGE_GZ_PHYSICS_ENGINE_PATH")
+    if given:
+        return given
+    for folder in sorted(Path("/usr/lib").glob("*/gz-physics-*/engine-plugins")):
+        if any(folder.glob("*dartsim-plugin*")):
+            return str(folder)
+    return ""
+
+
 def log_tail(path: Path, lines: int = 25) -> str:
     try:
         text = path.read_text(errors="replace")
@@ -122,6 +137,9 @@ class GazeboSession:
             "GZ_SIM_RESOURCE_PATH": str(world.parent),
             "LANG": "C.UTF-8",
         }
+        engines = physics_engine_path()
+        if engines:
+            env["GZ_SIM_PHYSICS_ENGINE_PATH"] = engines
         (workdir / "home").mkdir(parents=True, exist_ok=True)
         # The transport node reads its partition from this process's environment.
         self._previous_partition = os.environ.get("GZ_PARTITION")
@@ -160,12 +178,14 @@ class GazeboSession:
             lambda: service in self.node.service_list(), timeout, service
         )
         log = self.group.log.read_text(errors="replace")
-        if "Failed to load system plugin" in log:
-            raise HarnessTimeout(
-                "a Gazebo system plugin could not be loaded; install "
-                "libgz-sim8-plugins and libgz-physics7-dartsim\n"
-                + log_tail(self.group.log)
-            )
+        for marker in ("Failed to load system plugin", "Failed to find plugin"):
+            if marker in log:
+                raise HarnessTimeout(
+                    f"Gazebo reported {marker!r}: a system or physics-engine plugin "
+                    "could not be loaded, so the simulation would not run physics. "
+                    "Install libgz-sim8-plugins and libgz-physics7-dartsim, or set "
+                    "KINFORGE_GZ_PHYSICS_ENGINE_PATH\n" + log_tail(self.group.log)
+                )
         return seconds
 
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> float:

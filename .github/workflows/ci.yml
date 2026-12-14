@@ -195,6 +195,10 @@ jobs:
             "gz-sim8-cli=$GZ_SIM_VERSION" "libgz-sim8=$GZ_SIM_VERSION" \
             "libgz-sim8-plugins=$GZ_SIM_VERSION" "libgz-physics7-dartsim=$GZ_PHYSICS_VERSION" \
             "python3-gz-transport13=$GZ_TRANSPORT_VERSION" "python3-gz-msgs10=$GZ_MSGS_VERSION"
+      - name: Show where the physics engine plugin is installed
+        run: |
+          dpkg -L libgz-physics7-dartsim | grep -i 'plugin' || true
+          echo "GZ_SIM_PHYSICS_ENGINE_PATH=${GZ_SIM_PHYSICS_ENGINE_PATH:-unset}"
       - name: Run the smoke tests with the system Python
         env:
           KINFORGE_CONFORMANCE_REPORT: reports/conformance-sdf.json
@@ -324,6 +328,25 @@ jobs:
           name: conformance-report
           path: reports/conformance.md
           retention-days: 14
+
+  notebooks:
+    # Advisory: needs the optional notebooks extra and, for the UR5e notebook,
+    # network access to GitHub. The notebook reports itself as skipped (and the
+    # job still passes) when the download is unavailable.
+    name: Notebooks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Kinforge with the notebooks extra
+        run: python -m pip install -e ".[notebooks]"
+      - name: Execute every notebook
+        run: python scripts/run_notebooks.py
 
   model-review:
     # Advisory: not listed in the required job's needs. Read-only, posts nothing.

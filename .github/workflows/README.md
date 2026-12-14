@@ -22,6 +22,13 @@ The core suite's drift test (`tests/test_conformance_report.py`) is what guards
 `docs/conformance.md` against regressions. See
 [docs/conformance.md](../../docs/conformance.md).
 
+The `Notebooks` job executes every notebook in `notebooks/` with
+`python scripts/run_notebooks.py` after `pip install -e ".[notebooks]"`. It is
+advisory and not in the required checks, because it needs an optional extra and
+the UR5e notebook downloads Universal Robots' description from GitHub; that
+notebook is reported as skipped when the download is unavailable. Notebooks are
+committed without outputs (the `nbstripout` pre-commit hook, and a test).
+
 ## Reproduce locally
 
 Start in the repository root with a fresh virtual environment for each Python

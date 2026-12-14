@@ -32,6 +32,9 @@ during validation, compilation, or export. Catch their base class,
 `diagnostics` tuple contains `Diagnostic` records with machine-readable codes
 and JSON pointers. See [Diagnostics](diagnostics.md).
 
+The [notebooks](../notebooks/README.md) use this API step by step, and open in
+Colab.
+
 ## Stability
 
 The supported package-level API is `load`, `compile`, `render`, `build`,
