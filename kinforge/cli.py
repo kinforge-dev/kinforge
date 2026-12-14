@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover - exercised in a subprocess test
 from kinforge import api
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.demo import FILES as DEMO_FILES
-from kinforge.errors import KinforgeError
+from kinforge.errors import KinforgeError, SchemaValidationError
 from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import write_artifacts
 from kinforge.exporters.capabilities import FEATURES, preflight
@@ -110,6 +110,14 @@ def _add_build(sub) -> None:
         default=None,
         help="Instance to export as the URDF robot (required for several instances)",
     )
+    b.add_argument(
+        "--frozen",
+        action="store_true",
+        help="Refuse to build unless the inputs match the lock file (never writes it)",
+    )
+    b.add_argument(
+        "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -117,6 +125,13 @@ def _run_build(args) -> int:
     if args.allow and not args.strict:
         print("kinforge build: error: --allow requires --strict", file=sys.stderr)
         return EXIT_USAGE
+    # `forge` reuses this function with its own namespace, which has no lock options.
+    frozen, lock = getattr(args, "frozen", False), getattr(args, "lock", None)
+    if lock and not frozen:
+        print("kinforge build: error: --lock requires --frozen", file=sys.stderr)
+        return EXIT_USAGE
+    if frozen:
+        _verify_frozen(args.input, lock)
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
     if fmt not in ("sdf", "urdf"):
@@ -307,6 +322,45 @@ def _run_init(args) -> int:
     return EXIT_OK
 
 
+# --- lock ------------------------------------------------------------------
+
+
+def _verify_frozen(document: str, lock: str | None) -> None:
+    """Raise ``KF111``/``KF112`` unless the inputs match the lock file."""
+    from kinforge.lock import default_lock_path, read_lock, verify_lock
+
+    path = Path(lock) if lock else default_lock_path(document)
+    problems = verify_lock(document, read_lock(path), path)
+    if problems:
+        raise SchemaValidationError(diagnostics=tuple(problems))
+
+
+def _add_lock(sub) -> None:
+    k = sub.add_parser(
+        "lock",
+        help="Write or refresh the lock file of a document's components and meshes",
+        parents=[_common()],
+    )
+    k.add_argument("input", help="Input JSON file")
+    k.add_argument(
+        "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
+    )
+    k.set_defaults(func=_run_lock)
+
+
+def _run_lock(args) -> int:
+    from kinforge.lock import compute_lock, default_lock_path, render_lock
+
+    path = Path(args.lock) if args.lock else default_lock_path(args.input)
+    lock = compute_lock(args.input, path)
+    write_artifacts({path: render_lock(lock)})
+    print(
+        f"Wrote {path} ({len(lock.components)} component(s), "
+        f"{len(lock.assets)} asset(s), {len(lock.unlocked)} unlocked)"
+    )
+    return EXIT_OK
+
+
 # --- example ---------------------------------------------------------------
 
 
@@ -393,6 +447,13 @@ def _add_diff(sub) -> None:
         "--angle-tol", type=_non_negative, default=defaults.angle, metavar="RAD"
     )
     d.add_argument(
+        "--relative-tol",
+        type=_non_negative,
+        default=defaults.relative,
+        metavar="R",
+        help="Relative tolerance for the mass and inertia tensor of an inertial",
+    )
+    d.add_argument(
         "--fail-on",
         choices=["direct", "derived", "any"],
         default="any",
@@ -423,7 +484,7 @@ def _diff_format(args) -> str:
 
 
 def _run_diff(args) -> int:
-    tolerance = Tolerance(args.length_tol, args.angle_tol)
+    tolerance = Tolerance(args.length_tol, args.angle_tol, relative=args.relative_tol)
     if _diff_format(args) == "urdf":
         from kinforge.review.native import compare_urdf
 
@@ -865,6 +926,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_inspect,
     _add_init,
     _add_example,
+    _add_lock,
     _add_diff,
     _add_view,
     _add_forge,

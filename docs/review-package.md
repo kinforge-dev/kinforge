@@ -57,6 +57,21 @@ they are stored, never at render time. Each record carries typed values
   read-only references. They are excluded from equality, `repr` and
   `to_json()`. `impact.py` uses them for kinematics and finds template
   members through `members_for()`, so it does not recompile.
+- A body's `inertial` is compared field by field: `inertial/mass`,
+  `inertial/pose/xyz/N` and `inertial/pose/rpy` (the centre of mass, with the
+  length and angle tolerances), the tensor components `inertial/ixx` to
+  `inertial/iyz` (unit `kg*m^2`), and `inertial/source`, which reads
+  `tensor` (written out), `from collision` or `from visual` (derived), or, for a
+  URDF or a model built in Python, `authored`, `computed:collision` or
+  `computed:visual`. Mass and tensor use the relative tolerance
+  (`--relative-tol`, default 1e-9 of the larger value; a tensor component is
+  judged against the largest diagonal moment of either side). A derived
+  tensor has no numbers to compare: an edit to its density shows as
+  `inertial/mass`, a change of primitive as a geometry change, and a change
+  of `from` as `inertial/source`. When the body's own `mass` and the inertial
+  mass changed together, only `mass` is reported. An inertial that is added
+  or removed is one `inertial` record. The JSON `tolerance` lists `relative`
+  only when such a record is present.
 - Limits and initial joint values take their unit and tolerance from the
   head joint's type. If the type changed, the type change is its own record
   and the numeric records use the head's unit.
@@ -109,7 +124,8 @@ entity cites.
     in every instance;
   - template body add or remove: the qualified body;
   - assembly change: the roots of its instances;
-  - limits, mass and geometry seed nothing.
+  - limits, mass, inertial and geometry seed nothing; they are causes that
+    move no body or frame.
 - A cause id is `kind/identity/field`, or `kind/identity#add` and
   `#remove`. The pointer is carried separately. A cause is a `placement`
   for kind `instance` and a `definition` otherwise. `ImpactResult.causes`
