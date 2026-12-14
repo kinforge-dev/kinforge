@@ -88,11 +88,11 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 <table>
 <tr>
 <td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif" width="380" alt="The industrial arm example moving from zero to its initial joint positions"></td>
-<td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png" width="380" alt="Two arms from examples/dual_arm.json, one per instance"></td>
+<td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/warehouse_world.png" width="380" alt="Five instances of examples/warehouse_world.json: two carts, two shelves and the floor"></td>
 </tr>
 <tr>
 <td align="center"><sub><code>examples/industrial_arm.json</code>: the joints move from zero to their <code>initial_joints</code>.</sub></td>
-<td align="center"><sub><code>examples/dual_arm.json</code>: two instances of one arm, each with its own pose and colour.</sub></td>
+<td align="center"><sub><code>examples/warehouse_world.json</code>: five instances (two carts, two shelves and the floor), each with its own pose and colour.</sub></td>
 </tr>
 </table>
 
