@@ -361,6 +361,95 @@ def _run_lock(args) -> int:
     return EXIT_OK
 
 
+# --- component packages ----------------------------------------------------
+
+
+def _add_component(sub) -> None:
+    c = sub.add_parser(
+        "component",
+        help="Pack, unpack and check a component package archive",
+        parents=[_common()],
+    )
+    actions = c.add_subparsers(dest="action", required=True, metavar="ACTION")
+    pack = actions.add_parser(
+        "pack", help="Write a package directory as a deterministic archive"
+    )
+    pack.add_argument("directory", help="Package directory (has component.json)")
+    pack.add_argument("--out", required=True, metavar="FILE", help="Archive to write")
+    unpack = actions.add_parser(
+        "unpack", help="Verify an archive, then write it to a new directory"
+    )
+    unpack.add_argument("archive", help="Archive made by 'component pack'")
+    unpack.add_argument(
+        "--out", required=True, metavar="DIR", help="New or empty directory"
+    )
+    unpack.add_argument(
+        "--sha256",
+        metavar="DIGEST",
+        help="Digest of the whole archive from a release record",
+    )
+    check = actions.add_parser(
+        "check",
+        help="Verify an archive or an unpacked package: digests, lock, fixture, licences",
+    )
+    check.add_argument(
+        "source", help="An archive file or an unpacked package directory"
+    )
+    check.add_argument(
+        "--sha256",
+        metavar="DIGEST",
+        help="Digest of the whole archive from a release record",
+    )
+    check.add_argument(
+        "--allow-unlicensed",
+        action="store_true",
+        help="Do not fail on files without an SPDX licence entry",
+    )
+    c.set_defaults(func=_run_component)
+
+
+def _run_component(args) -> int:
+    from kinforge.components import check_package, distribution_checklist, pack, unpack
+    from kinforge.components.archive import manifest_of_directory
+
+    if args.action == "pack":
+        digest = pack(args.directory, args.out)
+        print(f"Wrote {args.out}\nsha256 {digest}")
+        return EXIT_OK
+    if args.action == "unpack":
+        result = unpack(args.archive, args.out, expected_sha256=args.sha256)
+        print(
+            f"Unpacked {result.manifest.name}@{result.manifest.version} "
+            f"({len(result.manifest.files)} files) to {result.directory}"
+        )
+        return EXIT_OK
+    source = Path(args.source)
+    if source.is_dir():
+        directory = source
+        manifest = manifest_of_directory(source)
+        cleanup = None
+    else:
+        import tempfile
+
+        cleanup = tempfile.TemporaryDirectory(prefix="kinforge-component-")
+        directory = Path(cleanup.name) / "package"
+        manifest = unpack(source, directory, expected_sha256=args.sha256).manifest
+    try:
+        problems = [render_diagnostic(d) for d in check_package(directory)]
+    finally:
+        if cleanup is not None:
+            cleanup.cleanup()
+    unlicensed = [] if args.allow_unlicensed else distribution_checklist(manifest)
+    for item in unlicensed:
+        problems.append(f"{item.path}: {item.problem}")
+    for line in problems:
+        print(line)
+    if problems:
+        return EXIT_INVALID
+    print(f"{manifest.name}@{manifest.version}: ok ({len(manifest.files)} files)")
+    return EXIT_OK
+
+
 # --- example ---------------------------------------------------------------
 
 
@@ -938,6 +1027,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_init,
     _add_example,
     _add_lock,
+    _add_component,
     _add_diff,
     _add_view,
     _add_forge,

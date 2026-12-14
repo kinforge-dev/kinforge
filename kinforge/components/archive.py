@@ -441,6 +441,41 @@ def check_package(directory: str | Path) -> List[Diagnostic]:
     return []
 
 
+def manifest_of_directory(directory: str | Path) -> PackageManifest:
+    """The manifest of an unpacked package, after checking every file against it.
+
+    The same digest, listing and size rules as ``unpack`` apply to the files on disk:
+    a changed, missing or extra file is ``KF121``.
+    """
+    root = Path(directory)
+    manifest = _parse_manifest((root / MANIFEST).read_bytes())
+    files = _payload(root)
+    listed = {f.path: f for f in manifest.files}
+    problems: List[Diagnostic] = []
+    for name in sorted(listed.keys() | files.keys()):
+        entry, data = listed.get(name), files.get(name)
+        where = pointer("files", name)
+        if entry is None:
+            problems.append(
+                Diagnostic(where, "KF121", f"{name} is present but not in the manifest")
+            )
+        elif data is None:
+            problems.append(
+                Diagnostic(where, "KF121", f"{name} is in the manifest but missing")
+            )
+        elif _sha256(data) != entry.sha256:
+            problems.append(
+                Diagnostic(
+                    where,
+                    "KF121",
+                    f"{name} changed: recorded {entry.sha256[:12]}, now {_sha256(data)[:12]}",
+                )
+            )
+    if problems:
+        raise SchemaValidationError(diagnostics=tuple(problems))
+    return manifest
+
+
 def distribution_checklist(manifest: PackageManifest) -> List[ChecklistItem]:
     """Files that cannot be redistributed yet: no licence entry in the manifest."""
     return [

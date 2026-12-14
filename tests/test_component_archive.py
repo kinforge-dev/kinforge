@@ -454,3 +454,74 @@ def test_check_package_reports_a_missing_lock_as_a_lock_error(tmp_path):
     with pytest.raises(KinforgeError) as caught:
         check_package(target)
     assert caught.value.diagnostics[0].code == "KF111"
+
+
+# --- the command line ----------------------------------------------------------------
+
+
+def run(*argv):
+    from kinforge.cli import main
+
+    return main(["component", *argv])
+
+
+def test_pack_unpack_and_check_through_the_command_line(tmp_path, capsys):
+    source = package(tmp_path)
+    archive = tmp_path / "out dir" / "c.tar"
+    assert run("pack", str(source), "--out", str(archive)) == 0
+    out = capsys.readouterr().out
+    digest = out.split("sha256 ")[1].split()[0]
+    assert digest == sha(archive.read_bytes())
+    target = tmp_path / "unpacked here"
+    assert run("unpack", str(archive), "--out", str(target), "--sha256", digest) == 0
+    assert "Unpacked parametric_conveyor@1" in capsys.readouterr().out
+    assert run("check", str(target)) == 0
+    assert "parametric_conveyor@1: ok" in capsys.readouterr().out
+    assert run("check", str(archive), "--sha256", digest) == 0  # an archive checks too
+
+
+def test_check_fails_on_a_changed_file_in_an_unpacked_package(tmp_path, capsys):
+    archive = tmp_path / "c.tar"
+    pack(package(tmp_path, mesh=True), archive)
+    target = tmp_path / "u"
+    unpack(archive, target)
+    (target / "assets" / "guard.stl").write_bytes(b"other")
+    assert run("check", str(target)) == 1
+    err = capsys.readouterr().err
+    assert "KF121" in err and "assets/guard.stl changed: recorded" in err
+
+
+def test_check_fails_on_a_missing_licence_unless_allowed(tmp_path, capsys):
+    licenses = {"parts/parametric_conveyor.component.json": "Apache-2.0"}
+    archive = tmp_path / "c.tar"
+    pack(package(tmp_path, licenses=licenses), archive)
+    assert run("check", str(archive)) == 1
+    out = capsys.readouterr().out
+    assert "fixture.json: no SPDX licence recorded" in out
+    assert run("check", str(archive), "--allow-unlicensed") == 0
+
+
+def test_the_command_reports_integrity_and_usage_errors(tmp_path, capsys):
+    archive = tmp_path / "c.tar"
+    pack(package(tmp_path), archive)
+    assert (
+        run("unpack", str(archive), "--out", str(tmp_path / "u"), "--sha256", "0" * 64)
+        == 1
+    )
+    assert "KF121" in capsys.readouterr().err and not (tmp_path / "u").exists()
+    assert run("check", str(archive), "--sha256", "0" * 64) == 1
+    assert run("pack", str(tmp_path / "nothing"), "--out", str(tmp_path / "x.tar")) == 1
+    assert "KF120" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as caught:
+        run()
+    assert caught.value.code == 2
+
+
+def test_check_rejects_an_unpacked_package_with_an_extra_file(tmp_path, capsys):
+    archive = tmp_path / "c.tar"
+    pack(package(tmp_path), archive)
+    target = tmp_path / "u"
+    unpack(archive, target)
+    (target / "extra.json").write_text("{}")
+    assert run("check", str(target)) == 1
+    assert "extra.json is present but not in the manifest" in capsys.readouterr().err

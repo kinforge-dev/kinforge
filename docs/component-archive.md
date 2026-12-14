@@ -16,6 +16,19 @@ unpack("conveyor.tar", "somewhere/else", expected_sha256=digest)    # verify, th
 problems = check_package("somewhere/else")                    # lock + fixture poses; [] is good
 ```
 
+## Command line
+
+```bash
+kinforge component pack "conveyor package" --out conveyor.tar     # prints the archive's sha256
+kinforge component unpack conveyor.tar --out elsewhere --sha256 <digest>
+kinforge component check conveyor.tar --sha256 <digest>           # or an unpacked directory
+```
+
+`check` verifies every digest, the fixture's lock and its expected poses, and the licence
+checklist; it exits 1 when any of them fails (`--allow-unlicensed` waives the licence
+entries) and 0 with `name@version: ok (N files)` otherwise. `unpack` writes nothing when a
+digest differs. Given a directory, `check` also rejects a changed, missing or extra file.
+
 ## The package directory
 
 ```text
@@ -70,4 +83,4 @@ package with an unresolved item must not be redistributed until the licence is r
 
 An archive proves that bytes are the bytes the manifest lists, not who made them or that
 they may be redistributed; publisher identity and licence review stay outside it (see the
-policy). There is no command-line interface yet, only the Python functions.
+policy).
