@@ -259,7 +259,7 @@ def test_from_that_cannot_be_satisfied_is_kf217_at_the_from_field(
     with pytest.raises(CompileError) as raised:
         compiled(document(inertial, collision=geometry), tmp_path)
     (issue,) = raised.value.diagnostics
-    assert (issue.code, issue.pointer) == ("KF310", "/model/bodies/0/inertial/from")
+    assert (issue.code, issue.pointer) == ("KF312", "/model/bodies/0/inertial/from")
     assert phrase in issue.message and issue.remedy
 
 

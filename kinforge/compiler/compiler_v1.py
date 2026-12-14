@@ -119,7 +119,7 @@ def _lower_v11(
                     diagnostics=(
                         Diagnostic(
                             f"{where}/inertial/from",
-                            "KF310",
+                            "KF312",
                             f"cannot derive the inertia of body {key!r}: {exc}",
                             remedy="Write ixx, iyy and izz, or name a box, sphere "
                             "or cylinder with a mass.",

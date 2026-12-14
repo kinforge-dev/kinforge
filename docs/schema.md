@@ -374,7 +374,7 @@ The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` an
   its moments about its own axes and `pose` carries the rotation. A tensor
   written out always wins: `from` next to `ixx`, `iyy` and `izz` has no effect.
   `pose` and the products of inertia without a tensor are refused. A mesh, a
-  scaled primitive, a missing geometry or missing dimensions is KF310 at
+  scaled primitive, a missing geometry or missing dimensions is KF312 at
   `/model/bodies/N/inertial/from`; an unknown value fails the schema. Nothing is
   derived unless `from` is written; a body with only `mass` keeps its old
   behaviour (see below).
