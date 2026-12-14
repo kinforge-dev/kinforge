@@ -42,6 +42,8 @@ pointers in tooling because human messages and remedies can change.
 | KF109 | Mesh URI requires an external resolver or has an unsupported form |
 
 | KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
+| KF111 | A lock file is missing, unreadable or malformed |
+| KF112 | A document, component file or mesh differs from the lock file (`kinforge build --frozen`) |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |

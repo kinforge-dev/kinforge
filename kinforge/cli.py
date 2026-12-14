@@ -35,7 +35,7 @@ from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.demo import FILES as DEMO_FILES
-from kinforge.errors import ExportError, KinforgeError
+from kinforge.errors import ExportError, KinforgeError, SchemaValidationError
 from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.capabilities import FEATURES, preflight, violations
@@ -113,6 +113,14 @@ def _add_build(sub) -> None:
         default=None,
         help="Instance to export as the URDF robot (required for several instances)",
     )
+    b.add_argument(
+        "--frozen",
+        action="store_true",
+        help="Refuse to build unless the inputs match the lock file (never writes it)",
+    )
+    b.add_argument(
+        "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -120,6 +128,11 @@ def _run_build(args) -> int:
     if args.allow and not args.strict:
         print("kinforge build: error: --allow requires --strict", file=sys.stderr)
         return EXIT_USAGE
+    if args.lock and not args.frozen:
+        print("kinforge build: error: --lock requires --frozen", file=sys.stderr)
+        return EXIT_USAGE
+    if args.frozen:
+        _verify_frozen(args.input, args.lock)
     compiled = _compile_file(args.input)
 
     out = Path(args.out)
@@ -326,6 +339,45 @@ def _run_init(args) -> int:
     files = {target / name: source.joinpath(name).read_bytes() for name in DEMO_FILES}
     write_artifacts(files)
     print(f"Wrote {len(files)} demo files to {target}")
+    return EXIT_OK
+
+
+# --- lock ------------------------------------------------------------------
+
+
+def _verify_frozen(document: str, lock: str | None) -> None:
+    """Raise ``KF111``/``KF112`` unless the inputs match the lock file."""
+    from kinforge.lock import default_lock_path, read_lock, verify_lock
+
+    path = Path(lock) if lock else default_lock_path(document)
+    problems = verify_lock(document, read_lock(path), path)
+    if problems:
+        raise SchemaValidationError(diagnostics=tuple(problems))
+
+
+def _add_lock(sub) -> None:
+    k = sub.add_parser(
+        "lock",
+        help="Write or refresh the lock file of a document's components and meshes",
+        parents=[_common()],
+    )
+    k.add_argument("input", help="Input JSON file")
+    k.add_argument(
+        "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
+    )
+    k.set_defaults(func=_run_lock)
+
+
+def _run_lock(args) -> int:
+    from kinforge.lock import compute_lock, default_lock_path, render_lock
+
+    path = Path(args.lock) if args.lock else default_lock_path(args.input)
+    lock = compute_lock(args.input, path)
+    write_artifacts({path: render_lock(lock)})
+    print(
+        f"Wrote {path} ({len(lock.components)} component(s), "
+        f"{len(lock.assets)} asset(s), {len(lock.unlocked)} unlocked)"
+    )
     return EXIT_OK
 
 
@@ -752,6 +804,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_inspect,
     _add_init,
     _add_example,
+    _add_lock,
     _add_diff,
     _add_view,
     _add_completion,
