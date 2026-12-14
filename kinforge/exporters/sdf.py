@@ -20,7 +20,6 @@ from kinforge.model.body import Body, Geometry, geometry_origin, geometry_placem
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
 from kinforge.utils.names import frame_joint_name, ns_join, validate_sdf_name
-from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
 # Constants for configurable defaults
@@ -84,7 +83,7 @@ def render_sdf(
             *instances,
             *model.externals.values(),
         ]
-        for item in stable_sort(placements, key=lambda p: p.name):
+        for item in sorted(placements, key=lambda p: p.name):
             if isinstance(item, ExternalModel):
                 _export_external(world, item, external_base)
             else:

@@ -16,3 +16,6 @@ htmlcov/
 
 # CI reports
 /reports/
+
+# Hypothesis example database
+.hypothesis/
