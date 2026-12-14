@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import record_conformance
 from gazebo_harness import GazeboSession, HarnessTimeout, log_tail
 
 from kinforge.cli import main
@@ -114,12 +115,22 @@ def test_dual_arm_links_match_forward_kinematics_after_one_step(
     want, owner = reference()
     got = world_poses(poses, owner)
     assert set(got) == set(want)
+    translation = max(
+        math.dist(got[key].translation, expected.translation)
+        for key, expected in want.items()
+    )
+    angle = max(
+        angle_between(got[key].rotation, expected.rotation)
+        for key, expected in want.items()
+    )
+    record_conformance("dual_arm", translation, angle, allowed, FIRST_STEP_TOLERANCE)
     for key, expected in want.items():
         assert got[key].translation == pytest.approx(
             expected.translation, abs=allowed
         ), key
-        angle = angle_between(got[key].rotation, expected.rotation)
-        assert angle < FIRST_STEP_TOLERANCE, (key, angle)
+        assert (
+            angle_between(got[key].rotation, expected.rotation) < FIRST_STEP_TOLERANCE
+        ), key
 
 
 def test_state_after_many_steps_is_finite_advances_and_drift_is_bounded(
