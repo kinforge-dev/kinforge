@@ -31,7 +31,8 @@ pointers in tooling because human messages and remedies can change.
 
 | Code | Meaning |
 | --- | --- |
-| KF101 | Input file could not be read or decoded |
+| KF100 | An error had more diagnostics than the cap; one final record counts the omitted ones |
+| KF101 | Input file could not be read or decoded, or exceeds a [limit](limits.md) |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
@@ -42,6 +43,9 @@ pointers in tooling because human messages and remedies can change.
 | KF109 | Mesh URI requires an external resolver or has an unsupported form |
 
 | KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
+| KF113 | `kinforge forge`: the mesh is not a closed solid (open, non-manifold, zero volume or an integrated inertia that is not physical), so its bounding box stands in for it in the mass properties (warning) |
+| KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
+| KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -66,7 +70,11 @@ pointers in tooling because human messages and remedies can change.
 | KF306 | Declared root cannot reach every assembly member |
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
 | KF308 | A `repeat` count is not an integer from 1 to 1024, or the placements would generate more than 100000 bodies (or one component more than 100000 members); reported at the `count` before anything is generated |
+| KF309 | A placement has `attach` together with `pose` or `repeat` |
+| KF310 | An `attach` parent is not `<instance>/<port or frame>` of an existing placement, or a port or frame name does not exist, or the mated pose overflows to a non-finite number (at `attach/mate`) |
+| KF311 | Attachments form a cycle (the message lists the instances) |
 | KF312 | `inertial` asks for a derived tensor (`from`) the body cannot give: no geometry in that role, a mesh, a scaled primitive, missing dimensions or a non-positive mass |
+| KF313 | The placements exceed the instance or entity budget (see [limits](limits.md)) |
 | KF401 | SDF requires an explicit instance |
 | KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
 | KF403 | URDF drops an instance pose |
@@ -90,12 +98,13 @@ warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
 
-`KF101` covers pre-schema input and JSON decoding failures at `<root>`:
-missing or unreadable files, inputs larger than 16 MiB (`MAX_INPUT_BYTES`,
-checked before parsing), non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32
-byte-order marks (save as UTF-8 without BOM), malformed JSON syntax, container
-nesting deeper than 64 levels (`MAX_JSON_DEPTH`), and integer literals over
-4,300 digits (`MAX_INT_DIGITS`).
+`KF101` covers pre-schema input and JSON decoding failures at `<root>`, and
+its message names the file: missing or unreadable files, inputs larger than
+16 MiB, non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32 byte-order marks (save as
+UTF-8 without BOM), malformed JSON syntax, container nesting deeper than 64
+levels, integer literals over 4,300 digits, and arrays of more than 100,000
+items (at that array's pointer). The bounds are in `kinforge.limits.Limits`
+and documented in [limits](limits.md).
 
 `KF103` covers structural and field-level failures: non-object root values
 (`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
@@ -129,8 +138,9 @@ configuration can disable, re-grade or suppress. Match both families with
 | KFL511 | Warning | A box, sphere or cylinder has an extent along a link axis below `min_dimension` (default 0.001 m) or above `max_dimension` (default 50 m), for example millimetres written as metres. Meshes are skipped |
 | KFL512 | Warning | A visual or collision mesh has no measurable bounds because Kinforge does not read mesh files: the density, extent and dimension checks cannot run on it |
 | KFL513 | Warning | A body with mass has no authored `inertial` (schema 1.1). **Off by default**: most documents carry mass alone, so enable it with `{"rules": {"KFL513": {"enabled": true}}}` |
+| KFL514 | Warning | A placement mated with `attach` hangs from a port that lies below a movable joint: it is positioned once at the initial state and does not follow that joint (see [transforms](transforms.md#mating-placements-by-named-ports)) |
 
-KFL500 to KFL512 are enabled by default; KFL513 is opt-in. Every finding states the measured value
+KFL500 to KFL512 and KFL514 are enabled by default; KFL513 is opt-in. Every finding states the measured value
 and the threshold it was compared with. KFL507, KFL510 and KFL511 take numeric
 `options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
 anything else in `options` is a `KF110` error. Intentional simplified proxies are
