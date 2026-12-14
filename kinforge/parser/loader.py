@@ -146,18 +146,99 @@ def _check_text_depth(text: str, source: str, limit: int) -> None:
             depth = max(depth - 1, 0)
 
 
+_KEY_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+', re.DOTALL)
+
+
+def _key_positions(text: str) -> dict[tuple[tuple[str | int, ...], str], list[int]]:
+    """Offsets of every object key in valid JSON text, by (path of its object, key).
+
+    One linear, iterative pass; it only runs once a duplicate key is known, to say where
+    each occurrence is. Text that ``json`` accepted is the only input.
+    """
+    found: dict[tuple[tuple[str | int, ...], str], list[int]] = {}
+    # frames: [kind, path, key-or-index, expecting]; kind "o" object, "a" array
+    stack: list[list[Any]] = []
+
+    def child_path() -> tuple[str | int, ...]:
+        if not stack:
+            return ()
+        top = stack[-1]  # the key (object) or the index (array) of the value
+        return (*top[1], top[2])
+
+    for match in _KEY_TOKEN.finditer(text):
+        lexeme = match.group()
+        if lexeme == "{":
+            path = child_path()
+            stack.append(["o", path, None, "key"])
+        elif lexeme == "[":
+            path = child_path()
+            stack.append(["a", path, 0, "value"])
+        elif lexeme in "}]":
+            if stack:
+                stack.pop()
+        elif lexeme == ",":
+            if stack:
+                top = stack[-1]
+                if top[0] == "a":
+                    top[2] += 1
+                else:
+                    top[3] = "key"
+        elif lexeme == ":":
+            if stack and stack[-1][0] == "o":
+                stack[-1][3] = "value"
+        elif stack and stack[-1][0] == "o" and stack[-1][3] == "key":
+            top = stack[-1]
+            top[2] = json.loads(lexeme)
+            top[3] = "colon"
+            found.setdefault((top[1], top[2]), []).append(match.start())
+    return found
+
+
+def _line_column(text: str, offset: int) -> tuple[int, int]:
+    line = text.count("\n", 0, offset) + 1
+    return line, offset - (text.rfind("\n", 0, offset) + 1) + 1
+
+
+MAX_DUPLICATE_REPORTS = 1000  # more are not built; the error keeps 100 of these anyway
+
+
 def _duplicate_key_issues(
-    root: dict[str, Any], tracker: _ObjectTracker
+    root: dict[str, Any], tracker: _ObjectTracker, text: str
 ) -> tuple[Diagnostic, ...]:
+    """One KF103 per repeated key, at the pointer of the repeated key itself.
+
+    Each names where the first occurrence is, so the author can see which value won.
+    """
+    positions = _key_positions(text)
     issues: set[Diagnostic] = set()
     stack: list[tuple[tuple[str | int, ...], Any]] = [((), root)]
     while stack:
         path, node = stack.pop()
         entry = tracker.repeated.get(id(node))
         if entry is not None:
-            loc = pointer(*path)
             for key in entry[1]:
-                issues.add(Diagnostic(loc, "KF103", f"Duplicate object key {key!r}"))
+                offsets = positions.get((path, key), [])
+                if len(offsets) < 2:  # not locatable: report on the object as before
+                    issues.add(
+                        Diagnostic(
+                            pointer(*path), "KF103", f"Duplicate object key {key!r}"
+                        )
+                    )
+                    continue
+                first = _line_column(text, offsets[0])
+                for later in offsets[1:]:
+                    if len(issues) >= MAX_DUPLICATE_REPORTS:
+                        return tuple(issues)
+                    line, column = _line_column(text, later)
+                    issues.add(
+                        Diagnostic(
+                            pointer(*path, key),
+                            "KF103",
+                            f"Duplicate object key {key!r} at line {line}, column "
+                            f"{column}; the first is at line {first[0]}, column "
+                            f"{first[1]}, and the last one wins",
+                        )
+                    )
         for step, child in _iter_children(node, tracker.shadowed):
             stack.append(((*path, step), child))
     return tuple(issues)
@@ -202,7 +283,9 @@ def _object_from_text(text: str, source: str, limits: Limits) -> dict[str, Any]:
         issue = Diagnostic("", "KF103", "Expected a JSON object")
         raise SchemaValidationError(diagnostics=(issue,))
     if tracker.repeated:
-        raise SchemaValidationError(diagnostics=_duplicate_key_issues(data, tracker))
+        raise SchemaValidationError(
+            diagnostics=_duplicate_key_issues(data, tracker, text)
+        )
     return data
 
 

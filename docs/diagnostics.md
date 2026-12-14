@@ -116,8 +116,10 @@ items (at that array's pointer). The bounds are in `kinforge.limits.Limits`
 and documented in [limits](limits.md).
 
 `KF103` covers structural and field-level failures: non-object root values
-(`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
-the object that repeats the key and naming the key), and schema or field
+(`[]`, `null`, scalars), duplicate object keys (one diagnostic per repeated key, at the
+JSON pointer of that key, for example `/model/bodies/0/mass`; the message gives the line
+and column of the repeat and of the first occurrence, and the last value wins as far as
+`json` is concerned, so the document is refused), and schema or field
 constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 `1e400`).
 

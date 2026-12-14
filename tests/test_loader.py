@@ -246,13 +246,13 @@ class TestLoaderHardening:
             load_document(doc_path)
         (issue,) = exc.value.diagnostics
         assert issue.code == "KF103"
-        assert issue.pointer == ""
+        assert issue.pointer == "/version"
         assert "'version'" in issue.message
         err = _assert_cli_rejects(tmp_path, doc_path, capsys, "KF103")
         assert "'version'" in err
 
-    def test_duplicate_nested_key_reports_object_pointer(self, tmp_path, capsys):
-        """Duplicate keys in nested objects point to the enclosing object."""
+    def test_duplicate_nested_key_reports_the_key_pointer(self, tmp_path, capsys):
+        """A repeated key is reported at its own pointer, naming the first one."""
         doc_path = tmp_path / "dup_body.json"
         doc_path.write_text(
             '{"version": "0.1", "model": {"bodies": '
@@ -263,10 +263,10 @@ class TestLoaderHardening:
             load_document(doc_path)
         (issue,) = exc.value.diagnostics
         assert issue.code == "KF103"
-        assert issue.pointer == "/model/bodies/0"
+        assert issue.pointer == "/model/bodies/0/mass"
         assert "'mass'" in issue.message
         err = _assert_cli_rejects(tmp_path, doc_path, capsys, "KF103")
-        assert "/model/bodies/0" in err
+        assert "/model/bodies/0/mass" in err
         assert "'mass'" in err
 
     def test_duplicate_keys_escape_pointer_and_check_shadowed_objects(self, tmp_path):
@@ -279,12 +279,61 @@ class TestLoaderHardening:
         )
         with pytest.raises(SchemaValidationError) as exc:
             read_object(doc_path)
-        got = [(d.pointer, d.code, d.message) for d in exc.value.diagnostics]
+        got = [(d.pointer, d.code) for d in exc.value.diagnostics]
+        # the second and third 'k' each name the first; 'dup' and the shadowed 'inner'
         assert got == [
-            ("", "KF103", "Duplicate object key 'dup'"),
-            ("/a~1b~0c", "KF103", "Duplicate object key 'k'"),
-            ("/dup", "KF103", "Duplicate object key 'inner'"),
+            ("/a~1b~0c/k", "KF103"),
+            ("/a~1b~0c/k", "KF103"),
+            ("/dup", "KF103"),
+            ("/dup/inner", "KF103"),
         ]
+        assert all(
+            "first is at line 1, column" in d.message for d in exc.value.diagnostics
+        )
+
+    def test_the_repeated_key_is_located_with_the_first_occurrence(
+        self, tmp_path, capsys
+    ):
+        """The diagnostic says where the second key is and where the first one is."""
+        doc_path = tmp_path / "dup_lines.json"
+        doc_path.write_text(
+            '{\n  "version": "0.1",\n  "model": {\n    "bodies": [\n'
+            '      {"name": "b", "mass": 5.0,\n       "mass": 7.0}\n    ]\n  }\n}\n',
+            encoding="utf-8",
+        )
+        with pytest.raises(SchemaValidationError) as exc:
+            read_object(doc_path)
+        (issue,) = exc.value.diagnostics
+        assert issue.pointer == "/model/bodies/0/mass"
+        assert issue.message == (
+            "Duplicate object key 'mass' at line 6, column 8; the first is at line 5, "
+            "column 21, and the last one wins"
+        )
+        err = _assert_cli_rejects(tmp_path, doc_path, capsys, "KF103")
+        assert "line 6, column 8" in err
+
+    def test_a_file_of_repeated_keys_costs_a_bounded_report(self, tmp_path):
+        """Thousands of repeats give a capped error, not millions of diagnostics."""
+        doc_path = tmp_path / "dup_many.json"
+        doc_path.write_text("{" + ", ".join(['"a": 1'] * 20000) + "}", encoding="utf-8")
+        with pytest.raises(SchemaValidationError) as exc:
+            read_object(doc_path)
+        found = exc.value.diagnostics
+        assert len(found) == 101 and found[-1].code == "KF100"
+        assert all(d.pointer == "/a" for d in found[:-1])
+
+    def test_strings_that_look_like_keys_are_not_mistaken_for_them(self, tmp_path):
+        """Braces, commas and quoted key-like text inside strings do not move the scan."""
+        doc_path = tmp_path / "dup_strings.json"
+        doc_path.write_text(
+            '{"note": "a, {\\"x\\": 1}, [\\"x\\"]", "list": [{"x": 1}, {"x": 2, "x": 3}]}',
+            encoding="utf-8",
+        )
+        with pytest.raises(SchemaValidationError) as exc:
+            read_object(doc_path)
+        (issue,) = exc.value.diagnostics
+        assert issue.pointer == "/list/1/x"
+        assert "the first is at line 1, column 56" in issue.message
 
     @pytest.mark.parametrize(
         "raw",
