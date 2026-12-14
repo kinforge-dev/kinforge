@@ -60,8 +60,31 @@ git checkout -b fix/your-bug-fix
 - Write code following the existing style
 - Add tests for new functionality
 - Update documentation as needed
+- Add a changelog fragment (step 3)
 
-### 3. Run Tests
+### 3. Add a changelog fragment
+
+Do not edit `CHANGELOG.md`; every pull request doing so conflicts with the
+next. Add one file `changelog.d/<number>.<type>.md` instead, where `<number>`
+is the issue or pull request (or `+short-slug` when there is none) and
+`<type>` is `added`, `changed`, `fixed`, `removed` or `security`:
+
+```bash
+printf '%s\n' '**`kinforge foo` command (#123):** what a user can now do.' \
+  > changelog.d/123.added.md
+python scripts/collect_changelog.py   # preview the entry
+```
+
+New pull requests use fragments. A pull request that changes `kinforge/` needs
+a fragment, or a maintainer's `no changelog` label for a change users cannot
+see. The check also accepts a direct edit of `CHANGELOG.md`, only so that
+pull requests opened before fragments existed keep passing. Tests, documentation and CI
+changes need neither. The details are in
+[changelog.d/README.md](changelog.d/README.md); maintainers fold the fragments
+into `CHANGELOG.md` at release with `python scripts/collect_changelog.py
+--release X.Y.Z`.
+
+### 4. Run Tests
 
 ```bash
 # Run all tests
@@ -74,7 +97,7 @@ pytest tests/ --cov=kinforge --cov-report=term-missing
 pytest tests/test_exporters.py -v
 ```
 
-### 4. Run Pre-commit Checks
+### 5. Run Pre-commit Checks
 
 ```bash
 # Run all checks
@@ -84,7 +107,7 @@ pre-commit run --all-files
 git commit -m "Your commit message"
 ```
 
-### 5. Push and Create PR
+### 6. Push and Create PR
 
 ```bash
 git push origin feature/your-feature-name
