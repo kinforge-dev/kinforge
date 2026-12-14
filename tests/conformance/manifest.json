@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "units": {
+    "length": "m",
+    "angle": "rad"
+  },
+  "note": "Expected marker poses are the zero-state forward_kinematics world poses of every frame; refresh with scripts/conformance_report.py --update-manifest and review the diff.",
+  "cases": [
+    {
+      "id": "industrial_arm",
+      "input": "examples/industrial_arm.json",
+      "state": "zero",
+      "frame_basis": "link poses in the world frame of the model, compared relative to the robot root",
+      "targets": {
+        "sdf": {},
+        "urdf": {}
+      },
+      "exclusions": [],
+      "markers": {
+        "robot1/tool0": {
+          "translation": [0.0, 0.0, 2.25],
+          "rotation": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": "mixed_chain",
+      "input": "tests/fixtures/mixed_chain.json",
+      "state": "zero",
+      "frame_basis": "link poses relative to the root link; one revolute joint on axis [0, 0, 2] and one prismatic joint on axis [4, 0, 0] test non-unit axes",
+      "targets": {
+        "sdf": {},
+        "urdf": {}
+      },
+      "exclusions": [],
+      "markers": {
+        "tool": {
+          "translation": [1.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": "dual_arm",
+      "input": "examples/dual_arm.json",
+      "state": "zero",
+      "frame_basis": "SDF: both arms in one world frame; URDF: each arm alone, relative to its own root",
+      "targets": {
+        "sdf": {},
+        "urdf": {}
+      },
+      "exclusions": [
+        {
+          "target": "urdf",
+          "feature": "placement of instances in a shared world",
+          "reason": "URDF describes one robot, so the left and right arms are exported and compared separately and their relative placement is not carried"
+        }
+      ],
+      "markers": {
+        "left/marker": {
+          "translation": [0.4, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        },
+        "left/tool0": {
+          "translation": [0.0, 0.0, 0.25],
+          "rotation": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        },
+        "right/marker": {
+          "translation": [2.0, 0.4, 0.0],
+          "rotation": [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        },
+        "right/tool0": {
+          "translation": [2.0, 0.0, 0.25],
+          "rotation": [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": "pedestal_arm",
+      "input": "tests/fixtures/pedestal_arm.json",
+      "state": "zero",
+      "frame_basis": "SDF: the static placement is anchored to the world",
+      "targets": {
+        "sdf": {},
+        "urdf": {
+          "unsupported": "a static placement has no URDF equivalent; the build reports KF413 and drops the flag"
+        }
+      },
+      "exclusions": [
+        {
+          "target": "urdf",
+          "feature": "static placement",
+          "reason": "SDF anchors the model with a fixed joint to the world; URDF has no static flag"
+        }
+      ],
+      "markers": {
+        "left/marker": {
+          "translation": [0.4, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        },
+        "left/tool0": {
+          "translation": [0.0, 0.0, 0.25],
+          "rotation": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+        },
+        "right/marker": {
+          "translation": [2.0, 0.4, 0.0],
+          "rotation": [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        },
+        "right/tool0": {
+          "translation": [2.0, 0.0, 0.25],
+          "rotation": [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        }
+      }
+    }
+  ]
+}

@@ -77,7 +77,9 @@ def test_golden_round_trip(golden: Path) -> None:
             xyz=(com.xyz if com and com.xyz else zero),
             rpy=(com.rpy if com and com.rpy else zero),
         )
-        return replace(body, inertial=replace(body.inertial, com=com))
+        # A URDF file carries numbers, not where they came from.
+        read_back = replace(body.inertial, com=com, source="authored")
+        return replace(body, inertial=read_back)
 
     assert model.bodies == {k: expected_body(b) for k, b in expected.bodies.items()}
     assert model.joints.keys() == expected.joints.keys()

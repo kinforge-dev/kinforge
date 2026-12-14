@@ -231,7 +231,16 @@ def _mass_properties(
         name: cast(float, _number(tensor, name, required=True))
         for name in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")
     }
-    inertial = Inertial(mass=mass, com=com, **components)
+    inertial = Inertial(
+        mass,
+        components["ixx"],
+        components["iyy"],
+        components["izz"],
+        components["ixy"],
+        components["ixz"],
+        components["iyz"],
+        com,
+    )
     try:
         inertial.validate()
     except ValueError as exc:

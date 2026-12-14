@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 import ros_harness as h
-from conftest import NOTES, ROWS
+from conftest import CHECKED, NOTES, ROWS
 
 pytestmark = pytest.mark.ros
 
@@ -44,6 +44,9 @@ def test_check_urdf_accepts_each_robot(name, check_urdf, tmp_path):
     model, (_, instance) = MODELS[name], CASES[name]
     root, links, _ = h.members(model, instance)
     parsed = h.run_check_urdf(check_urdf, urdf_for(name, tmp_path))
+    CHECKED[name] = (
+        parsed.returncode == 0 and "Successfully Parsed XML" in parsed.output
+    )
     assert parsed.returncode == 0, parsed.output
     assert "Successfully Parsed XML" in parsed.output
     assert parsed.root == root
