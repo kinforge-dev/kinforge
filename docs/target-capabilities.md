@@ -25,6 +25,7 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 | `mesh-uri` | KF411 | approximated | approximated |
 | `instance-static` | KF413 | exact | approximated |
 | `unknown-inertia` | KF414 | approximated | approximated |
+| `external-model` | KF415 | transformed | approximated |
 
 ## Reasons
 
@@ -87,3 +88,8 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 
 - SDF, approximated: A body with a mass but no inertia tensor is written with the mass alone, so the simulator chooses the inertia. Give the body an inertial (schema 1.1), or derive one with "inertial": {"mass": <kg>, "from": "collision"} (or "visual").
 - URDF, approximated: urdfdom needs an inertia tensor with the mass, so a body with a mass but no inertia tensor gets an approximate uniform-density tensor of its single primitive geometry, or no inertial element at all. Give the body an inertial (schema 1.1), or derive one with "inertial": {"mass": <kg>, "from": "collision"} (or "visual").
+
+### `external-model` (KF415)
+
+- SDF, transformed: An external SDF model is placed as an <include>; its links, inertia, collisions, plugins and sensors are not inspected. Queries and assertions can use the model pose and its declared anchors only.
+- URDF, approximated: URDF cannot place an SDF model, so an external model is left out. Use SDF output to keep it.

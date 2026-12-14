@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from kinforge.compiler.compiled import CompiledModel
+from kinforge.compiler.compiled import CompiledModel, ExternalModel
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
 from kinforge.errors import CompileError, Diagnostic, KinforgeError
 from kinforge.model.pose import Transform
@@ -23,6 +23,27 @@ def _tables(model: CompiledModel, kind: NameKind) -> list[str]:
         "frame": ["frames"],
         "pose": ["bodies", "frames"],
     }[kind]
+
+
+def _inside_external(model: CompiledModel, name: str, outer: str) -> Diagnostic:
+    """Why a name inside an external SDF model cannot be answered, and what can."""
+    external = model.externals[outer]
+    anchors = ", ".join(external.anchors) or "none declared"
+    return Diagnostic(
+        external.source,
+        "KF208",
+        f"{name!r} is inside the external model {outer!r} ({external.path}), which "
+        "Kinforge places but does not inspect, so nothing about it is checked",
+        remedy=f"Use the placement: its pose is {_pose_text(external)}; declared "
+        f"anchors: {anchors}.",
+    )
+
+
+def _pose_text(external: ExternalModel) -> str:
+    pose = external.pose
+    if pose is None:
+        return "the identity (no pose declared)"
+    return f"xyz {pose.xyz or (0, 0, 0)} rpy {pose.rpy or (0, 0, 0)}"
 
 
 def resolve_name(model: CompiledModel, name: str, kind: NameKind) -> str:
@@ -44,6 +65,9 @@ def resolve_name(model: CompiledModel, name: str, kind: NameKind) -> str:
     if len(candidates) == 1:
         return next(iter(candidates))
     if not candidates:
+        outer = name.partition("/")[0]
+        if outer in model.externals:
+            raise CompileError(diagnostics=(_inside_external(model, name, outer),))
         known = sorted(k for t in tables for k in getattr(model, t))
         issue = Diagnostic(
             "",

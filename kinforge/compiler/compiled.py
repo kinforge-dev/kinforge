@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from types import MappingProxyType
 from typing import Dict, Optional
 
@@ -71,6 +72,31 @@ class CompiledInstance:
             )
 
 
+@dataclass(frozen=True)
+class ExternalModel:
+    """An existing SDF model placed as an opaque ``<include>`` (schema 1.1).
+
+    ``path`` is the SDF file relative to the document's directory, ``files`` every
+    file that was read with its SHA-256, and ``uninspected`` what Kinforge did not
+    look into as ``(kind, element path, detail)``. Nothing inside the model is part of
+    the compiled bodies, joints or frames.
+    """
+
+    name: str
+    uri: str
+    path: str
+    pose: Optional[InstancePose]
+    anchors: tuple[str, ...]
+    model_name: str
+    canonical_link: Optional[str]
+    links: tuple[str, ...]
+    joints: tuple[str, ...]
+    frames: tuple[str, ...]
+    files: tuple[tuple[str, str], ...]
+    uninspected: tuple[tuple[str, str, str], ...]
+    source: str = ""
+
+
 @dataclass
 class CompiledModel:
     """
@@ -82,6 +108,8 @@ class CompiledModel:
     frames: Dict[str, Frame]
     instances: Dict[str, CompiledInstance]
     version: str = "0.1"
+    # Schema 1.1: existing SDF models placed beside the instances, by name.
+    externals: Dict[str, ExternalModel] = dataclass_field(default_factory=dict)
 
     def members_for(self, instance: str) -> InstanceMembers:
         """Return exact membership, adapting older hand-built models by root."""
@@ -147,7 +175,11 @@ class CompiledModel:
         self.validate_values()
         graph = self.graph()
         roots = set(graph.roots())
-        if not self.instances and len(roots) != 1:
+        if (
+            not self.instances
+            and (self.bodies or not self.externals)
+            and len(roots) != 1
+        ):
             raise ValueError(f"Expected one implicit root, found {sorted(roots)}")
         for inst in self.instances.values():
             if inst.members is not None:
@@ -176,6 +208,10 @@ class CompiledModel:
             if frame.pose:
                 check_vector(frame.pose.xyz, "frame.xyz")
                 check_vector(frame.pose.rpy, "frame.rpy")
+        for external in self.externals.values():
+            if external.pose:
+                check_vector(external.pose.xyz, "external.xyz")
+                check_vector(external.pose.rpy, "external.rpy")
         for inst in self.instances.values():
             if inst.pose:
                 check_vector(inst.pose.xyz, "instance.xyz")

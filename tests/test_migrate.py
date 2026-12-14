@@ -65,6 +65,8 @@ def test_fixture_migration(source: Path, tmp_path: Path) -> None:
         target_file = tmp_path / ref["path"]
         target_file.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(source.parent / ref["path"], target_file)
+    if raw.get("external_models"):  # and the SDF models it places
+        shutil.copytree(source.parent / "models", tmp_path / "models")
     after = compile_file(destination)
     assert after.version == target
     # URDF holds one robot, so compare each instance (or the implicit model).

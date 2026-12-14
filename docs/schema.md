@@ -514,6 +514,43 @@ expression that divides by zero or is not finite, `KF218` for a violated constra
 See [Expressions and constraints](design/components.md#expressions-and-constraints) and
 the parameterized conveyor in [`examples/`](../examples/README.md#conveyor-cell).
 
+### External SDF models
+
+`external_models` places an existing SDF model without importing it. The model stays a
+file Kinforge never rewrites; the build writes an `<include>` for it.
+
+```json
+"external_models": [
+  { "name": "crate_left",  "uri": "models/crate.sdf", "pose": { "xyz": [1.5, -0.6, 0] }, "anchors": ["top"] },
+  { "name": "rack", "uri": "model://pallet_rack", "pose": { "xyz": [3, 0, 0] } }
+]
+```
+
+- `name` is the placement's name in the world. It follows the identity rules and must
+  differ from every instance name, including the names `repeat` generates (KF301).
+- `uri` is a path relative to the document, or `model://name`, which looks for `name`
+  in the document's directory and then its `models` folder. It names an SDF file or a
+  directory with a `model.sdf`. Nothing outside the document's directory is read
+  (KF107), absolute paths are KF108, and `http(s)://`, Fuel and `package://` URIs are
+  KF109; a missing file is KF106. No search path or environment variable is consulted.
+- `pose` places the model in the world (`<include><pose>`), like an instance pose.
+- `anchors` lists links, frames or joints of the model that you mean to refer to; each
+  must exist in the file (KF117). They are recorded and reported, not used to compute
+  anything yet.
+
+The file must hold exactly one `<model>`. It is parsed with `defusedxml` (DTDs, entities
+and external references refused) after the file size, the element count and the nesting
+are bounded (KF117); an `<include>` chain that loops or is deeper than 8 files is KF118
+with the chain in the message. Nested includes are followed only to collect names and
+hashes, and only inside the document's directory; any other include is recorded as not
+inspected. Plugins, sensors, nested models and lights are listed (KF415) and never run.
+
+Queries and assertions that name something inside an external model fail with KF208 and
+name the placement pose and the declared anchors instead; they never report a pass. URDF
+cannot place an SDF model, so it leaves externals out and says so. `kinforge diff` compares
+the uri, pose, anchors and the SHA-256 of every file read. See
+[build outputs](build-outputs.md#external-sdf-models).
+
 ### Not covered yet
 
 `kinforge diff` does not yet compare `inertial` or `static`, so a change to

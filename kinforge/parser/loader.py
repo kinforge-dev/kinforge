@@ -296,9 +296,9 @@ def parse_object(
             return DocumentV1.model_validate(data)
         if ver == "1.1":
             document = DocumentV11.model_validate(data)
-            document.attach_components(
-                Path(base_dir) if base_dir is not None else None, limits
-            )
+            directory = Path(base_dir) if base_dir is not None else None
+            document.attach_components(directory, limits)
+            document.attach_externals(directory, limits)
             return document
     except ValidationError as e:
         raise SchemaValidationError(diagnostics=validation_diagnostics(e)) from e

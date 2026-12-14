@@ -1,10 +1,17 @@
 """SDF export functionality for Kinforge models."""
 
+import os
+import posixpath
 from pathlib import Path
-from typing import Optional, cast
+from typing import Optional
 from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
-from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
+from kinforge.compiler.compiled import (
+    CompiledInstance,
+    CompiledModel,
+    ExternalModel,
+    InstanceMembers,
+)
 from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import blocking, log_findings, preflight
@@ -45,14 +52,26 @@ def export_sdf(
     write_artifacts({Path(out_path): render_sdf(model, world_name)})
 
 
-def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
+def render_sdf(
+    model: CompiledModel,
+    world_name: Optional[str] = None,
+    *,
+    external_base: str = "",
+) -> bytes:
+    """Render the model as SDF 1.8: one model, or a world when there is more than one.
+
+    External models (schema 1.1) are written as ``<include>`` elements in the world,
+    sorted by name with the instance models. ``external_base`` is the path from the
+    output file's directory to the document's directory, which their URIs are
+    relative to; ``build`` fills it in when the two differ.
+    """
     _validate_model(model)
     log_findings(preflight(model, "sdf"))
     instances = list(model.instances.values())
 
     sdf = Element("sdf", version="1.8")
 
-    if len(instances) == 1:
+    if len(instances) == 1 and not model.externals:
         _export_instance_model(sdf, model, instances[0])
     else:
         # Use provided world name or default
@@ -60,14 +79,44 @@ def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
         validate_sdf_name(final_world_name, "world name")
         world = SubElement(sdf, "world", name=final_world_name)
 
-        # Sort instances by name for deterministic output
-        sorted_instances = stable_sort(
-            instances, key=lambda i: cast(CompiledInstance, i).name
-        )
-        for inst in sorted_instances:
-            _export_instance_model(world, model, cast(CompiledInstance, inst))
+        # Sort placements by name for deterministic output
+        placements: list[CompiledInstance | ExternalModel] = [
+            *instances,
+            *model.externals.values(),
+        ]
+        for item in stable_sort(placements, key=lambda p: p.name):
+            if isinstance(item, ExternalModel):
+                _export_external(world, item, external_base)
+            else:
+                _export_instance_model(world, model, item)
 
     return xml_bytes(sdf)
+
+
+def external_base_for(source: Path, out: Path) -> str:
+    """Path from ``out``'s directory to ``source``'s, for the URIs of external models.
+
+    Empty when they are the same directory, so URIs stay as the document wrote them.
+    """
+    here = os.path.relpath(source.resolve().parent, out.resolve().parent)
+    return "" if here == "." else Path(here).as_posix()
+
+
+def _export_external(world: Element, external: ExternalModel, base: str) -> None:
+    """An existing SDF model placed as ``<include>``; its inside is not written."""
+    validate_sdf_name(external.name, "external model name")
+    include = SubElement(world, "include")
+    path = (
+        posixpath.normpath(posixpath.join(base, external.path))
+        if base
+        else external.path
+    )
+    SubElement(include, "uri").text = path
+    SubElement(include, "name").text = external.name
+    if external.pose:
+        SubElement(include, "pose").text = (
+            f"{xyz_str(external.pose.xyz)} {rpy_str(external.pose.rpy)}"
+        )
 
 
 # ============================================================
@@ -77,7 +126,7 @@ def render_sdf(model: CompiledModel, world_name: Optional[str] = None) -> bytes:
 
 def _validate_model(model: CompiledModel) -> None:  # noqa: C901
     """Validate model before export."""
-    if not model.bodies:
+    if not model.bodies and not model.externals:
         raise ExportError("CompiledModel has no bodies")
 
     findings = blocking(model, "sdf")

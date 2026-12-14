@@ -71,6 +71,31 @@ movable. A static placement with only fixed joints is a plain static model.
 The same rules apply to a single instance written as a bare `<model>`. A
 second build of the same input writes identical bytes.
 
+## External SDF models
+
+A schema 1.1 `external_models` entry is written as `<include><uri/><name/><pose/></include>`
+in the `<world>`, sorted by name with the instance models. A document with external
+models always builds a world, and a world may hold only externals. The URI is the path
+from the output file to the SDF file: the document's own path when the output is in the
+same directory, rewritten (`../models/crate.sdf`) when it is not. Kinforge does not copy
+the referenced files; keep them where the include can find them. Kinforge never rewrites
+the model it places, and its bytes are recorded by SHA-256 in `kinforge diff`.
+
+| What | Visible to Kinforge | Behaviour |
+| --- | --- | --- |
+| Model name, `<pose>`, canonical link | Read | Reported; the placement `pose` is yours |
+| Top-level link, joint and frame names | Read | Valid anchors to declare |
+| Nested `<include>`s inside the document directory | Followed for names and hashes, to 8 files | A loop or deeper chain is KF118 |
+| Includes outside the directory, remote, Fuel, unresolved `model://` | Not followed | Listed as not inspected |
+| Links' mass, inertia, collisions, visuals, joints' limits | Not read | No lint, no asserts, no `inspect` |
+| Plugins, sensors, nested models, lights | Counted by element path | Listed as not inspected (KF415); never run |
+| Queries and assertions that name content inside | Refused (KF208) | The message gives the placement pose and anchors |
+| URDF output | Not placed | Left out, with a KF415 warning |
+
+Kinforge does not claim an SDF import. The `sdformat-conformance` CI job checks that
+libsdformat accepts the generated world and places an included model at the pose given
+(advisory).
+
 ## URDF robots and conversion losses
 
 URDF describes one connected tree and has no world link, so Kinforge never

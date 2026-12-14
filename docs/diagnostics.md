@@ -37,10 +37,10 @@ pointers in tooling because human messages and remedies can change.
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
-| KF106 | Mesh path could not be resolved or the local file is missing or unreadable |
-| KF107 | Mesh path escapes the input directory |
-| KF108 | Absolute mesh path is non-relocatable |
-| KF109 | Mesh URI requires an external resolver or has an unsupported form |
+| KF106 | Mesh or external model path could not be resolved or the local file is missing or unreadable |
+| KF107 | Mesh or external model path escapes the input directory |
+| KF108 | Absolute mesh or external model path is non-relocatable |
+| KF109 | Mesh or external model URI requires an external resolver or has an unsupported form (a remote, Fuel or `package://` URI) |
 
 | KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
 | KF111 | A lock file is missing, unreadable or malformed |
@@ -48,6 +48,8 @@ pointers in tooling because human messages and remedies can change.
 | KF113 | `kinforge forge`: the mesh is not a closed solid (open, non-manifold, zero volume or an integrated inertia that is not physical), so its bounding box stands in for it in the mass properties (warning) |
 | KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
 | KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
+| KF117 | An `external_models` SDF file is not one readable model: not XML, a DTD or entity, a world file, several models, no model name, too many elements or levels, or over the size limit; or a declared anchor is not a link, frame or joint of the model |
+| KF118 | An external SDF model's `<include>` chain loops or nests deeper than 8 files; the message lists the chain |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -93,6 +95,7 @@ pointers in tooling because human messages and remedies can change.
 | KF412 | The instance selected for URDF export is unknown |
 | KF413 | URDF drops a static instance's static flag (warning) |
 | KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
+| KF415 | An external SDF model is placed as an `<include>` and its content is not inspected (SDF); URDF leaves it out |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. KF209 to KF218 are the component codes (declaration, loading, binding,
