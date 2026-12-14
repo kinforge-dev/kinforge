@@ -474,6 +474,15 @@ are named `<namespace>/<local>` as for assemblies. See
 [the design record](design/components.md) and diagnostics KF209 to KF216.
 `kinforge.migrate.migrate` takes `base_dir` for documents that declare components.
 
+#### Repeats
+
+A component file may hold `repeats` (members repeated `count` times, with `{i}` in
+their names and a `spacing`), and a `1.1` placement may carry
+`"repeat": {"count": n, "spacing": [dx, dy, dz]}`, which expands to `<name>_0000`,
+`<name>_0001`, ... Counts run from 1 to 1024 and the document generates at most
+100000 bodies (KF308). The rules, the offset of generated joints and frames and the
+provenance fields are in [the design record](design/components.md#repeats).
+
 ### Not covered yet
 
 `kinforge diff` does not yet compare `inertial` or `static`, so a change to
