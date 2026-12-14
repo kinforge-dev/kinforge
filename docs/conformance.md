@@ -56,16 +56,26 @@ drawn.
 ```text
 industrial_arm  urdf [........................]   0.000% of 1e-09 m
 mixed_chain     urdf [#.......................]   0.000% of 1e-09 m
-dual_arm        sdf  [........................]   0.000% of 5e-02 m
+dual_arm        sdf  [........................]   0.000% of 1e-04 m
 dual_arm        urdf [........................]   0.000% of 1e-09 m
 ```
 
 ## How each result was measured
 
-- industrial_arm on urdf: not stated
-- mixed_chain on urdf: not stated
-- dual_arm on sdf: not stated
-- dual_arm on urdf: not stated
+- industrial_arm on urdf: Pinocchio link poses of the exported URDF against forward_kinematics, in the zero, default and joint-limit states
+- mixed_chain on urdf: Pinocchio link poses of the exported URDF against forward_kinematics, in the zero, default and joint-limit states
+- dual_arm on sdf: pose stream after the first 1-step request, simulation time 0.103 s (iteration 98), physics running with gravity off
+- dual_arm on urdf: Pinocchio link poses of the exported URDF against forward_kinematics, in the zero, default and joint-limit states
+
+For SDF, "the first 1-step request" is the first time the harness asks the server
+to advance one iteration. The server is not paused while Gazebo starts up, so the
+simulation has already run for about a tenth of a second (the iteration and the
+time are recorded in each result). Gravity is switched off in the test's copy of
+the world so that the poses at that instant are the placement and nothing is
+falling; with gravity on, the same links fall by about half of g t squared, and the
+other smoke tests check that they do (`tests/integration/gazebo`). An exact 0.0 here
+means the simulator reports the placement the model asked for, which is the
+claim; it is not evidence about dynamics.
 
 ## Differences between the targets
 

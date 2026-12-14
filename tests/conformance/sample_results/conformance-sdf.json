@@ -3,9 +3,10 @@
     "dual_arm": {
       "angle_error_rad": 0.0,
       "detail": "",
+      "measured": "pose stream after the first 1-step request, simulation time 0.103 s (iteration 98), physics running with gravity off",
       "status": "passed",
       "tolerance_angle_rad": 0.0001,
-      "tolerance_translation_m": 0.05213714500000002,
+      "tolerance_translation_m": 0.0001,
       "translation_error_m": 0.0
     }
   },

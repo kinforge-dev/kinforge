@@ -3,6 +3,7 @@
     "dual_arm": {
       "angle_error_rad": 0.0,
       "detail": "",
+      "measured": "Pinocchio link poses of the exported URDF against forward_kinematics, in the zero, default and joint-limit states",
       "status": "passed",
       "tolerance_angle_rad": 1e-09,
       "tolerance_translation_m": 1e-09,
@@ -11,6 +12,7 @@
     "industrial_arm": {
       "angle_error_rad": 0.0,
       "detail": "",
+      "measured": "Pinocchio link poses of the exported URDF against forward_kinematics, in the zero, default and joint-limit states",
       "status": "passed",
       "tolerance_angle_rad": 1e-09,
       "tolerance_translation_m": 1e-09,
@@ -19,6 +21,7 @@
     "mixed_chain": {
       "angle_error_rad": 0.0,
       "detail": "",
+      "measured": "Pinocchio link poses of the exported URDF against forward_kinematics, in the zero, default and joint-limit states",
       "status": "passed",
       "tolerance_angle_rad": 1e-09,
       "tolerance_translation_m": 1e-09,
