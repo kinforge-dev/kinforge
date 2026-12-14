@@ -126,6 +126,71 @@ def test_compare_visits_each_joint_once(
         monkeypatch.undo()
 
 
+def test_lint_evaluates_each_rule_once_whatever_the_size(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+    from types import MappingProxyType
+
+    from kinforge import lint
+
+    calls: dict[str, int] = {}
+
+    def counting(code: str, check: Any) -> Any:
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            calls[code] = calls.get(code, 0) + 1
+            return check(*args, **kwargs)
+
+        return wrapper
+
+    wrapped = MappingProxyType(
+        {c: replace(r, check=counting(c, r.check)) for c, r in lint.RULES.items()}
+    )
+    monkeypatch.setattr(lint, "RULES", wrapped)
+    seen = []
+    for n in (2, 8):
+        calls.clear()
+        _, model = _model(tmp_path, "cells", n)
+        report = lint.run_rules(model)
+        seen.append(dict(calls))
+        assert set(calls.values()) == {1}  # one pass over the model per rule
+        assert report.rules_evaluated == len(calls)
+    assert seen[0] == seen[1]
+
+
+def test_impact_scans_the_joints_a_fixed_number_of_times(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from kinforge.review.impact import analyze
+
+    class CountingDict(dict):  # type: ignore[type-arg]
+        scans = 0
+
+        def values(self) -> Any:
+            type(self).scans += 1
+            return super().values()
+
+    def chain_document(n: int, shift: float = 0.0) -> dict[str, Any]:
+        doc = analysis.chain(n)
+        doc["model"]["joints"][0]["origin"]["xyz"][2] += shift
+        return doc
+
+    scans = {}
+    for n in (20, 40):
+        base, head = tmp_path / f"b{n}.json", tmp_path / f"h{n}.json"
+        base.write_text(json.dumps(chain_document(n)))
+        head.write_text(json.dumps(chain_document(n, 0.05)))
+        result = diff.compare(base, head)
+        for model in (result.base, result.head):
+            model.joints = CountingDict(model.joints)
+        CountingDict.scans = 0
+        impact = analyze(result)
+        scans[n] = CountingDict.scans
+        assert len(impact.impacts) == n  # every body below the moved joint
+    # a scan per impacted entity would make the second count about twice the first
+    assert scans[20] == scans[40] <= 40
+
+
 def test_cli_prints_growth_per_doubling(capsys: pytest.CaptureFixture[str]) -> None:
     status = analysis.main(["--family", "chain", "--sizes", "10,20", "--repeat", "1"])
     out = capsys.readouterr().out
