@@ -260,6 +260,8 @@ once per authored placement, not once per copy. The compiled instances carry
 placements that are not generated. `kinforge diff` compares `repeat/count` and
 `repeat/spacing/x|y|z` of the authored placement.
 
+Spacing on a placement is applied in the world axes, whatever the placement's `rpy`; spacing inside a component is in the parent frame, so a rotated line of copies is a rotated component, not a rotated spacing. An offset that overflows to a non-finite number is `KF308` at `repeat/spacing`.
+
 **Limits** (KF308, at the `count` pointer, before anything is generated): a count is
 an integer from 1 to 1024, the whole document generates at most 100000 bodies and one component at most 100000 generated members (bodies, joints and frames).
 
