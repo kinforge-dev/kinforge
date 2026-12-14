@@ -57,6 +57,11 @@ comparison link in the run summary. See the workflow guide for details on
    the checked archives to TestPyPI before PyPI. After publishing succeeds,
    verify the GitHub release has those same files.
 
+Before tagging, rehearse the release: [docs/releasing.md](docs/releasing.md) has the
+checklist, the commands, what each check proves, the maintainer-only settings and
+how to roll back a defective release. The `Release rehearsal` workflow does it on
+GitHub without publishing.
+
 ## Update golden files deliberately
 
 Use the [fixture update procedure](tests/fixtures/README.md#deliberate-updates).
