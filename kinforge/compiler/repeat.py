@@ -1,17 +1,19 @@
-"""Bounded expansion of repeated members of a component.
+"""Bounded expansion of repeated members of a component, and of placements.
 
 A component file may hold ``repeats``: groups of body, joint and frame
 templates with ``{i}`` in their names, a ``count`` and a ``spacing``. After the
 parameters are bound the groups expand into ordinary members appended to the
 component's model, so every later check (names, references, graph) treats them
 like hand-written ones. The limits are checked before anything is allocated.
-See docs/design/components.md.
+See docs/design/components.md. This module reads the parser's models; the parser must
+never import it (the dependency runs parser -> compiler only through the models).
 """
 
 from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from kinforge.errors import CompileError, Diagnostic, pointer
@@ -231,14 +233,27 @@ def expand_placements(
         rpy = inst.pose.rpy if inst.pose else None
         for k in range(count):
             text = f"{k:0{INDEX_WIDTH}d}"
-            pose = Pose(
-                xyz=[
-                    base[0] + k * spacing[0],
-                    base[1] + k * spacing[1],
-                    base[2] + k * spacing[2],
-                ],
-                rpy=rpy,
-            )
+            xyz = [
+                base[0] + k * spacing[0],
+                base[1] + k * spacing[1],
+                base[2] + k * spacing[2],
+            ]
+            if not all(isfinite(v) for v in xyz):
+                raise CompileError(
+                    diagnostics=(
+                        Diagnostic(
+                            pointer("instances", i, "repeat", "spacing"),
+                            "KF308",
+                            f"the offset of copy {k} of {inst.name!r} is not a "
+                            "finite number",
+                            related=(
+                                (pointer("instances", i, "pose"),) if inst.pose else ()
+                            ),
+                            remedy="Use a smaller spacing.",
+                        ),
+                    )
+                )
+            pose = Pose(xyz=xyz, rpy=rpy)
             member = inst.model_copy(
                 update={
                     "name": f"{inst.name}_{text}",

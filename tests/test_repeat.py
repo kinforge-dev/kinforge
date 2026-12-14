@@ -307,6 +307,37 @@ def test_bad_placement_counts_are_kf308_at_the_count(tmp_path, count):
     assert issues(path) == [("KF308", "/instances/0/repeat/count")]
 
 
+def test_an_offset_that_overflows_is_kf308_not_an_internal_error(tmp_path):
+    path = project(
+        tmp_path,
+        doc(
+            {
+                "name": "r",
+                "component": "rack@1",
+                "pose": {"xyz": [1e308, 0, 0]},
+                "repeat": {"count": 1024, "spacing": [1e308, 0, 0]},
+            }
+        ),
+    )
+    assert issues(path) == [("KF308", "/instances/0/repeat/spacing")]
+
+
+def test_a_member_offset_that_overflows_is_a_located_diagnostic(tmp_path):
+    path = project(
+        tmp_path,
+        doc(
+            {
+                "name": "a",
+                "component": "rack@1",
+                "parameters": {"pitch": 1e308, "n": 5},
+            }
+        ),
+    )
+    found = issues(path)
+    assert found and all(code == "KF103" for code, _ in found)
+    assert all("repeats/0/joints/0/origin" in ptr for _, ptr in found)
+
+
 def test_the_limits_themselves_are_accepted(tmp_path):
     for count in (1, 1024):
         d = tmp_path / str(count)
