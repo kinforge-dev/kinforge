@@ -82,3 +82,35 @@ for penetration depth.
 - **Scope.** Every result and report says `"scope": "single configuration"`.
   It says nothing about motion between configurations or about hardware.
   Distances are in metres.
+
+## Overlap and clearance explanations
+
+`kinforge.analysis.explain_overlaps(model, required_clearance_m=..., exclude=...)`
+runs the narrow-phase distance on the broad-phase candidates of one named
+configuration and explains every pair closer than the requirement. With the
+default requirement of zero only penetrations are reported, and touching is
+allowed.
+
+- **Findings** are grouped by the two owning instances. Each side carries its
+  qualified body key, owning instance, assembly, local body name, the template
+  pointer (`/model/bodies/<i>`) and the placement pointer (`/instances/<j>`).
+  A finding gives the kind (`penetration`, `contact` or `too_close`), the
+  measured distance, the requirement, the shortfall and, for a penetration, the
+  depth. Two carts from one template are told apart by their placements.
+- **Suggestions** give the smallest translation (world frame, metres) that
+  restores the requirement: move the second body by it, or the first by its
+  negative. A suggestion names the placement to edit, or none when both bodies
+  belong to one instance.
+- **Not checked.** Pairs the broad phase skips stay in the report with a reason:
+  `explicit_exclusion` (the reason you gave, which is mandatory),
+  `adjacent_link`, `rigid_group`, and bodies with `no_geometry`, a `mesh` or a
+  `primitive_scale`. Pairs the narrow phase could not answer are `unavailable`.
+  A pair cleared by its bounds needs no query and is not listed.
+- **Scope.** A report says "single configuration" and gives distances in
+  metres. It does not verify motion.
+
+`tests/fixtures/pedestal_conveyor.json` places two unit boxes 0.082 m apart:
+against a 0.15 m requirement the report shows a 0.068 m shortfall and the repair
+of moving only the conveyor by +0.068 m. `pedestal_conveyor_fixed.json` moves
+the conveyor placement by 0.1 m and passes. The reviewed reports are in
+`tests/golden/*.overlaps.json`, and CI never refreshes them.
