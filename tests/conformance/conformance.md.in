@@ -17,6 +17,17 @@ not a pass.
 - Units are metres and radians. Errors are the largest over the case's links and over every joint state the consumer job sampled (zero, the sidecar defaults and each limit for URDF; zero after one step for SDF).
   A pose is compared in the frame basis the manifest states for the case.
 
+## What guards this page
+
+The `Conformance report` CI job that merges fresh results is **advisory**: it
+depends on external tools (Gazebo and libsdformat for SDF, urdfdom and
+Pinocchio for URDF), and their failures should not block unrelated pull
+requests. A consumer job that fails or is unavailable leaves its target
+`untested` or `failed` in that run's summary. The regression guard that always
+runs is the drift test in the core suite (`tests/test_conformance_report.py`):
+it checks the manifest's expected poses against `forward_kinematics` and
+regenerates this page from the committed sample results.
+
 ## Tools behind these results
 
 {{tools}}

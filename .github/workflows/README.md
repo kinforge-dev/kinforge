@@ -13,6 +13,15 @@ requests opened before fragments) or carrying the `no changelog` label, and it
 fails any added fragment with a bad name. Run it locally with
 `python scripts/check_changelog_fragment.py origin/master`.
 
+The `Conformance report` job merges the results of the `Gazebo smoke` and
+`URDF cross-check (advisory)` jobs into the run summary, using
+`scripts/conformance_report.py`. It is advisory and not in the required checks:
+it depends on external tools, so their failures should not block unrelated
+changes, and a target without results is shown as untested, never as passed.
+The core suite's drift test (`tests/test_conformance_report.py`) is what guards
+`docs/conformance.md` against regressions. See
+[docs/conformance.md](../../docs/conformance.md).
+
 ## Reproduce locally
 
 Start in the repository root with a fresh virtual environment for each Python
