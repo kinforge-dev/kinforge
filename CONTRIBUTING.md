@@ -272,6 +272,38 @@ Edit the `.ipynb` in JupyterLab, run it top to bottom, then commit it **without 
 `python -m pip install -e ".[notebooks]"` and `python scripts/run_notebooks.py notebooks/NAME.ipynb`.
 See [notebooks/README.md](notebooks/README.md).
 
+### Property Tests
+
+`tests/test_properties.py` checks invariants on generated inputs with
+[Hypothesis](https://hypothesis.readthedocs.io), a test-only dependency (the `test` extra).
+`tests/strategies.py` builds plain JSON dicts: kinematic trees with mixed joint types, one
+assembly placed several times, and documents broken in exactly one way. The oracles are
+written in the test with lists and `math`, not with the code under test: a root count from
+the dict, a 4x4 matrix product for forward kinematics, a link count from the assembly.
+
+| Profile | Examples | When |
+| --- | --- | --- |
+| `pr` (default) | 50 per property, `derandomize=True` | every pull request and push |
+| `scheduled` | 2000 per property, random seed | the weekly CI run (`HYPOTHESIS_PROFILE=scheduled`) |
+| `dev` | 10 | a quick local run |
+
+```bash
+HYPOTHESIS_PROFILE=scheduled python -m pytest tests/test_properties.py   # the long run
+```
+
+The `pr` profile always runs the same examples, so a pull request failure reproduces on
+your machine. A `scheduled` failure prints the shrunk input and a `@reproduce_failure(...)`
+line: add that decorator, or run with `--hypothesis-seed=N` for the seed the run printed.
+Then promote the shrunk input to an explicit `@example(...)` on the property (see the
+back-edge test) or a fixture-based test, so the regression runs on every pull request
+whatever the profile. The example database `.hypothesis/` is not committed.
+
+To check that the generators can find a real fault, `test_skipping_the_cycle_check_is_found_and_shrunk`
+disables `_validate_no_cycles`: a back edge is still refused (a tree without a root or with two
+parents is caught elsewhere), but a ring of bodies detached from the tree is accepted, and
+Hypothesis shrinks it to the smallest case, a two-body tree and a two-body ring
+(`ring0 -[loop0]-> ring1 -[loop1]-> ring0`). Without the fault the same search finds nothing.
+
 ### Adding Tests
 
 1. Create test file in `tests/`
