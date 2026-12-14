@@ -6,7 +6,8 @@ breach is a diagnostic with a code, never a traceback, a partial output file or 
 staging directory.
 
 The defaults live in `kinforge.limits.Limits`. Pass your own to
-`kinforge.load(path, limits=...)` and `kinforge.compile(document, limits=...)`
+`kinforge.load(path_or_mapping, limits=...)`, `kinforge.loads(text, limits=...)`,
+`kinforge.compile(document, limits=...)` and `kinforge.build(source, limits=...)`
 (or `load_document`, `read_object`, `compile_v0` and `compile_v1`) when you know
 your inputs. `Limits()` is the default; every field is a positive integer.
 
