@@ -108,8 +108,8 @@ read-only: it writes nothing unless `--out` names the report, and runs nothing.
 | Pose | Six numbers, with units and the usual tolerances; a pose with `relative_to` or another form is compared as text |
 | `uri` and kind (include or inline) | As written |
 | Link, joint and frame names | Added and removed only |
-| Everything inside a placement | A digest (every file read for an include; the element's tags, attributes and trimmed text for an inline model, so whitespace and comments do not count). A different digest is one `opaque-content` change; no internal delta is invented |
-| World children that are not models (lights, physics, plugins, ...) | Each by a digest, keyed `tag[name]`: added, removed or `opaque-content` |
+| Everything inside a placement | A digest (every file read for an include; the element's tags, attributes and trimmed text for an inline model, so whitespace and comments do not count, and without the model's own `<pose>`, which is compared as a pose). A different digest is one `opaque-content` change; no internal delta is invented |
+| World children that are not models (lights, physics, plugins, ...) | Each by a digest, keyed `tag[name]` (or `tag`, with an occurrence number when repeated): added, removed or `opaque-content` |
 | An include that cannot be followed | No digest: coverage is **partial** (`KF119`), and with no other change the exit status is 7 |
 
 Includes are followed only inside the file's own directory and with the same limits as

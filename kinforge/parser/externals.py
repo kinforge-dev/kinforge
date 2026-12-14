@@ -8,6 +8,7 @@ from typing import Any
 
 from kinforge.errors import Diagnostic, SchemaValidationError, pointer
 from kinforge.importers.sdf_model import (
+    ReadBudget,
     SdfModelError,
     SdfModelInfo,
     read_sdf_model,
@@ -40,11 +41,13 @@ def load_externals(
     if not specs:
         return loaded
     root = Path(base_dir).resolve()  # type: ignore[arg-type]
+    budget = ReadBudget(limits)  # shared: a file is parsed once, the totals are bounded
     for index, spec in enumerate(specs):
         where = pointer("external_models", index)
         try:
+            budget.count_include("external_models")
             target = resolve_model_uri(spec.uri, root, root)
-            info = read_sdf_model(target, root=root, limits=limits)
+            info = read_sdf_model(target, root=root, budget=budget)
         except SdfModelError as exc:
             issues.append(Diagnostic(f"{where}/uri", exc.code, exc.message))
             continue

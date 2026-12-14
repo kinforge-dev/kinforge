@@ -80,6 +80,39 @@ class SdfModelInfo:
         return tuple(sorted({*self.links, *self.frames, *self.joints}))
 
 
+class ReadBudget:
+    """What one read of SDF files may spend, shared by every include it follows.
+
+    Each distinct file is read and parsed once (``cache``, keyed by its resolved path),
+    ``<include>`` elements are counted whether or not they hit the cache, and the bytes
+    of distinct files are added up, so a small world cannot fan out into hours of work.
+    """
+
+    def __init__(self, limits: Limits = DEFAULT_LIMITS) -> None:
+        self.limits = limits
+        self.includes = 0
+        self.bytes = 0
+        self.cache: dict[Path, SdfModelInfo] = {}
+
+    def count_include(self, where: str) -> None:
+        self.includes += 1
+        if self.includes > self.limits.max_instances:
+            raise BudgetExceeded(
+                "KF117",
+                f"{where}: more than {self.limits.max_instances} <include> elements "
+                "in one read",
+            )
+
+    def add_bytes(self, size: int, where: str) -> None:
+        self.bytes += size
+        if self.bytes > self.limits.max_total_bytes:
+            raise BudgetExceeded(
+                "KF117",
+                f"{where}: the SDF files read so far exceed {self.limits.max_total_bytes} "
+                "bytes in total",
+            )
+
+
 class SdfModelError(Exception):
     """A reading problem, with the diagnostic code it is reported as."""
 
@@ -87,6 +120,10 @@ class SdfModelError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class BudgetExceeded(SdfModelError):
+    """A read spent more than its budget; the whole read stops, nothing is demoted."""
 
 
 def resolve_model_uri(uri: str, base: Path, root: Path) -> Path:
@@ -143,18 +180,20 @@ def read_sdf_model(
     root: str | Path | None = None,
     max_depth: int = MAX_INCLUDE_DEPTH,
     limits: Limits = DEFAULT_LIMITS,
+    budget: ReadBudget | None = None,
 ) -> SdfModelInfo:
     """Read the one model in an SDF file (or a model directory's ``model.sdf``).
 
     ``root`` is the directory nothing may leave (default: the file's directory).
     Raises ``SchemaValidationError`` (KF117 for a file that is not one readable model,
     KF118 for an include cycle or an include chain deeper than ``max_depth``; the
-    chain is in the message) and, for a path outside ``root``, KF107.
+    chain is in the message) and, for a path outside ``root``, KF107. ``budget`` is
+    shared by several reads of one document (a file is then parsed once and the
+    include count and bytes are added up, KF117 past ``limits``); by default each call
+    has its own.
     """
-    target = Path(path)
-    base = (Path(root) if root is not None else target.parent).resolve()
     try:
-        info = _read(target.resolve(), base, max_depth, limits, ())
+        info = read_model(path, root, max_depth, budget or ReadBudget(limits))
     except SdfModelError as exc:
         raise SchemaValidationError(
             diagnostics=(Diagnostic("", exc.code, exc.message),)
@@ -162,15 +201,37 @@ def read_sdf_model(
     return info
 
 
+def read_model(
+    path: str | Path, root: str | Path | None, max_depth: int, budget: ReadBudget
+) -> SdfModelInfo:
+    """``read_sdf_model`` without its conversion: raises ``SdfModelError`` as it is."""
+    target = Path(path)
+    base = (Path(root) if root is not None else target.parent).resolve()
+    return _read(target.resolve(), base, max_depth, budget, ())
+
+
+def _chain(chain: tuple[Path, ...], file: Path, root: Path) -> str:
+    return " -> ".join(_rel(item, root) for item in (*chain, file))
+
+
 def _read(
-    file: Path, root: Path, max_depth: int, limits: Limits, chain: tuple[Path, ...]
+    file: Path, root: Path, max_depth: int, budget: ReadBudget, chain: tuple[Path, ...]
 ) -> SdfModelInfo:
     rel = _rel(file, root)
     if file in chain or len(chain) >= max_depth:
-        shown = " -> ".join([_rel(item, root) for item in (*chain, file)])
+        shown = _chain(chain, file, root)
         why = "includes itself" if file in chain else f"nests more than {max_depth}"
         raise SdfModelError("KF118", f"The include chain {why}: {shown}")
-    data = _bytes(file, rel, limits)
+    cached = budget.cache.get(file)
+    if cached is not None:
+        return cached
+    try:
+        data = _bytes(file, rel, budget.limits)
+        budget.add_bytes(len(data), rel)
+    except BudgetExceeded as exc:
+        raise BudgetExceeded(
+            exc.code, f"{exc.message} (include chain {_chain(chain, file, root)})"
+        ) from exc
     digest = sha256(data).hexdigest()
     model = _model_element(data, rel)
     name = model.get("name") or ""
@@ -178,6 +239,7 @@ def _read(
         raise SdfModelError("KF117", f"{rel}: the model has no name")
     uninspected: list[Uninspected] = []
     files = [SdfFile(rel, digest)]
+    seen_files = {files[0]}
     included: list[str] = []
     top: dict[str, list[str]] = {"link": [], "joint": [], "frame": [], "model": []}
     for child in model:
@@ -190,20 +252,30 @@ def _read(
         uri = (child.findtext("uri") or "").strip()
         given = (child.findtext("name") or "").strip()
         place = f"model[{name}]/include[{given or uri}]"
-        sub = _follow(uri, file.parent, root, max_depth, limits, (*chain, file), place)
+        try:
+            budget.count_include(_chain(chain, file, root))
+        except BudgetExceeded as exc:
+            raise BudgetExceeded(
+                exc.code, f"{exc.message} (include chain {_chain(chain, file, root)})"
+            ) from exc
+        sub = _follow(uri, file.parent, root, max_depth, budget, (*chain, file), place)
         if isinstance(sub, Uninspected):
             uninspected.append(sub)
             included.append(given or uri)
         else:
             included.append(given or sub.name)
-            files.extend(f for f in sub.files if f not in files)
-            uninspected.extend(
-                Uninspected(u.kind, f"{place}/{u.path}", u.detail)
-                for u in sub.uninspected
-            )
+            for item in sub.files:
+                if item not in seen_files:
+                    seen_files.add(item)
+                    files.append(item)
+            if len(uninspected) <= 2 * MAX_UNINSPECTED:  # the list is capped on return
+                uninspected.extend(
+                    Uninspected(u.kind, f"{place}/{u.path}", u.detail)
+                    for u in sub.uninspected
+                )
     pose = model.find("pose")
     canonical = (model.findtext("canonical_link") or "").strip() or None
-    return SdfModelInfo(
+    info = SdfModelInfo(
         name=name,
         pose=_text(pose),
         relative_to=pose.get("relative_to") if pose is not None else None,
@@ -217,6 +289,8 @@ def _read(
         uninspected=_cap(uninspected),
         file=rel,
     )
+    budget.cache[file] = info
+    return info
 
 
 def _follow(
@@ -224,7 +298,7 @@ def _follow(
     base: Path,
     root: Path,
     max_depth: int,
-    limits: Limits,
+    budget: ReadBudget,
     chain: tuple[Path, ...],
     place: str,
 ) -> SdfModelInfo | Uninspected:
@@ -234,7 +308,7 @@ def _follow(
         target = resolve_model_uri(uri, base, root)
     except SdfModelError as exc:
         return Uninspected("include", place, f"not followed: {exc.message}")
-    return _read(target, root, max_depth, limits, chain)
+    return _read(target, root, max_depth, budget, chain)
 
 
 def _walk(model: Element, here: str) -> Iterator[Uninspected]:
@@ -295,7 +369,8 @@ def _parse_root(data: bytes, rel: str) -> Element:
     """The ``<sdf>`` element of a bounded, safely parsed file."""
     if data.count(b"<") > 2 * MAX_ELEMENTS:  # bounds depth and size before parsing
         raise SdfModelError(
-            "KF117", f"{rel}: more than {MAX_ELEMENTS} elements or {MAX_XML_DEPTH} levels"
+            "KF117",
+            f"{rel}: more than {MAX_ELEMENTS} elements or {MAX_XML_DEPTH} levels",
         )
     try:
         root = parse(
@@ -344,6 +419,9 @@ def _bound(root: Element, rel: str) -> None:
 
 __all__ = [
     "MAX_INCLUDE_DEPTH",
+    "BudgetExceeded",
+    "ReadBudget",
+    "read_model",
     "SdfFile",
     "SdfModelError",
     "SdfModelInfo",

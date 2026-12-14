@@ -8,6 +8,7 @@ docs/review-package.md.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from typing import Literal, Optional
 
@@ -38,6 +39,9 @@ def _scale(unit: Optional[str], units: Units) -> tuple[float, str]:
     return 1.0, unit or ""
 
 
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
 def _value(value: object, scale: float) -> str:
     if value is None:
         return "-"
@@ -45,6 +49,8 @@ def _value(value: object, scale: float) -> str:
         return "(" + ", ".join(_value(v, scale) for v in value) + ")"
     if isinstance(value, float):
         return _number(value, scale)
+    if isinstance(value, str) and _SHA256.fullmatch(value):
+        return value[:12]  # a digest: the JSON report keeps all 64 characters
     return str(value)
 
 

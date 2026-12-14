@@ -23,11 +23,14 @@ from xml.etree.ElementTree import Element  # nosec B405
 
 from kinforge.errors import Diagnostic, SchemaValidationError
 from kinforge.importers.sdf_model import (
+    MAX_INCLUDE_DEPTH,
+    BudgetExceeded,
+    ReadBudget,
     SdfModelError,
     SdfModelInfo,
     _bytes,
     _parse_root,
-    read_sdf_model,
+    read_model,
     resolve_model_uri,
 )
 from kinforge.limits import DEFAULT_LIMITS, Limits
@@ -76,10 +79,12 @@ def read_sdf_file(
     """Read ``path`` as placements. Raises ``SchemaValidationError`` (KF117, KF106)."""
     file = Path(path).resolve()
     root = file.parent
+    budget = ReadBudget(limits)
     try:
         data = _bytes(file, file.name, limits)
+        budget.add_bytes(len(data), file.name)
         element = _parse_root(data, file.name)
-        return _read(element, file, root, hashlib.sha256(data).hexdigest(), limits)
+        return _read(element, file, root, hashlib.sha256(data).hexdigest(), budget)
     except SdfModelError as exc:
         raise SchemaValidationError(
             diagnostics=(Diagnostic("", exc.code, exc.message),)
@@ -87,7 +92,7 @@ def read_sdf_file(
 
 
 def _read(
-    sdf: Element, file: Path, root: Path, digest: str, limits: Limits
+    sdf: Element, file: Path, root: Path, digest: str, budget: ReadBudget
 ) -> SdfFileInfo:
     children = list(sdf)
     worlds = [c for c in children if c.tag == "world"]
@@ -108,13 +113,12 @@ def _read(
         if child.tag == "model":
             placement = _inline(child)
         elif child.tag == "include":
-            placement = _include(child, file, root, limits, unreadable, index)
+            placement = _include(child, file, root, budget, unreadable, index)
         else:
             label = child.get("name") or child.get("filename") or ""
             opaque.append(
                 SdfOpaque(
-                    f"{child.tag}[{label}]" if label else f"{child.tag}#{index}",
-                    _digest(child),
+                    f"{child.tag}[{label}]" if label else child.tag, _digest(child)
                 )
             )
             continue
@@ -136,7 +140,7 @@ def _info(
     digest: str,
 ) -> SdfFileInfo:
     keys = [item.key for item in opaque]
-    if len(set(keys)) != len(keys):  # two identical keys: tell them apart by order
+    if len(set(keys)) != len(keys):  # identical keys: tell them apart by occurrence
         counts: dict[str, int] = {}
         renamed = []
         for item in opaque:
@@ -167,7 +171,7 @@ def _inline(model: Element) -> SdfPlacement:
         links=_names(model, "link"),
         joints=_names(model, "joint"),
         frames=_names(model, "frame"),
-        digest=_digest(model),
+        digest=_digest(model, skip="pose"),
     )
 
 
@@ -175,10 +179,11 @@ def _include(
     node: Element,
     file: Path,
     root: Path,
-    limits: Limits,
+    budget: ReadBudget,
     unreadable: list[Diagnostic],
     index: int,
 ) -> SdfPlacement:
+    budget.count_include(file.name)
     uri = (node.findtext("uri") or "").strip()
     given = (node.findtext("name") or "").strip()
     pose_node = node.find("pose")
@@ -188,11 +193,11 @@ def _include(
     if uri:
         try:
             target = resolve_model_uri(uri, file.parent, root)
-            info = read_sdf_model(target, root=root, limits=limits)
+            info = read_model(target, root, MAX_INCLUDE_DEPTH, budget)
+        except BudgetExceeded:
+            raise
         except SdfModelError as exc:
             why = exc.message
-        except SchemaValidationError as exc:
-            why = "; ".join(d.message for d in exc.diagnostics)
     name = given or (info.name if info is not None else "")
     if not name:
         raise SdfModelError(
@@ -256,24 +261,31 @@ def _pose_text(
     ), raw
 
 
-def _digest(element: Element) -> str:
+def _digest(element: Element, skip: str | None = None) -> str:
     """Hash of an element's tags, attributes and trimmed text, in document order.
 
-    Whitespace and comments do not matter; attribute order does not matter. The walk
-    is iterative, and the tree was bounded before it was built.
+    Whitespace and comments do not matter; attribute order does not matter; the text
+    after a child counts. ``skip`` leaves out the element's own direct children with
+    that tag (a model's pose, which is compared on its own). The walk is iterative, and
+    the tree was bounded before it was built.
     """
     digest = hashlib.sha256()
-    stack: list[tuple[Element, bool]] = [(element, False)]
+    stack: list[tuple[Element, int]] = [(element, 0)]
     while stack:
-        node, closing = stack.pop()
-        if closing:
-            digest.update(b")")
+        node, state = stack.pop()
+        if state:
+            digest.update(b")" + " ".join((node.tail or "").split()).encode())
             continue
         attrs = ",".join(f"{k}={v}" for k, v in sorted(node.attrib.items()))
         text = " ".join((node.text or "").split())
         digest.update(f"({node.tag}[{attrs}]{text}".encode())
-        stack.append((node, True))
-        stack.extend((child, False) for child in reversed(list(node)))
+        stack.append((node, 1))
+        top = node is element
+        stack.extend(
+            (child, 0)
+            for child in reversed(list(node))
+            if not (top and skip and child.tag == skip)
+        )
     return digest.hexdigest()
 
 

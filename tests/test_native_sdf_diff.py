@@ -307,3 +307,169 @@ def test_in_process_compare_covers_the_acceptance_rows(tmp_path):
     assert main(["diff", str(BASE), str(ASSET), "--format", "json"]) == 4
     assert main(["diff", str(UNRESOLVED), str(UNRESOLVED)]) == 7
     assert main(["diff", str(BASE), str(BASE), "--format", "markdown"]) == 0
+
+
+# --- bounds: a small world must not cost hours ---------------------------------------
+
+
+def bomb(tmp_path, includes, links=3000, name="bomb"):
+    """A world of ``includes`` includes of one model with ``links`` links."""
+    root = tmp_path / name
+    (root / "models").mkdir(parents=True)
+    body = "".join(f"<link name='l{i}'/>" for i in range(links))
+    (root / "models/big.sdf").write_text(
+        f"<sdf version='1.8'><model name='big'>{body}</model></sdf>"
+    )
+    refs = "".join(
+        f"<include><uri>models/big.sdf</uri><name>m{i}</name></include>"
+        for i in range(includes)
+    )
+    (root / "world.sdf").write_text(
+        f"<sdf version='1.8'><world name='w'>{refs}</world></sdf>"
+    )
+    return root / "world.sdf"
+
+
+def test_a_fan_out_of_includes_reads_each_file_once(tmp_path, monkeypatch):
+    import time
+
+    from kinforge.importers import sdf_model, sdf_world
+
+    reads = []
+    original = sdf_model._bytes
+
+    def counting(file, rel, limits):
+        reads.append(rel)
+        return original(file, rel, limits)
+
+    monkeypatch.setattr(sdf_model, "_bytes", counting)
+    monkeypatch.setattr(sdf_world, "_bytes", counting)
+    world = bomb(tmp_path, 2000)
+    started = time.perf_counter()
+    info = sdf_world.read_sdf_file(world)
+    elapsed = time.perf_counter() - started
+    assert len(info.placements) == 2000
+    assert sorted(reads) == ["models/big.sdf", "world.sdf"]  # the model once
+    assert elapsed < 5  # 2000 parses of this model took minutes before the cache
+
+
+def test_the_include_count_is_capped_with_a_located_kf117(tmp_path):
+    from kinforge.limits import Limits
+    from kinforge.review.diff import ComparisonInputError
+    from kinforge.review.native_sdf import compare_sdf
+
+    world = bomb(tmp_path, 12, links=2)
+    compare_sdf(world, world, limits=Limits(max_instances=12))
+    with pytest.raises(ComparisonInputError) as caught:
+        compare_sdf(world, world, limits=Limits(max_instances=11))
+    (issue,) = caught.value.diagnostics
+    assert issue.code == "KF117" and "more than 11 <include>" in issue.message
+
+
+def test_nested_fan_out_is_counted_and_names_the_chain(tmp_path):
+    from kinforge.errors import SchemaValidationError
+    from kinforge.importers.sdf_model import read_sdf_model
+    from kinforge.limits import Limits
+
+    root = tmp_path / "nest"
+    root.mkdir()
+    (root / "leaf.sdf").write_text(
+        "<sdf><model name='leaf'><link name='l'/></model></sdf>"
+    )
+    many = "<include><uri>leaf.sdf</uri></include>" * 50
+    (root / "mid.sdf").write_text(f"<sdf><model name='mid'>{many}</model></sdf>")
+    (root / "top.sdf").write_text(
+        "<sdf><model name='top'><include><uri>mid.sdf</uri></include></model></sdf>"
+    )
+    assert (
+        read_sdf_model(root / "top.sdf", limits=Limits(max_instances=51)).name == "top"
+    )
+    with pytest.raises(SchemaValidationError) as caught:
+        read_sdf_model(root / "top.sdf", limits=Limits(max_instances=40))
+    message = caught.value.diagnostics[0].message
+    assert caught.value.diagnostics[0].code == "KF117"
+    assert "top.sdf -> mid.sdf" in message and "include chain" in message
+
+
+def test_the_total_bytes_across_distinct_files_are_capped(tmp_path):
+    from kinforge.limits import Limits
+    from kinforge.review.diff import ComparisonInputError
+    from kinforge.review.native_sdf import compare_sdf
+
+    root = tmp_path / "bytes"
+    (root / "models").mkdir(parents=True)
+    refs = ""
+    for i in range(10):
+        (root / f"models/m{i}.sdf").write_text(
+            f"<sdf><model name='m{i}'><link name='l'/></model></sdf>" + " " * 2000
+        )
+        refs += f"<include><uri>models/m{i}.sdf</uri></include>"
+    world = root / "world.sdf"
+    world.write_text(f"<sdf><world name='w'>{refs}</world></sdf>")
+    compare_sdf(world, world, limits=Limits(max_total_bytes=25_000))
+    with pytest.raises(ComparisonInputError) as caught:
+        compare_sdf(world, world, limits=Limits(max_total_bytes=15_000))
+    assert "exceed 15000 bytes in total" in caught.value.diagnostics[0].message
+
+
+def test_external_models_share_one_budget_and_parse_a_file_once(tmp_path):
+    from kinforge import api
+    from kinforge.errors import SchemaValidationError
+    from kinforge.limits import Limits
+
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models/crate.sdf").write_text(
+        "<sdf><model name='crate'><link name='l'/></model></sdf>"
+    )
+    entries = [
+        {"name": f"c{i}", "uri": "models/crate.sdf", "pose": {"xyz": [i, 0, 0]}}
+        for i in range(30)
+    ]
+    path = tmp_path / "w.json"
+    path.write_text(
+        json.dumps(
+            {"version": "1.1", "model": {"bodies": []}, "external_models": entries}
+        )
+    )
+    assert (
+        len(api.compile(api.load(path, limits=Limits(max_instances=30))).externals)
+        == 30
+    )
+    with pytest.raises(SchemaValidationError) as caught:
+        api.load(path, limits=Limits(max_instances=29))
+    assert caught.value.diagnostics[0].code == "KF117"
+
+
+def test_an_inline_pose_edit_is_one_pose_change_not_an_opaque_one(tmp_path):
+    world = (SDF / "base/world.sdf").read_text()
+    head = project(
+        tmp_path / "moved",
+        world.replace("<pose>0 0 1 0 0 0</pose>", "<pose>1 0 1 0 0 0</pose>"),
+    )
+    result, data = diff_json(BASE, head)
+    assert [(c["identity"], c["field"]) for c in data["changes"]] == [
+        ("marker", "pose/xyz")
+    ]
+
+
+def test_text_reports_print_short_digests_and_json_keeps_them_whole():
+    text = kinforge(BASE, ASSET).stdout
+    assert (
+        "opaque-content: " in text
+        and len(text.split("opaque-content: ")[1].split(" ->")[0]) == 12
+    )
+    full = diff_json(BASE, ASSET)[1]["changes"][0]
+    assert len(full["before"]) == 64
+
+
+def test_unnamed_world_elements_are_keyed_by_kind_and_occurrence(tmp_path):
+    world = (SDF / "base/world.sdf").read_text()
+    with_physics = world.replace("<include>", "<physics type='ode'/><include>", 1)
+    base = project(tmp_path / "a", with_physics)
+    head = project(
+        tmp_path / "b", with_physics.replace("<include>", "<scene/><include>", 1)
+    )
+    result, data = diff_json(base, head)
+    assert [(c["kind"], c["identity"], c["op"]) for c in data["changes"]] == [
+        ("element", "scene", "add")
+    ]
