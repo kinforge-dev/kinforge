@@ -261,6 +261,13 @@ what compiles or exports. Rules live in `kinforge/lint/`; the
 5. **Run the checks** in [AGENTS.md](AGENTS.md#verify-changes) and
    `kinforge lint examples/*.json`.
 
+### Changing a Notebook
+
+Edit the `.ipynb` in JupyterLab, run it top to bottom, then commit it **without outputs**
+(the `nbstripout` pre-commit hook does this). Check it with
+`python -m pip install -e ".[notebooks]"` and `python scripts/run_notebooks.py notebooks/NAME.ipynb`.
+See [notebooks/README.md](notebooks/README.md).
+
 ### Adding Tests
 
 1. Create test file in `tests/`
