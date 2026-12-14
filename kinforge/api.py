@@ -31,6 +31,8 @@ from kinforge.parser.loader import (
     parse_object,
 )
 from kinforge.parser.models_v0 import DocumentV0
+from kinforge.parser.models_v1 import DocumentV1
+from kinforge.parser.models_v1_1 import DocumentV11
 
 __all__ = [
     "BuildResult",
@@ -168,9 +170,9 @@ def _model(
 ) -> CompiledModel:
     if isinstance(source, CompiledModel):
         return source
-    if isinstance(source, DocumentV0) or hasattr(source, "model_dump"):
-        return compile(source)  # type: ignore[arg-type]
-    return compile(load(source, base_dir=base_dir))  # type: ignore[arg-type]
+    if isinstance(source, (DocumentV0, DocumentV1, DocumentV11)):
+        return compile(source)
+    return compile(load(source, base_dir=base_dir))
 
 
 def build(
