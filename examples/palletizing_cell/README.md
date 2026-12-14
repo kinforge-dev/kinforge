@@ -28,7 +28,7 @@ stand either side of it, each with a pallet beyond.
 
 | Placement | Component | Where |
 | --- | --- | --- |
-| `floor` | (document model) | an 8.4 x 7.0 x 0.04 slab, top at z = 0 |
+| `floor` | (document model) | an 7.2 x 5.8 x 0.04 slab, top at z = 0 |
 | `stand_in`, `stand_out` | `conveyor_stand` | x = -2.5 and x = 0.7, rail at z = 0.495 |
 | `infeed` | `parametric_conveyor` | mated to `stand_in/top` (4.0 m, 0.6 m wide, 20 rollers) |
 | `outfeed` | `parametric_conveyor` | mated entry-to-exit to the infeed (2.4 m, 0.8 m wide, 12 rollers) |
