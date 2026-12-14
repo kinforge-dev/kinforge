@@ -61,8 +61,32 @@ example, `"states": {"parked": {"mode": "zero", "overrides": {"right":
 | `frame_position` | Body or frame name. Supply an expected `[x, y, z]` and a Euclidean distance tolerance. |
 | `frame_orientation` | Body or frame name. Supply expected `[roll, pitch, yaw]` and a tolerance for the smallest relative rotation angle. |
 | `mass_total` | An object with one or both of `bodies` and `instances` lists. Supply an inclusive `{"lower": ..., "upper": ...}` range and an optional tolerance in kilograms. Each selected body counts once. |
+| `clearance` | An object with two non-empty lists of placements, `a` and `b`, that share no instance. `expected` is the smallest allowed gap in metres and `tolerance` an optional slack. The gap is the exact narrow-phase distance between the collision (else visual) primitives of the two groups at the named state; touching is a gap of zero. See below. |
 | `joint_limits` | Joint name. Supply both expected bounds and optionally a `comparison` of `"contains"` (default) or `"equal"`. Tolerance defaults to zero and uses radians for revolute joints and metres for prismatic joints. Both authored bounds must exist. |
 | `joint_state_source` | Joint name. The expected source is `"initial_joints"`. |
+
+### Clearance
+
+```json
+{
+  "name": "Outfeed clears the south arm",
+  "assertion": "clearance",
+  "subject": {"a": ["outfeed"], "b": ["arm_b"]},
+  "expected": 0.2
+}
+```
+
+The outcome's `actual` is the smallest gap found between the two groups, or `null` when
+no pair lies within one metre beyond the requirement. A failing outcome lists, in `details`
+(also in the text and JUnit messages), the closest pairs with their distance and shortfall,
+the placements to edit (JSON pointers into the authored document) and the smallest repair,
+for example `arm_b/pedestal and outfeed/frame are 0.1500 m apart, 0.0500 m short of
+0.2000 m; placements /instances/6 and /instances/3` and `smallest repair: move outfeed/frame
+by (0.0, 0.05, 0.0) m (edit /instances/3)`. A mesh, a scaled primitive or a body with no
+geometry in either group makes an otherwise passing result `unknown` (it lists the bodies), as
+a missing mass does for `mass_total`. Pairs of one rigid group, jointed neighbours and an
+instance's own links are never compared (the groups must differ). The answer describes the
+named configuration only, not the motion between configurations.
 
 Pose assertions use world coordinates when `relative_to` is absent or null.
 Set `relative_to` to a body or frame name to measure in its coordinates.
@@ -72,7 +96,8 @@ produces a KF207 diagnostic with the candidate names.
 The frozen report preserves test order and records expected and actual values,
 the tolerance, and a JSON pointer to the test. Configuration diagnostics point
 to the offending selector or override. A mass test with missing authored
-masses has status `unknown` and lists those bodies.
+masses has status `unknown` and lists those bodies. A body's authored mass is its
+`mass`, or its `inertial.mass` when it states no `mass`.
 
 For the moved dual-arm fixture, examples of failing expectations are:
 

@@ -75,7 +75,8 @@
         "pointer": {"type": "string"},
         "basis": {"type": ["string", "null"]},
         "diagnostic": {"anyOf": [{"$ref": "#/$defs/diagnostic"}, {"type": "null"}]},
-        "missing_bodies": {"$ref": "#/$defs/strings"}
+        "missing_bodies": {"$ref": "#/$defs/strings"},
+        "details": {"$ref": "#/$defs/strings"}
       }
     },
     "value": {

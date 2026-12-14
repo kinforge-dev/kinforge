@@ -1,0 +1,148 @@
+{
+  "format": "kinforge.component/1",
+  "name": "carton",
+  "version": "1",
+  "parameters": {
+    "length": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.4,
+      "minimum": 0.1,
+      "maximum": 1.2
+    },
+    "width": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.3,
+      "minimum": 0.1,
+      "maximum": 1.2
+    },
+    "height": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.25,
+      "minimum": 0.05,
+      "maximum": 1.0
+    },
+    "density": {
+      "type": "density",
+      "unit": "kg/m^3",
+      "default": 120.0,
+      "minimum": 10.0,
+      "maximum": 2000.0
+    }
+  },
+  "model": {
+    "bodies": [
+      {
+        "name": "carton",
+        "visual": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            {
+              "param": "height"
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            {
+              "param": "height"
+            }
+          ]
+        },
+        "inertial": {
+          "mass": {
+            "op": "mul",
+            "args": [
+              {
+                "param": "density"
+              },
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "param": "length"
+                  },
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "width"
+                      },
+                      {
+                        "param": "height"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "from": "collision"
+        }
+      }
+    ],
+    "joints": [],
+    "frames": [
+      {
+        "name": "bottom",
+        "attached_to": "carton",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            {
+              "op": "mul",
+              "args": [
+                -0.5,
+                {
+                  "param": "height"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "top",
+        "attached_to": "carton",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            {
+              "op": "mul",
+              "args": [
+                0.5,
+                {
+                  "param": "height"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "assembly": {
+    "root": "carton"
+  },
+  "ports": {
+    "bottom": "bottom",
+    "top": "top"
+  }
+}

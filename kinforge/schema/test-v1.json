@@ -20,6 +20,80 @@
       "title": "Bounds",
       "type": "object"
     },
+    "ClearanceSelection": {
+      "additionalProperties": false,
+      "description": "Two disjoint groups of placements; the smallest gap between them is measured.",
+      "properties": {
+        "a": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "A",
+          "type": "array"
+        },
+        "b": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "B",
+          "type": "array"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "title": "ClearanceSelection",
+      "type": "object"
+    },
+    "ClearanceTest": {
+      "additionalProperties": false,
+      "description": "Assert that no body of ``a`` comes closer than ``expected`` metres to ``b``.\n\nThe distance is the exact narrow-phase distance between collision (else\nvisual) primitives at the named state; touching counts as a gap of zero and a\npenetration as a negative one.",
+      "properties": {
+        "assertion": {
+          "const": "clearance",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "minimum": 0,
+          "title": "Expected",
+          "type": "number"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "$ref": "#/$defs/ClearanceSelection"
+        },
+        "tolerance": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "assertion",
+        "subject",
+        "expected"
+      ],
+      "title": "ClearanceTest",
+      "type": "object"
+    },
     "LimitsTest": {
       "additionalProperties": false,
       "description": "Assert that joint limits contain or equal a finite range.",
@@ -551,6 +625,7 @@
       "items": {
         "discriminator": {
           "mapping": {
+            "clearance": "#/$defs/ClearanceTest",
             "frame_orientation": "#/$defs/OrientationTest",
             "frame_position": "#/$defs/PositionTest",
             "joint_limits": "#/$defs/LimitsTest",
@@ -578,6 +653,9 @@
           },
           {
             "$ref": "#/$defs/StateSourceTest"
+          },
+          {
+            "$ref": "#/$defs/ClearanceTest"
           }
         ]
       },

@@ -1,0 +1,68 @@
+{
+  "version": "1.0",
+  "model": "cell_bad.json",
+  "units": {
+    "length": "m",
+    "angle": "rad",
+    "mass": "kg"
+  },
+  "tests": [
+    {
+      "name": "Outfeed clears the south arm",
+      "assertion": "clearance",
+      "subject": {
+        "a": [
+          "outfeed"
+        ],
+        "b": [
+          "arm_b"
+        ]
+      },
+      "expected": 0.2
+    },
+    {
+      "name": "North arm gripper is over the pick box",
+      "assertion": "frame_position",
+      "subject": "arm_a/tcp",
+      "expected": [
+        -0.9,
+        0.0,
+        0.93
+      ],
+      "tolerance": 0.001
+    },
+    {
+      "name": "South arm gripper is over the second pallet",
+      "assertion": "frame_position",
+      "subject": "arm_b/tcp",
+      "expected": [
+        0.4,
+        -1.75,
+        0.62
+      ],
+      "tolerance": 0.001
+    },
+    {
+      "name": "Cartons on the infeed weigh 14.4 kg",
+      "assertion": "mass_total",
+      "subject": {
+        "instances": [
+          "box_in_1",
+          "box_in_2",
+          "box_in_3",
+          "box_in_4"
+        ]
+      },
+      "expected": {
+        "lower": 14.4,
+        "upper": 14.4
+      },
+      "tolerance": 0.001
+    },
+    {
+      "name": "North arm uses its authored joint state",
+      "assertion": "joint_state_source",
+      "subject": "arm_a/joint_2_pitch"
+    }
+  ]
+}

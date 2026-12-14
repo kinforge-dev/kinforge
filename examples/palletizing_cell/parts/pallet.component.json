@@ -1,0 +1,164 @@
+{
+  "format": "kinforge.component/1",
+  "name": "pallet",
+  "version": "1",
+  "parameters": {
+    "length": {
+      "type": "length",
+      "unit": "m",
+      "default": 1.2,
+      "minimum": 0.4,
+      "maximum": 3.0
+    },
+    "width": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.8,
+      "minimum": 0.4,
+      "maximum": 3.0
+    }
+  },
+  "model": {
+    "bodies": [
+      {
+        "name": "deck",
+        "visual": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            0.022
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            0.022
+          ]
+        },
+        "inertial": {
+          "mass": 12.0,
+          "from": "collision"
+        }
+      }
+    ],
+    "joints": [],
+    "frames": [
+      {
+        "name": "top",
+        "attached_to": "deck",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            0.011
+          ]
+        }
+      }
+    ]
+  },
+  "repeats": [
+    {
+      "index": "i",
+      "count": 3,
+      "spacing": [
+        0,
+        {
+          "op": "div",
+          "args": [
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "param": "width"
+                },
+                0.1
+              ]
+            },
+            2
+          ]
+        },
+        0
+      ],
+      "bodies": [
+        {
+          "name": "runner_{i}",
+          "visual": {
+            "type": "box",
+            "size": [
+              {
+                "param": "length"
+              },
+              0.1,
+              0.1
+            ]
+          },
+          "collision": {
+            "type": "box",
+            "size": [
+              {
+                "param": "length"
+              },
+              0.1,
+              0.1
+            ]
+          },
+          "inertial": {
+            "mass": 3.0,
+            "from": "collision"
+          }
+        }
+      ],
+      "joints": [
+        {
+          "name": "runner_{i}_joint",
+          "type": "fixed",
+          "parent": "deck",
+          "child": "runner_{i}",
+          "origin": {
+            "xyz": [
+              0,
+              {
+                "op": "neg",
+                "args": [
+                  {
+                    "op": "div",
+                    "args": [
+                      {
+                        "op": "sub",
+                        "args": [
+                          {
+                            "param": "width"
+                          },
+                          0.1
+                        ]
+                      },
+                      2
+                    ]
+                  }
+                ]
+              },
+              -0.061
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "assembly": {
+    "root": "deck"
+  },
+  "ports": {
+    "top": "top"
+  }
+}
