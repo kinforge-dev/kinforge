@@ -146,6 +146,44 @@
                 "boolean"
               ]
             }
+          },
+          "repeat": {
+            "type": "object",
+            "required": [
+              "count",
+              "spacing"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "count": {},
+              "spacing": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "attach": {
+            "type": "object",
+            "required": [
+              "parent",
+              "port"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "parent": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              },
+              "mate": {
+                "$ref": "v0.json#/definitions/pose"
+              }
+            }
           }
         },
         "oneOf": [

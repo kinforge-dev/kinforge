@@ -570,6 +570,145 @@ def _run_view(args) -> int:
     return EXIT_OK
 
 
+# --- forge -----------------------------------------------------------------
+
+
+def _positive(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not value > 0:  # also rejects nan
+        raise argparse.ArgumentTypeError(f"expected a number > 0, got {text!r}")
+    return value
+
+
+def _add_forge(sub) -> None:
+    f = sub.add_parser(
+        "forge",
+        help="Generate a ready-to-use URDF or SDF from a mesh or a JSON model",
+        parents=[_common()],
+    )
+    f.add_argument(
+        "input",
+        nargs="?",
+        help="A mesh (.stl, .obj, .dae) or a Kinforge JSON document",
+    )
+    f.add_argument("--builtin", metavar="NAME", help="Use a mesh Kinforge generates")
+    f.add_argument(
+        "--list-builtin", action="store_true", help="List the generated meshes"
+    )
+    f.add_argument("--out", metavar="FILE", help="Output file (.urdf or .sdf)")
+    f.add_argument("--format", choices=["urdf", "sdf"], default=None)
+    f.add_argument("--name", help="Robot and link name (default: the file name)")
+    f.add_argument("--units", choices=["m", "mm"], default="m", help="Mesh units")
+    f.add_argument("--scale", type=_positive, default=1.0, help="Extra scale factor")
+    weight = f.add_mutually_exclusive_group()
+    weight.add_argument("--mass", type=_positive, help="Mass in kg")
+    weight.add_argument("--density", type=_positive, help="Density in kg/m^3")
+    f.add_argument("--collision", choices=["mesh", "box"], default="mesh")
+    f.add_argument("--force", action="store_true", help="Replace differing files")
+    f.add_argument(
+        "--strict", action="store_true", help="Turn forge warnings into errors"
+    )
+    f.add_argument(
+        "--view", action="store_true", help="Open the result with kinforge view"
+    )
+    f.add_argument("--instance", help="For a JSON input: the robot to export")
+    f.set_defaults(func=_run_forge)
+
+
+def _run_forge(args) -> int:
+    from kinforge.forge import build, builtins
+    from kinforge.forge.mass import analyse
+    from kinforge.forge.mesh import MeshSupportMissing, load_mesh
+
+    if args.list_builtin:
+        for name in builtins.names():
+            solid = analyse(builtins.triangles(name))
+            x, y, z = solid.box.size
+            print(
+                f"{name:10} {x:.3f} x {y:.3f} x {z:.3f} m, {solid.volume * 1e6:.1f} cm^3  "
+                f"{builtins.description(name)}"
+            )
+        return EXIT_OK
+    if (args.input is None) == (args.builtin is None):
+        raise UsageError("give a mesh or JSON file, or --builtin NAME, but not both")
+    if args.out is None:
+        raise UsageError("--out FILE is required")
+    out = Path(args.out)
+    fmt = args.format or out.suffix.lstrip(".").lower()
+    if fmt not in ("urdf", "sdf"):
+        raise UsageError("give the output a .urdf or .sdf name, or pass --format")
+    if args.view and fmt != "urdf":
+        raise UsageError("--view needs URDF output")
+
+    if args.input is not None and Path(args.input).suffix.lower() == ".json":
+        build_args = argparse.Namespace(
+            input=args.input,
+            out=args.out,
+            format=fmt,
+            strict=args.strict,
+            allow=[],
+            instance=args.instance,
+        )
+        status = _run_build(build_args)
+        return status if status != EXIT_OK or not args.view else _forge_view(out)
+
+    if args.builtin is not None:
+        if args.builtin not in builtins.names():
+            raise UsageError(
+                f"unknown builtin {args.builtin!r}; choose one of "
+                f"{', '.join(builtins.names())}"
+            )
+        triangles, data = builtins.triangles(args.builtin), builtins.stl_bytes(
+            args.builtin
+        )
+        file_unit = 1.0
+        stem, suffix = args.builtin, ".stl"
+    else:
+        try:
+            loaded = load_mesh(args.input)
+        except MeshSupportMissing as exc:
+            print(exc, file=sys.stderr)
+            return EXIT_USAGE
+        triangles, data, file_unit = loaded.triangles, loaded.data, loaded.file_unit
+        stem, suffix = Path(args.input).stem, Path(args.input).suffix.lower()
+    name = build.safe_name(args.name or stem)
+    forged = build.plan(
+        triangles,
+        data,
+        out=out,
+        name=name,
+        mesh_name=f"{build.safe_name(stem)}{suffix}",
+        fmt=fmt,
+        units=args.units,
+        scale=args.scale,
+        file_unit=file_unit,
+        mass=args.mass,
+        density=args.density,
+        collision=args.collision,
+        strict=args.strict,
+    )
+    for note in forged.diagnostics:
+        print(render_diagnostic(note), file=sys.stderr)
+    build.write(forged, fmt, force=args.force)
+    print(f"Wrote {out} and {forged.mesh_uri}; mass {forged.mass:.6g} kg")
+    return _forge_view(out) if args.view else EXIT_OK
+
+
+def _forge_view(out: Path) -> int:
+    from kinforge.viewer import inputs, viser_app
+
+    view = inputs.load_urdf(out, {})
+    try:
+        viser_app.serve(view.model, resolver=view.resolver)
+    except viser_app.ViewerUnavailable as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
 # --- completion ------------------------------------------------------------
 
 
@@ -728,6 +867,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_example,
     _add_diff,
     _add_view,
+    _add_forge,
     _add_completion,
     _add_migrate,
     _add_lint,

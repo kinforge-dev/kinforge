@@ -72,6 +72,90 @@
         }
       }
     },
+    "repeats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "count",
+          "spacing"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "count": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "param"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "param": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "spacing": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/definitions/number_or_reference"
+            }
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "joints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "type",
+                "parent",
+                "child"
+              ]
+            }
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "assembly": {
       "type": "object",
       "required": [
@@ -220,6 +304,31 @@
               "default": {
                 "type": "boolean"
               }
+            }
+          }
+        }
+      ]
+    },
+    "number_or_reference": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "object",
+          "required": [
+            "param"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "param": {
+              "type": "string"
+            },
+            "scale": {
+              "type": "number"
+            },
+            "offset": {
+              "type": "number"
             }
           }
         }

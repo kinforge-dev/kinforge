@@ -206,14 +206,13 @@ jobs:
       - name: Summarize versions and results
         if: always()
         run: |
-          {
-            echo "### Gazebo smoke"
-            echo '```'
-            gz sim --versions || true
-            dpkg -l gz-sim8-cli libgz-sim8 libgz-sim8-plugins libgz-physics7-dartsim python3-gz-transport13 python3-gz-msgs10 | tail -n +6 | awk '{print $2, $3}'
-            tail -n 30 "$RUNNER_TEMP/gazebo-pytest.txt" || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          dpkg-query -W -f='${Package} ${Version}\n' \
+            gz-sim8-cli libgz-sim8 libgz-sim8-plugins libgz-physics7-dartsim \
+            python3-gz-transport13 python3-gz-msgs10 'libsdformat*' \
+            2>/dev/null | grep -v '^libsdformat[0-9]*-dev' > "$RUNNER_TEMP/versions.txt" || true
+          python3 scripts/gazebo_summary.py "$RUNNER_TEMP/gazebo-junit.xml" \
+            --versions "$RUNNER_TEMP/versions.txt" >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; gz sim --versions || true; tail -n 30 "$RUNNER_TEMP/gazebo-pytest.txt" || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload server logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -273,9 +272,10 @@ jobs:
           test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
 
   notebooks:
-    # Advisory: needs the optional notebooks extra and, for the UR5e notebook,
-    # network access to GitHub. The notebook reports itself as skipped (and the
-    # job still passes) when the download is unavailable.
+    # Required. Notebooks 01 and 03 need no network. Notebook 02 downloads
+    # Universal Robots' description and reports itself as skipped (the job still
+    # passes) when the download is unavailable, so a network outage does not
+    # block merging, but a real error in any notebook does.
     name: Notebooks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -368,7 +368,7 @@ jobs:
 
   required:
     name: Required checks
-    needs: [test, quality, package, security, changelog]
+    needs: [test, quality, package, security, changelog, notebooks]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -380,8 +380,9 @@ jobs:
           PACKAGE: ${{ needs.package.result }}
           SECURITY: ${{ needs.security.result }}
           CHANGELOG: ${{ needs.changelog.result }}
+          NOTEBOOKS: ${{ needs.notebooks.result }}
         run: |
           # The changelog job runs on pull requests only, so it is skipped
           # on pushes and schedules; every other job must succeed.
-          test "$TEST,$QUALITY,$PACKAGE,$SECURITY" = 'success,success,success,success'
+          test "$TEST,$QUALITY,$PACKAGE,$SECURITY,$NOTEBOOKS" = 'success,success,success,success,success'
           case "$CHANGELOG" in success|skipped) ;; *) echo "changelog: $CHANGELOG"; exit 1 ;; esac

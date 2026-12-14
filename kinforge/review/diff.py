@@ -409,6 +409,26 @@ def _compare_parameters(c: _Compare, b: Any, h: Any) -> None:
         c.value(("parameters", name), before.get(name), after.get(name), unit, tol)
 
 
+def _compare_repeat(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("repeat", "count"), getattr(b, "count", None), getattr(h, "count", None))
+    for axis, name in enumerate("xyz"):
+        c.value(
+            ("repeat", "spacing", name),
+            b.spacing[axis] if b is not None else None,
+            h.spacing[axis] if h is not None else None,
+            "m",
+            c.tol.length,
+        )
+
+
+def _compare_attach(c: _Compare, b: Any, h: Any) -> None:
+    c.value(
+        ("attach", "parent"), getattr(b, "parent", None), getattr(h, "parent", None)
+    )
+    c.value(("attach", "port"), getattr(b, "port", None), getattr(h, "port", None))
+    c.pose(("attach", "mate"), getattr(b, "mate", None), getattr(h, "mate", None))
+
+
 def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.value(("assembly",), b.assembly, h.assembly)
     c.value(
@@ -417,6 +437,8 @@ def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     _compare_parameters(c, b, h)
     c.value(("namespace",), b.namespace, h.namespace)
     c.pose(("pose",), b.pose, h.pose)
+    _compare_repeat(c, getattr(b, "repeat", None), getattr(h, "repeat", None))
+    _compare_attach(c, getattr(b, "attach", None), getattr(h, "attach", None))
     before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
     after = dict(getattr(h, "initial_joints", {}))
     assert c.base is not None and c.head is not None
