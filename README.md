@@ -139,7 +139,24 @@ kinforge diff /tmp/base.urdf robot.urdf
 
 A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
 its unit, and a changed joint origin lists the links it moves. URDF content that
-Kinforge does not read (`<gazebo>`, `<transmission>`, effort and velocity, and so
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<dynamics>`, and so
+on) is listed as coverage: when either file has some and no change matched, the
+exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
+changes were found. Add `--allow-partial` for files with `continuous` joints.
+
+## Compare two URDF revisions
+
+`kinforge diff` also compares native URDF files, by link and joint name, without a
+Kinforge migration. Take the previous revision from Git and compare:
+
+```bash
+git show HEAD~1:robot.urdf > /tmp/base.urdf
+kinforge diff /tmp/base.urdf robot.urdf
+```
+
+A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
+its unit, and a changed joint origin lists the links it moves. URDF content that
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<mimic>`, and so
 on) is listed as coverage: when either file has some and no change matched, the
 exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
 changes were found. Add `--allow-partial` for files with `continuous` joints.

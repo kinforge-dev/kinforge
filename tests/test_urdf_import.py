@@ -44,12 +44,10 @@ def test_fixture_coverage_report_is_exact():
     assert [(d.code, d.severity, d.pointer) for d in result.coverage] == [
         ("KF104", "warning", "/robot/gazebo"),
         ("KF104", "warning", "/robot/joint[1]/dynamics"),
-        ("KF104", "warning", "/robot/joint[1]/limit/@effort"),
-        ("KF104", "warning", "/robot/joint[1]/limit/@velocity"),
         ("KF104", "warning", "/robot/joint[2]/@type"),
         ("KF104", "warning", "/robot/joint[2]/mimic"),
     ]
-    assert "continuous" in result.coverage[4].message
+    assert "continuous" in result.coverage[2].message
     # the inertia tensor and its origin are read, not dropped
     base = result.model.bodies["base"]
     assert base.inertial is not None and base.inertial.com.xyz == (0.0, 0.0, 0.05)
@@ -95,7 +93,7 @@ def test_supported_joint_types_need_no_flag():
 def test_inspect_reads_a_urdf_and_matches_the_json_source():
     urdf = kinforge("inspect", GOLDEN / "simple_arm.urdf", "--format", "json")
     assert urdf.returncode == 0
-    assert "KF104" in urdf.stderr and "KF104" not in urdf.stdout
+    assert "KF104" not in urdf.stdout  # effort and velocity are read: no warning
     data = json.loads(urdf.stdout)
     assert data["counts"] == {"bodies": 2, "frames": 1, "instances": 1, "joints": 1}
     source = json.loads(
@@ -145,7 +143,7 @@ def test_inspect_refuses_a_partial_urdf_unless_asked():
     assert allowed.returncode == 0
     data = json.loads(allowed.stdout)  # stdout is the report and nothing else
     assert data["counts"]["joints"] == 2
-    assert allowed.stderr.count("KF104") == 6  # the whole coverage report is visible
+    assert allowed.stderr.count("KF104") == 4  # the whole coverage report is visible
 
 
 @pytest.mark.parametrize(
@@ -191,7 +189,7 @@ def test_the_viewer_loader_still_takes_a_continuous_joint_but_not_several_roots(
     from kinforge.viewer.inputs import load_urdf
 
     view = load_urdf(FIXTURE, {})
-    assert view.skipped == 6 and "spin" in view.model.joints
+    assert view.skipped == 4 and "spin" in view.model.joints
     two = tmp_path / "two.urdf"
     two.write_text('<robot name="r"><link name="a"/><link name="b"/></robot>')
     with pytest.raises(SchemaValidationError, match=r"roots \['a', 'b'\]"):

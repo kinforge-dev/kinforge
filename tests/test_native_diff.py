@@ -72,16 +72,42 @@ def test_an_unread_extension_on_one_side_gives_a_distinct_status():
     assert data["diff"]["equivalent"] is None
 
 
+def test_two_identical_exported_urdfs_exit_zero():
+    # The exporter writes effort and velocity and the reader reads them, so an
+    # exported file is fully covered and an unchanged pair is a clean pass.
+    r = kinforge(GOLDEN, GOLDEN)
+    assert (r.returncode, r.stderr) == (0, "")
+    assert "No changes." in r.stdout and "coverage" not in r.stdout
+    industrial = ROOT / "tests/golden/industrial_arm.urdf"
+    assert kinforge(industrial, industrial).returncode == 0
+
+
 def test_changes_still_win_over_partial_coverage_and_the_report_shows_both():
-    r = kinforge(GOLDEN, GOLDEN)  # exported URDF: effort and velocity are not read
-    assert r.returncode == 7 and "coverage: base partial" in r.stdout
     r = kinforge(GAZEBO, LIMIT)
     assert r.returncode == 4 and "coverage: base partial" in r.stdout
+
+
+def test_an_effort_or_velocity_edit_is_a_direct_change_with_units(tmp_path):
+    head = tmp_path / "head.urdf"
+    head.write_text(
+        GOLDEN.read_text(encoding="utf-8").replace('effort="1.0"', 'effort="9.0"'),
+        encoding="utf-8",
+    )
+    data = report(kinforge(GOLDEN, head, "--format", "json"))
+    (change,) = data["diff"]["changes"]
+    assert (change["field"], change["before"], change["after"], change["unit"]) == (
+        "limits/effort",
+        1.0,
+        9.0,
+        "N*m",
+    )
+    assert data["diff"]["units"]["N*m"] == "newton metre"
 
 
 def test_fail_on_selects_changes_but_partial_coverage_still_reports_7():
     assert kinforge(BASE, LIMIT, "--fail-on", "derived").returncode == 0
     assert kinforge(GAZEBO, GAZEBO, "--fail-on", "derived").returncode == 7
+    assert kinforge(GOLDEN, GOLDEN, "--fail-on", "derived").returncode == 0
 
 
 def test_origin_change_moves_the_child_links_and_names_the_cause():
