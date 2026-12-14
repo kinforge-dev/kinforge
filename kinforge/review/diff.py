@@ -21,6 +21,13 @@ from kinforge.parser.models_v0 import DocumentV0
 
 FORMAT = "kinforge.diff/1"
 UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
+# Declared in a report only when one of its changes uses them (schema 1.1 limits).
+EXTRA_UNITS = {
+    "N": "newton",
+    "N*m": "newton metre",
+    "m/s": "metre per second",
+    "rad/s": "radian per second",
+}
 
 Side = Literal["base", "head"]
 Op = Literal["add", "remove", "change"]
@@ -72,7 +79,14 @@ class DiffResult:
     def _json_payload(self) -> dict[str, Any]:
         return {
             "format": FORMAT,
-            "units": UNITS,
+            "units": {
+                **UNITS,
+                **{
+                    unit: EXTRA_UNITS[unit]
+                    for unit in sorted({c.unit for c in self.changes if c.unit})
+                    if unit in EXTRA_UNITS
+                },
+            },
             "tolerance": {
                 "angle": self.tolerance.angle,
                 "length": self.tolerance.length,
@@ -303,6 +317,10 @@ class _Compare:
         self.value((*path, "length"), before.length, after.length, "m", length)
         self.value((*path, "uri"), before.uri, after.uri)
         self.vector((*path, "scale"), before.scale, after.scale)
+        before_origin = getattr(before, "origin", None)
+        after_origin = getattr(after, "origin", None)
+        if before_origin is not None or after_origin is not None:
+            self.pose((*path, "origin"), before_origin, after_origin)
 
 
 def _compare_body(c: _Compare, b: Any, h: Any) -> None:
@@ -326,6 +344,14 @@ def _compare_joint(c: _Compare, b: Any, h: Any, *, euclidean: bool = False) -> N
         before = getattr(b.limits, bound) if b.limits else None
         after = getattr(h.limits, bound) if h.limits else None
         c.value(("limits", bound), before, after, unit, tol)
+    rotary = h.type != "prismatic"
+    for name, unit in (
+        ("effort", "N*m" if rotary else "N"),
+        ("velocity", "rad/s" if rotary else "m/s"),
+    ):
+        before = getattr(b.limits, name, None) if b.limits else None
+        after = getattr(h.limits, name, None) if h.limits else None
+        c.value(("limits", name), before, after, unit, 1e-9)
 
 
 def _compare_frame(c: _Compare, b: Any, h: Any) -> None:

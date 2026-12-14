@@ -29,7 +29,7 @@ filenames as strings, including relative paths and `package://` URIs.
 | `<inertial>` with a mass but no `<inertia>` | Mass only, with a `KF104` warning at the `<inertial>` |
 | Visual and collision | First geometry in the first visual and collision, with box, cylinder, sphere, and mesh support |
 | Joint origin | Parent-relative XYZ and roll, pitch, yaw. Omitted components behave as identity |
-| Revolute and prismatic joints | Joint axis and optional lower and upper position limits. The default axis is +X |
+| Revolute and prismatic joints | Joint axis and optional lower and upper position limits, plus the `effort` and `velocity` of `<limit>` when present (read into `JointLimits`, not reported). The default axis is +X |
 | Continuous joint | `KF104` error at the joint's `type` attribute. With `allow_partial=True`: a revolute joint with no position limits and a `KF104` warning |
 | Fixed joint | Fixed connection |
 | Bare leaf link and matching `<link>__fixed` joint | Frame attached to the joint's parent, following Kinforge's exporter convention |
@@ -51,8 +51,15 @@ Link, joint and robot names containing `::`, or with leading or trailing
 whitespace, raise `KF204`. A `/` is allowed because Kinforge's own URDF
 export qualifies instance members with it (`robot1/base`).
 
-Warnings use `KF104` with an XML location. They cover extra geometry,
-geometry origins other than Kinforge's own placement rule (a cylinder centred `length / 2` along +Z, everything else at the link origin), effort and velocity limits,
+A visual or collision `<origin>` is kept as `Geometry.origin`, except when it is
+exactly Kinforge's own placement rule (a cylinder centred `length / 2` along +Z,
+everything else at the link origin), which a geometry with no origin already
+gets. URDF centres every primitive, so a cylinder with no `<origin>` is stored
+with an identity origin rather than the rule. Kinforge's URDF and SDF exports
+write the origin back, so a URDF read and exported again places every geometry
+where it was.
+
+Warnings use `KF104` with an XML location. They cover extra geometry
 and extensions such as `transmission`, `gazebo`, `mimic`,
 `safety_controller`, `calibration`, and `dynamics`. A warning on a skipped
 element covers its subtree. Warnings describe gaps in the analysis model,
@@ -66,7 +73,7 @@ result means nothing was changed or left out: a `continuous`, `floating` or
 `planar` joint, and several root links. Pass `allow_partial=True` (the
 `--allow-partial` flag of `kinforge inspect`) to import anyway; each case is then a
 `KF104` warning. Elements and attributes the reader skips (`mimic`, `dynamics`,
-`<gazebo>`, `<transmission>`, effort and velocity limits and so on) are always
+`<gazebo>`, `<transmission>` and so on) are always
 warnings. `tests/fixtures/urdf/partial_robot.urdf` has one of several of these, and
 `tests/test_urdf_import.py` pins its exact coverage report.
 

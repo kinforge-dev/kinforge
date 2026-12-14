@@ -1,4 +1,4 @@
-"""Schema 1.1: version 1.0 plus optional body ``inertial`` and instance ``static``."""
+"""Schema 1.1: version 1.0 plus optional body ``inertial``, geometry ``origin`` and instance ``static``."""
 
 from __future__ import annotations
 
@@ -20,7 +20,15 @@ from kinforge.errors import Diagnostic, pointer
 from kinforge.model.inertia import Inertial
 from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
-from kinforge.parser.models_v0 import Assembly, Body, ModelDef, Pose
+from kinforge.parser.models_v0 import (
+    Assembly,
+    Body,
+    Geometry,
+    Joint,
+    JointLimits,
+    ModelDef,
+    Pose,
+)
 from kinforge.parser.models_v1 import InstanceV1, reference_issues
 
 if TYPE_CHECKING:
@@ -71,12 +79,37 @@ class InertialV11(BaseModel):
         return self
 
 
+class GeometryV11(Geometry):
+    """A geometry that may say where it sits in its body (a URDF ``<origin>``)."""
+
+    origin: Optional[Pose] = None
+
+
 class BodyV11(Body):
     inertial: Optional[InertialV11] = None
+    visual: Optional[GeometryV11] = None
+    collision: Optional[GeometryV11] = None
+
+
+class JointLimitsV11(JointLimits):
+    """Position bounds plus optional effort (N·m or N) and velocity (rad/s or m/s)."""
+
+    # Strict: a string or boolean is never a limit, as the JSON schema says.
+    effort: Optional[float] = Field(
+        default=None, ge=0, strict=True, allow_inf_nan=False
+    )
+    velocity: Optional[float] = Field(
+        default=None, ge=0, strict=True, allow_inf_nan=False
+    )
+
+
+class JointV11(Joint):
+    limits: Optional[JointLimitsV11] = None
 
 
 class ModelDefV11(ModelDef):
     bodies: List[BodyV11]  # type: ignore[assignment]
+    joints: List[JointV11] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class ComponentRef(BaseModel):
