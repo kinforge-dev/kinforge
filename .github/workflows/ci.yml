@@ -119,13 +119,17 @@ jobs:
       - run: pre-commit run --all-files --show-diff-on-failure
       - name: Strict typing of the enforced set
         run: |
+          # pipefail: the step's status must be mypy's, not tee's, or this gate stops gating
+          set -o pipefail
           mkdir -p reports
           python -m mypy 2>&1 | tee reports/mypy-core.txt
       - name: Strict typing of the whole package (advisory)
         # Not enforced: cli.py and the exporters are outside the strict set. The
         # error count goes into the release report; the step never fails the job.
         continue-on-error: true
-        run: python -m mypy --strict kinforge 2>&1 | tee reports/mypy-whole.txt
+        run: |
+          set -o pipefail
+          python -m mypy --strict kinforge 2>&1 | tee reports/mypy-whole.txt
       - run: python -m unittest discover -s scripts
       - name: Check documentation links
         run: python scripts/check_links.py
@@ -133,6 +137,7 @@ jobs:
         run: python scripts/check_docs.py
       - name: Documentation and metrics
         run: |
+          set -o pipefail  # a radon failure must still fail the step
           test -s README.md && test -s examples/README.md
           {
             radon cc kinforge -a -s

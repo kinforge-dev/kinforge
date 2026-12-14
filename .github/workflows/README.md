@@ -84,8 +84,9 @@ measured value of the matrix, so a floor change is a deliberate, reviewed step. 
 3.14 and 3.15 rows differ because some code paths exist only on older interpreters.
 Strict typing of the whole package (`python -m mypy --strict kinforge`) is advisory:
 measured on macOS with Python 3.12 it reports 39 errors in 4 files (`cli.py` and the
-exporters are outside the strict set). The simulator, conformance and benchmark rows
-show `missing` until their jobs publish files.
+exporters are outside the strict set). The type-check and metric rows come from the `quality-reports` artifact, which no run
+has produced yet, so a report of that run is `INCOMPLETE`; the simulator, conformance and
+benchmark rows show `missing` until their jobs publish files.
 
 ### Release quality report
 
@@ -96,7 +97,8 @@ test, quality and simulator jobs, downloads what they uploaded and runs
 any measured row fails (a failed or errored test, a coverage floor not met on any Python
 version, a failing strict type check of the enforced set, a failed conformance case)
 whatever the coverage says, `INCOMPLETE` when nothing failed but the tests or coverage of a
-Python in the matrix are missing, and `PASS` otherwise. A job that did not run or upload
+Python in the matrix, or the enforced strict-typing result, are missing, and `PASS`
+otherwise. The expected Pythons are read from the `test` job's matrix in `ci.yml`. A job that did not run or upload
 shows as `missing`; it is never filled in from another run. The quality job uploads
 `mypy-core.txt`, `mypy-whole.txt` (the advisory whole-package run, which never fails the
 job) and `metrics.txt` (radon and line counts) as the `quality-reports` artifact.

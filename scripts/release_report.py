@@ -21,10 +21,12 @@ The verdict is ``FAIL`` when any measured row fails (a failed or errored test, a
 coverage floor not met on any Python version, a failing strict type check of the
 enforced set, a failed conformance case), whatever the coverage says, so a
 high-coverage run with a failing oracle stays red. It is ``INCOMPLETE`` when nothing
-failed but the tests or coverage of a Python version in the matrix are missing, and
-``PASS`` otherwise. Rows that are missing but not required (the advisory whole-package
-type check, simulator results, benchmarks) are listed as missing and do not change the
-verdict unless ``--require-conformance`` is given.
+failed but the tests or coverage of a Python version in the matrix, or the enforced
+strict-typing result, are missing, and ``PASS`` otherwise. Rows that are missing but not
+required (the advisory whole-package type check, complexity, simulator results, benchmarks)
+are listed as missing and do not change the verdict unless ``--require-conformance`` is given.
+The matrix is read from the ``test`` job in ``.github/workflows/ci.yml`` unless ``--python``
+is given.
 
 Coverage is shown per scope (the whole package, and the core: ``compiler``, ``model``
 and ``parser``) and per metric (statements, branches) as the lowest value over the
@@ -50,10 +52,38 @@ from check_coverage import (
     read_coverage,
 )
 
-DEFAULT_PYTHONS = ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
 # Proposed, not enforced: issue #63. They apply to statements and to branches alike.
 TARGETS = {"Whole package": 90, "Core": 95}
 MISSING = "missing"
+
+
+def matrix_pythons(workflow: Path = WORKFLOW) -> tuple[str, ...]:
+    """The Python versions of the ``test`` job's matrix in ``ci.yml``, or ``()`` if not found.
+
+    Reading them from the workflow keeps one list: a version added to or removed from
+    the matrix is expected, or no longer expected, by the report without an edit here.
+    """
+    if not workflow.is_file():
+        return ()
+    text = workflow.read_text(encoding="utf-8")
+    job = re.search(r"(?ms)^  test:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n)", text)
+    found = re.search(r"python:\s*\[([^\]]*)\]", job[1]) if job else None
+    if not found:
+        return ()
+    return tuple(v.strip().strip("\"'") for v in found[1].split(",") if v.strip())
+
+
+def discovered_pythons(artifacts: Path) -> tuple[str, ...]:
+    """Python versions that have a ``reports-<python>`` folder, in version order."""
+    names = [
+        p.name[len("reports-") :] for p in artifacts.glob("reports-*") if p.is_dir()
+    ]
+    return tuple(
+        sorted(
+            names, key=lambda v: [int(x) if x.isdigit() else 0 for x in v.split(".")]
+        )
+    )
 
 
 def percent(covered: int, total: int) -> float | None:
@@ -92,13 +122,15 @@ def metrics_result(path: Path) -> dict[str, object]:
         return {"status": MISSING}
     text = path.read_text(encoding="utf-8", errors="replace")
     average = re.search(r"Average complexity: ([A-F]) \(([\d.]+)\)", text)
-    lines = re.findall(r"^\s*(\d+) total\s*$", text, flags=re.MULTILINE)
+    lines = re.findall(
+        r"^\s*(\d+) total\s*$", text, flags=re.MULTILINE
+    )  # xargs may split wc
     if not average and not lines:
         return {"status": MISSING, "detail": "no radon or line-count output"}
     return {
         "status": "recorded",
         "complexity": f"{average[1]} ({average[2]})" if average else None,
-        "python_lines": int(lines[-1]) if lines else None,
+        "python_lines": sum(int(n) for n in lines) if lines else None,
     }
 
 
@@ -205,6 +237,11 @@ def build(artifacts: Path, pythons: tuple[str, ...], require_conformance: bool) 
         failing.append("strict type check of the enforced set")
     if evidence["conformance"]["status"] == "FAIL":
         failing.append("conformance results")
+    if evidence["mypy_core_strict"]["status"] == MISSING:
+        # The enforced strict-typing result is required evidence, like the coverage.
+        missing.append(
+            "strict typing of the enforced set (quality-reports/mypy-core.txt)"
+        )
     if require_conformance and evidence["conformance"]["status"] == MISSING:
         missing.append("conformance results")
     verdict = "FAIL" if failing else "INCOMPLETE" if missing else "PASS"
@@ -318,12 +355,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=Path("."))
     parser.add_argument(
         "--python",
-        default=",".join(DEFAULT_PYTHONS),
-        help="the Python versions of the test matrix",
+        help="the Python versions of the test matrix; default: the matrix of the test job "
+        "in .github/workflows/ci.yml, else the reports-<python> folders found",
     )
     parser.add_argument("--require-conformance", action="store_true")
     args = parser.parse_args(argv)
-    pythons = tuple(p for p in args.python.split(",") if p)
+    pythons = (
+        tuple(p for p in args.python.split(",") if p)
+        if args.python
+        else matrix_pythons() or discovered_pythons(args.artifacts)
+    )
     report = build(args.artifacts, pythons, args.require_conformance)
     text = render(report)
     args.out_dir.mkdir(parents=True, exist_ok=True)

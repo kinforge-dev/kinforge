@@ -76,10 +76,23 @@ class ReportTests(unittest.TestCase):
         if xml is not None:
             (folder / "tests.xml").write_text(xml)
 
+    def typing(
+        self, text: str | None = "Success: no issues found in 63 source files\n"
+    ) -> None:
+        """Write (or remove, with None) the enforced strict-typing output."""
+        quality = self.artifacts / "quality-reports"
+        quality.mkdir(exist_ok=True)
+        path = quality / "mypy-core.txt"
+        if text is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(text)
+
     def all_good(self) -> None:
-        """Every matrix entry measured and above every floor."""
+        """Every matrix entry measured, above every floor, and the enforced typing clean."""
         for python in PYTHONS:
             self.add(python, coverage(), junit())
+        self.typing()
 
     def build(self, **kwargs) -> dict:
         """Build the report for the two-version matrix."""
@@ -353,3 +366,67 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Floor (enforced) | Target (proposed)", text)
         self.assertIn("is not a pass and is never filled in from another run", text)
         self.assertIn("| Benchmarks | missing |", text)
+
+    def test_a_missing_enforced_typing_result_makes_the_verdict_incomplete(
+        self,
+    ) -> None:
+        """No quality-reports artifact at all is not a pass; a failure still outranks it."""
+        for python in PYTHONS:
+            self.add(python, coverage(), junit())  # tests and coverage are fine
+        report = self.build()
+        self.assertEqual(report["verdict"], "INCOMPLETE")
+        self.assertIn(
+            "strict typing of the enforced set (quality-reports/mypy-core.txt)",
+            report["missing"],
+        )
+        self.typing("Success: no issues found in 63 source files\n")
+        self.assertEqual(self.build()["verdict"], "PASS")
+        self.typing(None)
+        self.add("3.12", coverage(), junit(failures=1))
+        failing = self.build()
+        self.assertEqual(
+            failing["verdict"], "FAIL"
+        )  # a failed test outranks the missing evidence
+        self.assertTrue(failing["missing"])
+
+    def test_the_metrics_line_total_sums_every_wc_total(self) -> None:
+        """xargs may split the file list and wc then prints several totals."""
+        self.all_good()
+        quality = self.artifacts / "quality-reports"
+        (quality / "metrics.txt").write_text("  100 total\n  50 total\n")
+        self.assertEqual(self.build()["evidence"]["metrics"]["python_lines"], 150)
+
+
+class MatrixTests(unittest.TestCase):
+    """The expected Python versions come from the test job of ci.yml."""
+
+    def setUp(self) -> None:
+        """Create a scratch folder."""
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+
+    def test_the_matrix_is_read_from_the_test_job_only(self) -> None:
+        """Another job's python list is not the matrix."""
+        workflow = self.dir / "ci.yml"
+        workflow.write_text(
+            "jobs:\n  test:\n    strategy:\n      matrix:\n"
+            '        python: ["3.11", "3.13"]\n  package:\n    strategy:\n      matrix:\n'
+            '        python: ["3.10", "3.15"]\n'
+        )
+        self.assertEqual(rr.matrix_pythons(workflow), ("3.11", "3.13"))
+
+    def test_the_repository_matrix_is_found(self) -> None:
+        """ci.yml of this checkout has one, and it holds more than one version."""
+        found = rr.matrix_pythons()
+        self.assertGreater(len(found), 1)
+        self.assertTrue(all(v.count(".") == 1 for v in found))
+
+    def test_a_missing_or_unreadable_workflow_falls_back_to_the_folders(self) -> None:
+        """No workflow: no expectation, so the versions found are the ones reported."""
+        self.assertEqual(rr.matrix_pythons(self.dir / "absent.yml"), ())
+        (self.dir / "ci.yml").write_text("jobs: {}\n")
+        self.assertEqual(rr.matrix_pythons(self.dir / "ci.yml"), ())
+        for name in ("reports-3.9", "reports-3.12", "reports-3.10", "quality-reports"):
+            (self.dir / name).mkdir()
+        self.assertEqual(rr.discovered_pythons(self.dir), ("3.9", "3.10", "3.12"))
