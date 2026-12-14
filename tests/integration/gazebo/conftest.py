@@ -51,17 +51,45 @@ def record_conformance(
     angle: float,
     tol_translation: float,
     tol_angle: float,
+    measured: str,
 ) -> None:
-    """Remember a case's largest pose errors; the status follows from the tolerances."""
-    ok = translation <= tol_translation and angle <= tol_angle
+    """Remember what a test measured. The test's own assertions decide pass or fail.
+
+    The case reads ``passed`` unless a test that uses it fails later; the hook
+    below then turns it into ``failed`` with the reason.
+    """
+    previous = CONFORMANCE.get(case, {})
     CONFORMANCE[case] = {
-        "status": "passed" if ok else "failed",
+        "status": previous.get("status", "passed"),
         "translation_error_m": translation,
         "angle_error_rad": angle,
         "tolerance_translation_m": tol_translation,
         "tolerance_angle_rad": tol_angle,
-        "detail": "" if ok else "a link pose is outside the tolerance",
+        "measured": measured,
+        "detail": previous.get("detail", ""),
     }
+
+
+# Tests that run the dual-arm world; a failure in one of them is a failure of the case,
+# even when it happened before anything was measured (a timeout, a missing plugin).
+DUAL_ARM_FIXTURES = {"session", "joint_session"}
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if not report.failed or not DUAL_ARM_FIXTURES & set(item.fixturenames):
+        return
+    lines = [line for line in report.longreprtext.splitlines() if line.strip()]
+    reason = (
+        f"{item.name} failed in {report.when}: {lines[-1] if lines else 'no detail'}"
+    )
+    entry = CONFORMANCE.setdefault("dual_arm", {})
+    entry["status"] = "failed"
+    entry["detail"] = "; ".join(filter(None, [str(entry.get("detail", "")), reason]))[
+        :600
+    ]
 
 
 def _versions() -> dict[str, str]:

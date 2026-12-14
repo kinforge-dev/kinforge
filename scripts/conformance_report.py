@@ -98,6 +98,7 @@ def load_report(path: Path, manifest: dict[str, Any]) -> dict[str, Any]:
             ),
             "tolerance_angle_rad": _number(entry.get("tolerance_angle_rad"), where),
             "detail": str(entry.get("detail", "")),
+            "measured": str(entry.get("measured", "")),
         }
     tools = {str(k): str(v) for k, v in data.get("tools", {}).items()}
     return {"target": data["target"], "tools": tools, "cases": cases}
@@ -191,6 +192,21 @@ def tools(reports: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def how_measured(manifest: dict[str, Any], reports: dict[str, Any]) -> str:
+    """Which instant or states each result was taken at, and why a case failed."""
+    lines = []
+    for case in manifest["cases"]:
+        for target in TARGETS:
+            out = result(case, target, reports)
+            if out["status"] == "untested" or out["status"] == "unsupported":
+                continue
+            parts = [out.get("measured") or "not stated"]
+            if out.get("detail"):
+                parts.append(f"detail: {out['detail']}")
+            lines.append(f"- {case['id']} on {target}: " + "; ".join(parts))
+    return "\n".join(lines) or "No results."
+
+
 def exclusions(manifest: dict[str, Any]) -> str:
     """Every documented difference between the targets, with its rationale."""
     lines = ["| Case | Target | Feature | Rationale |", "| --- | --- | --- | --- |"]
@@ -209,6 +225,7 @@ def render(manifest: dict[str, Any], reports: dict[str, Any]) -> str:
         "tools": tools(reports),
         "table": table(manifest, reports),
         "chart": chart(manifest, reports),
+        "measured": how_measured(manifest, reports),
         "exclusions": exclusions(manifest),
     }.items():
         text = text.replace("{{" + key + "}}", value)

@@ -50,6 +50,25 @@ def _tool_versions() -> dict[str, str]:
     return versions
 
 
+FAILED_CASES: dict[str, str] = {}  # manifest case -> why a test of it failed
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):  # type: ignore[no-untyped-def]
+    """A failure while setting up or running a test of a case fails the case,
+    even when it happened before anything was measured."""
+    outcome = yield
+    report = outcome.get_result()
+    params = getattr(getattr(item, "callspec", None), "params", {})
+    case = CONFORMANCE_CASES.get(str(params.get("name")))
+    if report.failed and case is not None:
+        lines = [line for line in report.longreprtext.splitlines() if line.strip()]
+        reason = f"{item.name} failed in {report.when}: {lines[-1] if lines else 'no detail'}"
+        FAILED_CASES[case] = "; ".join(
+            filter(None, [FAILED_CASES.get(case, ""), reason])
+        )[:600]
+
+
 def write_conformance_report(path: Path) -> None:
     """One entry per manifest case that produced rows; a case with none is absent."""
     cases: dict[str, dict[str, object]] = {}
@@ -88,6 +107,19 @@ def write_conformance_report(path: Path) -> None:
             "tolerance_angle_rad": ros_harness.TOL_ANGLE,
             "detail": "; ".join(dict.fromkeys(details)),
         }
+    for case, reason in FAILED_CASES.items():
+        entry = cases.setdefault(
+            case, {"translation_error_m": None, "angle_error_rad": None}
+        )
+        entry["status"] = "failed"
+        entry["detail"] = "; ".join(
+            filter(None, [str(entry.get("detail", "")), reason])
+        )
+    for entry in cases.values():
+        entry["measured"] = (
+            "Pinocchio link poses of the exported URDF against forward_kinematics, "
+            "in the zero, default and joint-limit states"
+        )
     report = {"version": 1, "target": "urdf", "tools": _tool_versions(), "cases": cases}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(

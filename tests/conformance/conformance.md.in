@@ -51,6 +51,10 @@ drawn.
 {{chart}}
 ```
 
+## How each result was measured
+
+{{measured}}
+
 ## Differences between the targets
 
 {{exclusions}}

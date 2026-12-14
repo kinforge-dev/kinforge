@@ -60,6 +60,13 @@ dual_arm        sdf  [........................]   0.000% of 5e-02 m
 dual_arm        urdf [........................]   0.000% of 1e-09 m
 ```
 
+## How each result was measured
+
+- industrial_arm on urdf: not stated
+- mixed_chain on urdf: not stated
+- dual_arm on sdf: not stated
+- dual_arm on urdf: not stated
+
 ## Differences between the targets
 
 | Case | Target | Feature | Rationale |

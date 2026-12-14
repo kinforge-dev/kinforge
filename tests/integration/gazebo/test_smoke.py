@@ -123,7 +123,15 @@ def test_dual_arm_links_match_forward_kinematics_after_one_step(
         angle_between(got[key].rotation, expected.rotation)
         for key, expected in want.items()
     )
-    record_conformance("dual_arm", translation, angle, allowed, FIRST_STEP_TOLERANCE)
+    record_conformance(
+        "dual_arm",
+        translation,
+        angle,
+        allowed,
+        FIRST_STEP_TOLERANCE,
+        f"pose stream after 1 step, simulation time {elapsed:.3f} s "
+        f"(iteration {stats.iterations})",
+    )
     for key, expected in want.items():
         assert got[key].translation == pytest.approx(
             expected.translation, abs=allowed
