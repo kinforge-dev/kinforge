@@ -5,6 +5,7 @@ from typing import Callable, Optional, Union
 
 from pydantic import ValidationError
 
+from kinforge.compiler.attachments import attachment_issues, resolve_attachments
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import _compile
 from kinforge.compiler.components import (
@@ -46,7 +47,14 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
         inst for inst in v0_like.get("instances", []) if inst.get("component") is None
     ]
     for inst in v0_like["instances"]:
-        for key in ("initial_joints", "static", "component", "parameters", "repeat"):
+        for key in (
+            "initial_joints",
+            "static",
+            "component",
+            "parameters",
+            "repeat",
+            "attach",
+        ):
             inst.pop(key, None)
 
     try:
@@ -59,9 +67,12 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     if isinstance(doc, DocumentV11) and any(i.component for i in doc.instances):
         lowered = lower_placements(doc)
     if isinstance(doc, DocumentV11) and any(
-        i.component or i.repeat for i in doc.instances
+        i.component or i.repeat or i.attach for i in doc.instances
     ):
         placed = expand_placements(doc, _sizer(doc, lowered))
+        problems = attachment_issues(placed)
+        if problems:
+            raise CompileError(diagnostics=tuple(problems))
         placements = [
             models_v0.Instance(
                 name=item.instance.name,
@@ -96,6 +107,15 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     if isinstance(doc, DocumentV11):
         compiled.version = doc.version
         _lower_v11(compiled, doc, lowered, placed)
+        resolve_attachments(
+            compiled,
+            placed,
+            {
+                item.instance.name: lowered[synthetic_key(item.authored)].ports
+                for item in placed
+                if item.authored.component
+            },
+        )
     return compiled
 
 
