@@ -24,7 +24,11 @@ MANIFEST = {
             "state": "zero",
             "targets": {"sdf": {}, "urdf": {"unsupported": "no static flag in URDF"}},
             "exclusions": [
-                {"target": "urdf", "feature": "static placement", "reason": "no equivalent"}
+                {
+                    "target": "urdf",
+                    "feature": "static placement",
+                    "reason": "no equivalent",
+                }
             ],
         },
     ],
@@ -67,7 +71,9 @@ class ReportTests(TestCase):
         """With no files every case on every target is untested or unsupported."""
         text = self.render()
         self.assertIn("| arm | `examples/arm.json` | untested | untested |", text)
-        self.assertIn("| pedestal | `examples/pedestal.json` | untested | unsupported |", text)
+        self.assertIn(
+            "| pedestal | `examples/pedestal.json` | untested | unsupported |", text
+        )
         rows = [line for line in text.splitlines() if line.startswith("| arm |")]
         self.assertNotIn("passed", rows[0])
         self.assertIn("no report (untested)", text)
@@ -81,7 +87,9 @@ class ReportTests(TestCase):
         self.assertIn("passed (5.0e-10 m, 1.0e-12 rad)", text)
         self.assertIn("failed (3.0e-09 m, 1.0e-12 rad)", text)
         self.assertIn("pinocchio 4.1.0", text)
-        self.assertIn("arm             urdf [############............]  50.000% of 1e-09 m", text)
+        self.assertIn(
+            "arm             urdf [############............]  50.000% of 1e-09 m", text
+        )
         self.assertIn("EXCEEDS", text)
 
     def test_skipped_is_not_counted_as_measured(self) -> None:
@@ -93,7 +101,9 @@ class ReportTests(TestCase):
 
     def test_exclusions_are_listed_with_their_rationale(self) -> None:
         """Every documented difference appears in its own table."""
-        self.assertIn("| pedestal | urdf | static placement | no equivalent |", self.render())
+        self.assertIn(
+            "| pedestal | urdf | static placement | no equivalent |", self.render()
+        )
 
     def test_bad_reports_are_errors_that_name_the_file(self) -> None:
         """Unknown case, bad status, bad number, bad JSON and wrong version."""
