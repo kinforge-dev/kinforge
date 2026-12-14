@@ -21,6 +21,8 @@ The number of diagnostics one error keeps is the constant `kinforge.errors.MAX_D
 | `max_int_digits` | 4300 | Digits of one integer literal | While parsing, before the integer is built | `KF101` |
 | `max_array_items` | 100 000 | Items in one array, at the pointer of that array | After parsing | `KF101` |
 | `max_instances` | 10 000 | Placements, after `repeat` and components have expanded | Before any placement is instantiated | `KF313` |
+| `max_instances` | 10 000 | `<include>` elements in one SDF read (external models, `kinforge diff` on SDF), nested ones included; a file is parsed once however often it is included | While reading | `KF117` |
+| `max_total_bytes` | 64 MiB | Bytes of distinct SDF files read for one document | While reading | `KF117` |
 | `max_entities` | 1 000 000 | Bodies, joints and frames the placements would create | Before any placement is instantiated | `KF313` |
 
 A limit is the largest accepted value: a file of exactly `max_input_bytes` loads,

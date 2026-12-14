@@ -213,6 +213,24 @@ on) is listed as coverage: when either file has some and no change matched, the
 exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
 changes were found. Add `--allow-partial` for files with `continuous` joints.
 
+## Compare two SDF revisions
+
+`kinforge diff` also compares two `.sdf` files (a world, or one model) as placed models,
+without importing them:
+
+```bash
+git show HEAD~1:world.sdf > /tmp/base.sdf   # includes resolve next to the file
+kinforge diff /tmp/base.sdf world.sdf
+```
+
+Models and `<include>`s are matched by name. A moved model is a direct edit with its
+unit; links, joints and frames that appear or disappear are listed. What is inside a
+model is **not** read: if the included file or an inline model changes, the report has
+one `opaque-content` record with the two digests and no invented detail. An include
+that cannot be followed (missing, remote, outside the file's directory) leaves the
+comparison partial: with no other change the exit status is 7, not 0. Status 4 means
+changes were found. See [build outputs](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md#comparing-sdf-files).
+
 ## Command line
 
 Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to print full tracebacks on internal errors. Results are written to stdout; progress and error messages go to stderr.

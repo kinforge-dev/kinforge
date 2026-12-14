@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<sdf version="1.8">
+  <world name="cell">
+    <light name="sun" type="directional"><direction>0 0 -1</direction></light>
+    <include>
+      <uri>https://fuel.example.org/models/crate</uri>
+      <name>crate</name>
+      <pose>1 0 0.25 0 0 0</pose>
+    </include>
+    <model name="marker">
+      <pose>0 0 1 0 0 0</pose>
+      <link name="post"><visual name="v"><geometry><box><size>0.1 0.1 1</size></box></geometry></visual></link>
+    </model>
+  </world>
+</sdf>

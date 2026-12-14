@@ -96,6 +96,27 @@ Kinforge does not claim an SDF import. The `sdformat-conformance` CI job checks 
 libsdformat accepts the generated world and places an included model at the pose given
 (advisory).
 
+## Comparing SDF files
+
+`kinforge diff base.sdf head.sdf` (or `--from sdf`) compares two native SDF files; both
+must be the same format. Each file is one `<model>` or one `<world>`. The comparison is
+read-only: it writes nothing unless `--out` names the report, and runs nothing.
+
+| What | How it is compared |
+| --- | --- |
+| Placements (`<include>`, inline `<model>`) | By name; added and removed are reported |
+| Pose | Six numbers, with units and the usual tolerances; a pose with `relative_to` or another form is compared as text |
+| `uri` and kind (include or inline) | As written |
+| Link, joint and frame names | Added and removed only |
+| Everything inside a placement | A digest (every file read for an include; the element's tags, attributes and trimmed text for an inline model, so whitespace and comments do not count, and without the model's own `<pose>`, which is compared as a pose). A different digest is one `opaque-content` change; no internal delta is invented |
+| World children that are not models (lights, physics, plugins, ...) | Each by a digest, keyed `tag[name]` (or `tag`, with an occurrence number when repeated): added, removed or `opaque-content` |
+| An include that cannot be followed | No digest: coverage is **partial** (`KF119`), and with no other change the exit status is 7 |
+
+Includes are followed only inside the file's own directory and with the same limits as
+`external_models`; see [schema](schema.md#external-sdf-models). The JSON report has
+`"format": "kinforge.native-sdf-diff/1"`, `"equivalent": true|false|null` and a
+`coverage` entry per side. No derived motion is computed for SDF files.
+
 ## URDF robots and conversion losses
 
 URDF describes one connected tree and has no world link, so Kinforge never

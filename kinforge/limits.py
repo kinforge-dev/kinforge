@@ -26,7 +26,10 @@ class Limits:
     max_array_items: int = 100_000
     """Items in one JSON array."""
     max_instances: int = 10_000
-    """Placements after ``repeat`` and components have expanded."""
+    """Placements after ``repeat`` and components have expanded; also the number of
+    ``<include>`` elements one SDF read may process, nested ones included."""
+    max_total_bytes: int = 64 * 1024 * 1024
+    """Bytes of distinct SDF files read for one document, an include read once."""
     max_entities: int = 1_000_000
     """Bodies, joints and frames in the compiled model, counted before it is built."""
 
