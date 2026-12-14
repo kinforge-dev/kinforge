@@ -1,0 +1,101 @@
+{
+  "version": "1.0",
+  "model": {
+    "bodies": [
+      {
+        "name": "pedestal",
+        "mass": 10.0,
+        "collision": {
+          "type": "box",
+          "size": [
+            1,
+            1,
+            1
+          ]
+        },
+        "visual": {
+          "type": "box",
+          "size": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "name": "conveyor",
+        "mass": 20.0,
+        "collision": {
+          "type": "box",
+          "size": [
+            1,
+            1,
+            1
+          ]
+        },
+        "visual": {
+          "type": "box",
+          "size": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    ],
+    "joints": [],
+    "frames": []
+  },
+  "assemblies": [
+    {
+      "name": "pedestal",
+      "root": "pedestal",
+      "bodies": [
+        "pedestal"
+      ],
+      "joints": []
+    },
+    {
+      "name": "conveyor",
+      "root": "conveyor",
+      "bodies": [
+        "conveyor"
+      ],
+      "joints": []
+    }
+  ],
+  "instances": [
+    {
+      "name": "pedestal",
+      "assembly": "pedestal",
+      "pose": {
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "conveyor",
+      "assembly": "conveyor",
+      "pose": {
+        "xyz": [
+          1.182,
+          0,
+          0
+        ],
+        "rpy": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}
