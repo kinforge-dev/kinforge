@@ -18,7 +18,10 @@ JSON pointers follow RFC 6901. The empty string identifies the root. Encode
 Records sort lexicographically by encoded pointer, code, message, related
 pointers, remedy and severity. Templates retain their source paths in
 `/model` during v1 conversion. Per-placement errors point into `/instances`.
-URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
+A pointer into a component file (schema 1.1) is written
+`<path relative to the document>#<RFC 6901 pointer>`, for example
+`parts/conveyor.component.json#/parameters/length`; pointers into the document
+itself are unchanged. URDF diagnostics use XML locations such as `/robot/joint[3]/dynamics` and
 `/robot/joint[3]/limit/@effort`, with one-based sibling indices.
 
 ## Codes
@@ -33,6 +36,15 @@ pointers in tooling because human messages and remedies can change.
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
 | KF105 | Unsupported migration target or unexpected change to model semantics during migration |
+| KF106 | Mesh path could not be resolved or the local file is missing or unreadable |
+| KF107 | Mesh path escapes the input directory |
+| KF108 | Absolute mesh path is non-relocatable |
+| KF109 | Mesh URI requires an external resolver or has an unsupported form |
+
+| KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
+| KF113 | `kinforge forge`: the mesh is not a closed solid (open, non-manifold, zero volume or an integrated inertia that is not physical), so its bounding box stands in for it in the mass properties (warning) |
+| KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
+| KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -41,6 +53,14 @@ pointers in tooling because human messages and remedies can change.
 | KF206 | An initial state references a joint outside the selected assembly |
 | KF207 | An unqualified local name matches members of more than one instance |
 | KF208 | An inspection query names an unknown member or sets an invalid joint state |
+| KF209 | A component placement or declaration is invalid: both or neither of `assembly` and `component`, `parameters` with an assembly, an undeclared or malformed `name@version`, or a duplicate declaration |
+| KF210 | A component file is missing or not a file, or components are declared and the document's directory is unknown |
+| KF211 | A component path is absolute, uses a scheme or backslash, escapes the document's directory, or the file's name or version differs from the pin |
+| KF212 | A placement sets a parameter the component does not declare |
+| KF213 | A parameter value has the wrong type (a fractional integer, a boolean or string for a number, a number for a boolean) |
+| KF214 | A parameter value or default is outside its declared bounds |
+| KF215 | A required parameter has no value and no default |
+| KF216 | A parameter declaration or a `{"param": ...}` reference is invalid: unit, bounds or type of a declaration, an undeclared parameter, a wrong kind for the position, or a malformed `scale` or `offset` |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
@@ -48,6 +68,7 @@ pointers in tooling because human messages and remedies can change.
 | KF305 | Declared root is absent or has an incoming joint |
 | KF306 | Declared root cannot reach every assembly member |
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
+| KF308 | A `repeat` count is not an integer from 1 to 1024, or the placements would generate more than 100000 bodies (or one component more than 100000 members); reported at the `count` before anything is generated |
 | KF401 | SDF requires an explicit instance |
 | KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
 | KF403 | URDF drops an instance pose |
@@ -55,17 +76,18 @@ pointers in tooling because human messages and remedies can change.
 | KF405 | Initial joint positions are written only to a sidecar file |
 | KF406 | A frame is lowered to a link and a fixed joint |
 | KF407 | A body without mass gets a target default |
-| KF408 | SDF shifts a cylinder or base box by half its extent |
+| KF408 | Retired: both exporters now place geometry by the same rule, so nothing reports it. The code is not reused |
 | KF409 | URDF writes effort and velocity defaults the source lacks |
 | KF410 | URDF has no limit element for a joint without limits |
 | KF411 | A mesh URI uses a scheme the target does not resolve |
 | KF412 | The instance selected for URDF export is unknown |
 | KF413 | URDF drops a static instance's static flag (warning) |
+| KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. A failed validation phase can stop subsequent phases.
 
-KF402 to KF411 and KF413 come from `kinforge.exporters.capabilities.preflight`. They are
+KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
@@ -87,7 +109,11 @@ constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 
 `kinforge.lint.run_rules(model, config)` evaluates a compiled model and
 returns a report with an evaluated rule count and sorted diagnostic findings.
-The `KFL5xx` range identifies optional lint diagnostics.
+The `KFL5xx` range is its own namespace for optional lint findings. It is
+separate from `KF1xx` to `KF4xx` on purpose: those codes are errors that no
+configuration can suppress, while `KFL` findings are advisories that a
+configuration can disable, re-grade or suppress. Match both families with
+`KF[L]?\d{3}`.
 
 | Code | Default severity | Meaning |
 | --- | --- | --- |
@@ -98,8 +124,21 @@ The `KFL5xx` range identifies optional lint diagnostics.
 | KFL504 | Warning | A body has no collision geometry |
 | KFL505 | Error | The child of a movable joint has zero mass |
 | KFL506 | Warning | A frame and a body in the same namespace differ only in case |
+| KFL507 | Warning | Mass over the collision (else visual) primitive volume gives a density outside `min_density` to `max_density`, default 50 to 25000 kg/m3. Meshes and massless bodies are skipped |
+| KFL508 | Warning | A box, sphere or cylinder has a scale other than (1, 1, 1); both exporters ignore it |
+| KFL509 | Warning | A mesh scale has a zero or negative component |
+| KFL510 | Warning | Visual and collision primitives on one body differ in axis-aligned extent by more than `max_extent_ratio`, default 1.5. Meshes are skipped because their bounds are unavailable |
+| KFL511 | Warning | A box, sphere or cylinder has an extent along a link axis below `min_dimension` (default 0.001 m) or above `max_dimension` (default 50 m), for example millimetres written as metres. Meshes are skipped |
+| KFL512 | Warning | A visual or collision mesh has no measurable bounds because Kinforge does not read mesh files: the density, extent and dimension checks cannot run on it |
+| KFL513 | Warning | A body with mass has no authored `inertial` (schema 1.1). **Off by default**: most documents carry mass alone, so enable it with `{"rules": {"KFL513": {"enabled": true}}}` |
 
-All six rules are enabled by default. A caller can pass an already parsed
+KFL500 to KFL512 are enabled by default; KFL513 is opt-in. Every finding states the measured value
+and the threshold it was compared with. KFL507, KFL510 and KFL511 take numeric
+`options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
+anything else in `options` is a `KF110` error. Intentional simplified proxies are
+the reason to use a scoped suppression with a `reason`. These rules measure the
+compiled model, where a primitive is centred on its link origin; they read no
+mesh file and ignore a geometry's `origin`. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml
@@ -115,7 +154,32 @@ selector = "left/base"
 reason = "This placement uses the SDF default mass."
 ```
 
-A selector can also use a finding's source pointer, flattened entity pointer,
+Run it from the command line with `kinforge lint FILE [--config FILE]
+[--format text|json] [--warnings-as-errors]`. The config file is the same
+mapping as JSON:
+
+```json
+{
+  "rules": {
+    "KFL501": {"severity": "error"},
+    "KFL504": {"enabled": false},
+    "KFL507": {"options": {"min_density": 100, "max_density": 9000}}
+  },
+  "suppressions": [
+    {"code": "KFL501", "selector": "left_arm", "reason": "Uses the SDF default mass"}
+  ]
+}
+```
+
+JSON output is `{"version": 1, "rules_evaluated": N, "findings": [...]}`, with
+findings in `Diagnostic` order. Exit 0 means no error-severity finding (or no
+finding at all with `--warnings-as-errors`), 1 means a remaining error or an
+invalid model or configuration (`KF110` for unknown rules and bad settings),
+2 a usage error and 3 an internal error. Compilation runs first, so
+`KF1xx` to `KF4xx` errors fail the command whatever the configuration says.
+
+Every suppression needs all three keys (`code`, `selector`, `reason`), and `options` goes inside the rule's own object. A selector can be an instance name, which covers everything that instance
+places, and can also use a finding's source pointer, flattened entity pointer,
 or placement pointer. A shared template pointer can match several placements.
 Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
 lint configuration.
@@ -128,6 +192,10 @@ lint configuration.
 | 1 | Invalid model or export failure (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
+| 4 | `kinforge diff` found changes that match `--fail-on` |
+| 5 | `kinforge test`: an assertion failed |
+| 6 | `kinforge test`: no test was collected, unless `--allow-empty` |
+| 7 | `kinforge diff` of URDF files: no change matched, but an input was only partly read |
 
 `kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
 on stdout (`[]` when valid); logs always go to stderr.

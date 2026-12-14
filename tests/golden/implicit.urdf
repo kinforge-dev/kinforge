@@ -1,2 +1,2 @@
 <?xml version='1.0' encoding='utf-8'?>
-<robot name="implicit"><link name="base"><inertial><mass value="1.0" /></inertial></link></robot>
+<robot name="implicit"><link name="base" /></robot>

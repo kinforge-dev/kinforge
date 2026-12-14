@@ -16,8 +16,7 @@ from typing import Literal
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.errors import Diagnostic, pointer, render_text
-from kinforge.model.body import Geometry
-from kinforge.utils.names import is_base_link, ns_join
+from kinforge.model.inertia import derive_uniform
 
 CAPABILITIES_VERSION = 1
 
@@ -150,12 +149,22 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Set a mass on the body.",
     ),
     _row(
-        "geometry-offset",
+        "unknown-inertia",
         "sdf",
-        _T,
-        "SDF shifts cylinders and base boxes along z by half their extent",
+        _A,
+        "A body with a mass but no inertia tensor is written with the mass alone, "
+        "so the simulator chooses the inertia",
+        "Give the body an inertial (schema 1.1).",
     ),
-    _row("geometry-offset", "urdf", _E, "Geometry is centered on its link"),
+    _row(
+        "unknown-inertia",
+        "urdf",
+        _A,
+        "urdfdom needs an inertia tensor with the mass, so a body with a mass but "
+        "no inertia tensor gets an approximate uniform-density tensor of its "
+        "single primitive geometry, or no inertial element at all",
+        "Give the body an inertial (schema 1.1).",
+    ),
     _row("limit-defaults", "sdf", _E, "Effort and velocity are not written"),
     _row(
         "limit-defaults",
@@ -250,23 +259,25 @@ def _frames(model: CompiledModel, target: Target) -> Iterable[_Item]:
 
 def _missing_mass(model: CompiledModel, target: Target) -> Iterable[_Item]:
     for key, body in model.bodies.items():
-        if body.mass is None:
+        if body.mass is None and body.inertial is None:
             yield _Item(pointer("bodies", key), f"body {key!r}")
 
 
-def _shifted(name: str, geom: Geometry) -> bool:
-    if geom.type == "cylinder":
-        return geom.length is not None
-    return geom.type == "box" and is_base_link(name) and geom.size is not None
-
-
-def _geometry_offset(model: CompiledModel, target: Target) -> Iterable[_Item]:
-    for name, inst in model.instances.items():
-        for local, key in model.members_for(name).bodies.items():
-            body = model.bodies[key]
-            link = ns_join(inst.namespace, local)
-            if any(g and _shifted(link, g) for g in (body.visual, body.collision)):
-                yield _Item(pointer("bodies", key), f"body {key!r}")
+def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
+    for key, body in model.bodies.items():
+        if body.inertial is not None or body.mass is None or not body.mass > 0:
+            continue
+        if target == "sdf":
+            yield _Item(
+                pointer("bodies", key), f"body {key!r}: only the mass is written"
+            )
+            continue
+        derived = derive_uniform(body)
+        if derived is None:
+            note = "no single primitive geometry, so no inertial element and the mass is dropped"
+        else:
+            note = f"uniform density over its {derived[1]}, centre of mass included"
+        yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
 def _limited(model: CompiledModel, has_limits: bool) -> Iterable[_Item]:
@@ -278,7 +289,19 @@ def _limited(model: CompiledModel, has_limits: bool) -> Iterable[_Item]:
 
 
 def _limit_defaults(model: CompiledModel, target: Target) -> Iterable[_Item]:
-    return _limited(model, True)
+    """Joints with limits whose effort or velocity the source does not give."""
+    for key, joint in model.joints.items():
+        if joint.type not in ("revolute", "prismatic") or joint.limits is None:
+            continue
+        missing = [
+            name
+            for name in ("effort", "velocity")
+            if getattr(joint.limits, name) is None
+        ]
+        if missing:
+            yield _Item(
+                pointer("joints", key), f"joint {key!r}: {' and '.join(missing)}"
+            )
 
 
 def _unlimited_joint(model: CompiledModel, target: Target) -> Iterable[_Item]:
@@ -306,11 +329,11 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "initial-joints": ("KF405", _initial_joints),
     "frames": ("KF406", _frames),
     "missing-mass": ("KF407", _missing_mass),
-    "geometry-offset": ("KF408", _geometry_offset),
     "limit-defaults": ("KF409", _limit_defaults),
     "unlimited-joint": ("KF410", _unlimited_joint),
     "mesh-uri": ("KF411", _mesh_uri),
     "instance-static": ("KF413", _instance_static),
+    "unknown-inertia": ("KF414", _unknown_inertia),
 }
 
 

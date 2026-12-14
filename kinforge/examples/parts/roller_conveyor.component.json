@@ -1,0 +1,53 @@
+{
+  "format": "kinforge.component/1",
+  "name": "roller_conveyor",
+  "version": "1",
+  "parameters": {
+    "length": { "type": "length", "unit": "m", "default": 2.0, "minimum": 0.5, "maximum": 10.0 },
+    "pitch": { "type": "length", "unit": "m", "default": 0.2, "minimum": 0.05, "maximum": 1.0 },
+    "rollers": { "type": "integer", "default": 8, "minimum": 1, "maximum": 64 }
+  },
+  "model": {
+    "bodies": [
+      {
+        "name": "frame",
+        "mass": 40.0,
+        "visual": { "type": "box", "size": [{ "param": "length" }, 0.4, 0.1] },
+        "collision": { "type": "box", "size": [{ "param": "length" }, 0.4, 0.1] }
+      }
+    ],
+    "joints": [],
+    "frames": [
+      { "name": "in_port", "attached_to": "frame", "pose": { "xyz": [{ "param": "length", "scale": -0.5 }, 0, 0.05] } },
+      { "name": "out_port", "attached_to": "frame", "pose": { "xyz": [{ "param": "length", "scale": 0.5 }, 0, 0.05] } }
+    ]
+  },
+  "repeats": [
+    {
+      "index": "i",
+      "count": { "param": "rollers" },
+      "spacing": [{ "param": "pitch" }, 0, 0],
+      "bodies": [
+        {
+          "name": "roller_{i}",
+          "mass": 0.5,
+          "visual": { "type": "cylinder", "radius": 0.04, "length": 0.36 },
+          "collision": { "type": "cylinder", "radius": 0.04, "length": 0.36 }
+        }
+      ],
+      "joints": [
+        {
+          "name": "roller_{i}_joint",
+          "type": "revolute",
+          "parent": "frame",
+          "child": "roller_{i}",
+          "origin": { "xyz": [{ "param": "length", "scale": -0.5, "offset": 0.1 }, 0, 0.1], "rpy": [1.5707963267948966, 0, 0] },
+          "axis": [0, 0, 1],
+          "limits": { "lower": -3.14, "upper": 3.14 }
+        }
+      ]
+    }
+  ],
+  "assembly": { "root": "frame" },
+  "ports": { "in": "in_port", "out": "out_port" }
+}

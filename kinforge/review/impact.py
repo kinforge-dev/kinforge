@@ -219,10 +219,19 @@ def _keys(model: CompiledModel, table: str, name: str) -> list[str]:
 
 
 def _instance_seeds(change: Change, model: CompiledModel) -> set[str]:
-    inst = model.instances.get(change.identity)
-    if inst is None or change.field.startswith("initial_joints/"):
+    if change.field.startswith("initial_joints/"):
         return set()  # state changes are attributed from the joint values
-    return {inst.root_body}
+    inst = model.instances.get(change.identity)
+    seeds = {inst.root_body} if inst is not None else set()
+    where = change.head_pointer or change.base_pointer or ""
+    source = "/".join(where.split("/")[:3])
+    # a repeated placement is several instances, each pointing at its source
+    seeds.update(
+        i.root_body
+        for i in model.instances.values()
+        if i.repeat_index is not None and i.source == source
+    )
+    return seeds
 
 
 def _joint_seeds(change: Change, model: CompiledModel) -> set[str]:
@@ -249,7 +258,15 @@ def _assembly_seeds(change: Change, model: CompiledModel) -> set[str]:
     }
 
 
+def _component_seeds(change: Change, model: CompiledModel) -> set[str]:
+    """A changed component file or pin moves every placement of it."""
+    return {
+        i.root_body for i in model.instances.values() if i.component == change.identity
+    }
+
+
 _SEEDS = {
+    "component": _component_seeds,
     "instance": _instance_seeds,
     "joint": _joint_seeds,
     "frame": _frame_seeds,

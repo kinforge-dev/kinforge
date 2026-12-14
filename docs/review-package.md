@@ -124,3 +124,54 @@ entity cites.
   pose for a frame.
 - `to_json()` follows the conventions above, with `format`
   `kinforge.impact/1`.
+
+## Report (`report.py`)
+
+`render_text`, `render_markdown` and `render_json` take a `DiffResult` and an
+`ImpactResult` and contain no comparison logic. Direct edits come first,
+then derived motion grouped by instance. Text and Markdown stop at `limit`
+rows and say how many were omitted; JSON always holds every record, in
+metres and radians whatever `units` says, under `kinforge.report/1` with the
+two result objects embedded. Markdown cells escape `\ | ` * _ [ ] < >`.
+
+`kinforge diff` exits 4 when `--fail-on` (`direct`, `derived` or `any`) finds
+a match. An invalid `BASE` or `HEAD` exits 1 through `ComparisonInputError`
+and prints no report.
+
+## Pull request model review (`scripts/model_review.py`)
+
+`python scripts/model_review.py BASE HEAD OUTDIR [--tests-junit FILE] [--limit N]`
+turns the model changes of a pull request into `summary.md` (Markdown),
+`review.json` (every record) and `junit.xml` (one test case per model file).
+It is a script, not a package module: it composes `compare`, `analyze` and the
+`report` renderers and holds no comparison logic of its own.
+
+- **Which files.** `git diff --name-status -M` between the merge base and the head;
+  a model file is a `.json` blob with a supported `version` and a `model` object, at
+  either revision. Added, removed, renamed and modified files are handled; a
+  renamed file is compared with its old path. A change that touches no model file
+  reports "No model files changed" and succeeds.
+- **Data only.** Model files are read with `git show` and `git archive` (members are
+  checked; links and special files are never extracted) into a temporary directory,
+  and compared with the Kinforge in the running interpreter. In CI that is the base
+  branch's tool, so nothing from the head is imported or executed. A model in a
+  subdirectory brings its directory tree, so component files next to it load; a model
+  in the repository root is read alone.
+- **Failure.** Exit 1 when a model is invalid on either side (diagnostics labelled
+  `base` or `head`), when the history is shallow or a revision is missing (the
+  summary says "Comparison unavailable", never a clean report), or when a failing
+  test in `--tests-junit` names a changed model path. Changes to a valid model
+  never fail the job; there is no exit 4 here.
+- **Features the pull request adds.** The base branch's tool cannot read a file that
+  uses a field, value or version this pull request introduces. When the pull request
+  changes `kinforge/schema/` or `kinforge/parser/` and the head file fails *only*
+  with unknown-field, unknown-value (a literal such as `'box' or 'mesh'`) or
+  unknown-version diagnostics, the file is reported as "Not reviewed: uses features
+  this pull request adds; the base branch's Kinforge cannot read it" (a skipped
+  JUnit case, `"reviewed": false` in `review.json`) and does not fail the job. Any
+  other diagnostic in the same pass, a failing test naming the file, or the same
+  error without a schema change is still a failure. Such a file is only really
+  reviewed on the next pull request, once the base has the new schema.
+- **Safety.** Every path and model name that reaches Markdown goes through
+  `report.escape_markdown`. The summary is capped below the 1 MiB step-summary limit
+  (rows per file default to 20; `review.json` holds everything).

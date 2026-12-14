@@ -102,3 +102,57 @@ def test_primitive_principal_moments_satisfy_triangle_inequality() -> None:
 )
 def test_inertia_validity(tensor: InertiaTensor, valid: bool) -> None:
     assert is_valid_inertia(tensor) is valid
+
+
+# --- uniform-density tensors for exporters ---------------------------------------
+
+
+def test_derive_uniform_box_sphere_and_cylinder_by_hand():
+    from kinforge.model.body import Body, Geometry
+    from kinforge.model.inertia import derive_uniform
+
+    box = derive_uniform(
+        Body("b", mass=12.0, collision=Geometry("box", size=(1, 2, 3)))
+    )
+    assert box[1] == "collision box"
+    assert (box[0].ixx, box[0].iyy, box[0].izz) == (13.0, 10.0, 5.0)
+    assert box[0].com.xyz == (0.0, 0.0, 0.0)
+
+    sphere = derive_uniform(Body("s", mass=2.0, visual=Geometry("sphere", radius=0.5)))
+    assert sphere[1] == "visual sphere"
+    assert sphere[0].ixx == sphere[0].iyy == sphere[0].izz == pytest.approx(0.2)
+
+    cyl = derive_uniform(
+        Body("c", mass=2.0, collision=Geometry("cylinder", radius=0.1, length=0.6))
+    )
+    assert cyl[0].izz == pytest.approx(0.01)  # m r^2 / 2
+    assert cyl[0].ixx == cyl[0].iyy == pytest.approx(2 * (3 * 0.01 + 0.36) / 12)
+    assert cyl[0].com.xyz == (0.0, 0.0, 0.3)  # starts at the origin, centre at L / 2
+
+
+def test_derive_uniform_refuses_anything_it_cannot_measure():
+    from kinforge.model.body import Body, Geometry
+    from kinforge.model.inertia import derive_uniform
+
+    mesh = Geometry("mesh", uri="package://m/a.stl")
+    box = Geometry("box", size=(1, 1, 1))
+    assert derive_uniform(Body("a", mass=1.0)) is None  # no geometry
+    assert derive_uniform(Body("a", mass=1.0, collision=mesh, visual=box)) is None
+    assert derive_uniform(Body("a", visual=box)) is None  # no mass
+    assert derive_uniform(Body("a", mass=0.0, collision=box)) is None
+
+
+def test_derived_tensors_always_satisfy_the_triangle_inequality():
+    from kinforge.model.body import Body, Geometry
+    from kinforge.model.inertia import derive_uniform, is_valid_inertia
+
+    sizes = (0.001, 0.05, 1.0, 40.0)
+    shapes = [Geometry("box", size=dims) for dims in itertools.product(sizes, repeat=3)]
+    shapes += [Geometry("sphere", radius=r) for r in sizes]
+    shapes += [
+        Geometry("cylinder", radius=r, length=length)
+        for r, length in itertools.product(sizes, repeat=2)
+    ]
+    for geometry in shapes:
+        derived, _ = derive_uniform(Body("x", mass=3.0, collision=geometry))
+        assert is_valid_inertia(derived.tensor()), geometry

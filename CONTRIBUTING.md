@@ -33,6 +33,18 @@ python -m pip install build twine
 bash scripts/check-distributions.sh
 ```
 
+### 4. Check the documentation
+
+```bash
+python scripts/check_docs.py
+```
+
+This resolves links and anchors, rejects unclosed code fences and relative
+links in the README (PyPI shows it outside the repository), and runs every
+` ```bash runnable ` block in an empty directory with `kinforge` on `PATH`.
+Mark a block runnable only when it is a complete session; end a command that is
+expected to fail with `# exit status N`.
+
 ## Development Workflow
 
 ### 1. Create a Branch
@@ -48,8 +60,31 @@ git checkout -b fix/your-bug-fix
 - Write code following the existing style
 - Add tests for new functionality
 - Update documentation as needed
+- Add a changelog fragment (step 3)
 
-### 3. Run Tests
+### 3. Add a changelog fragment
+
+Do not edit `CHANGELOG.md`; every pull request doing so conflicts with the
+next. Add one file `changelog.d/<number>.<type>.md` instead, where `<number>`
+is the issue or pull request (or `+short-slug` when there is none) and
+`<type>` is `added`, `changed`, `fixed`, `removed` or `security`:
+
+```bash
+printf '%s\n' '**`kinforge foo` command (#123):** what a user can now do.' \
+  > changelog.d/123.added.md
+python scripts/collect_changelog.py   # preview the entry
+```
+
+New pull requests use fragments. A pull request that changes `kinforge/` needs
+a fragment, or a maintainer's `no changelog` label for a change users cannot
+see. The check also accepts a direct edit of `CHANGELOG.md`, only so that
+pull requests opened before fragments existed keep passing. Tests, documentation and CI
+changes need neither. The details are in
+[changelog.d/README.md](changelog.d/README.md); maintainers fold the fragments
+into `CHANGELOG.md` at release with `python scripts/collect_changelog.py
+--release X.Y.Z`.
+
+### 4. Run Tests
 
 ```bash
 # Run all tests
@@ -62,7 +97,7 @@ pytest tests/ --cov=kinforge --cov-report=term-missing
 pytest tests/test_exporters.py -v
 ```
 
-### 4. Run Pre-commit Checks
+### 5. Run Pre-commit Checks
 
 ```bash
 # Run all checks
@@ -72,7 +107,7 @@ pre-commit run --all-files
 git commit -m "Your commit message"
 ```
 
-### 5. Push and Create PR
+### 6. Push and Create PR
 
 ```bash
 git push origin feature/your-feature-name
@@ -161,13 +196,17 @@ chore: update dependencies
 kinforge/
 ├── kinforge/           # Main package
 │   ├── compiler/       # Model compilation
+│   ├── examples/       # Packaged copies of examples/ for `kinforge example`
 │   ├── exporters/      # SDF, URDF exporters
+│   ├── lint/           # Optional advisory rules over compiled models
 │   ├── model/          # Core data models
 │   ├── parser/         # JSON parsing
+│   ├── review/         # Inspect and diff compiled models
 │   ├── utils/          # Utilities
 │   └── cli.py          # CLI interface
 ├── tests/              # Test suite
-├── examples/           # Example models
+├── examples/           # Example models (kinforge/examples/ must stay identical)
+├── scripts/            # Repository checks: links, docs, coverage, distributions
 ├── docs/               # Documentation
 └── .github/            # GitHub Actions workflows
 ```
@@ -188,6 +227,46 @@ See the [adoption study protocol](docs/adoption-study.md) for external workflow 
 3. Add tests in `tests/test_your_format.py`
 4. Update CLI to support new format
 5. Add example usage
+
+### Adding a Lint Rule
+
+A lint rule is an optional advisory over a compiled model. It never changes
+what compiles or exports. Rules live in `kinforge/lint/`; the
+[diagnostic catalog](docs/diagnostics.md) lists the `KFL5xx` codes.
+
+1. **Write the check as a generator of matches.** In `kinforge/lint/__init__.py`
+   (simple structural checks) or `kinforge/lint/physical.py` (checks that
+   measure mass or primitive geometry), add a function that takes a
+   `CompiledModel` and yields `(kind, key, message)`, where `kind` is
+   `bodies`, `joints` or `frames` and `key` is the compiled name such as
+   `left/base`. State the measured value and the threshold in the message. If
+   a check would need data that is absent (a mesh has no bounds), yield
+   nothing instead of guessing.
+2. **Register it.** Add a `_rule(code, severity, summary, fix, function)` entry
+   to `RULES`, using the next free `KFL5nn` code and `"warning"` unless a
+   finding is always wrong. A tunable threshold goes in the optional options
+   mapping (see `physical.DENSITY_OPTIONS`); the function then takes a second
+   argument holding the merged options. `_rule` fills in the source pointer
+   into the authored file and, for a placed instance, the placement.
+3. **Test the finding and its absence.** Add cases to `tests/test_lint.py` or
+   `tests/test_lint_physical.py`: one model that triggers the rule with the
+   exact message, one clean model, one edge at the threshold, and a model whose
+   data the rule cannot measure. The shipped examples must stay free of
+   findings (`test_shipped_examples_lint_clean`); if a rule would flag one,
+   fix the rule or discuss changing the example first.
+4. **Document it.** Add a row to the `KFL5xx` table in
+   [docs/diagnostics.md](docs/diagnostics.md) and an entry to `CHANGELOG.md`.
+   Users silence a finding with a scoped suppression that names a reason, so
+   write the fix text for the common legitimate case.
+5. **Run the checks** in [AGENTS.md](AGENTS.md#verify-changes) and
+   `kinforge lint examples/*.json`.
+
+### Changing a Notebook
+
+Edit the `.ipynb` in JupyterLab, run it top to bottom, then commit it **without outputs**
+(the `nbstripout` pre-commit hook does this). Check it with
+`python -m pip install -e ".[notebooks]"` and `python scripts/run_notebooks.py notebooks/NAME.ipynb`.
+See [notebooks/README.md](notebooks/README.md).
 
 ### Adding Tests
 

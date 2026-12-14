@@ -21,6 +21,13 @@ from kinforge.parser.models_v0 import DocumentV0
 
 FORMAT = "kinforge.diff/1"
 UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
+# Declared in a report only when one of its changes uses them (schema 1.1 limits).
+EXTRA_UNITS = {
+    "N": "newton",
+    "N*m": "newton metre",
+    "m/s": "metre per second",
+    "rad/s": "radian per second",
+}
 
 Side = Literal["base", "head"]
 Op = Literal["add", "remove", "change"]
@@ -72,7 +79,14 @@ class DiffResult:
     def _json_payload(self) -> dict[str, Any]:
         return {
             "format": FORMAT,
-            "units": UNITS,
+            "units": {
+                **UNITS,
+                **{
+                    unit: EXTRA_UNITS[unit]
+                    for unit in sorted({c.unit for c in self.changes if c.unit})
+                    if unit in EXTRA_UNITS
+                },
+            },
             "tolerance": {
                 "angle": self.tolerance.angle,
                 "length": self.tolerance.length,
@@ -184,6 +198,8 @@ def _entities(doc: DocumentAny) -> Entities:
     for kind, prefix, items in groups:
         for i, item in enumerate(items):
             found[(kind, item.name)] = ((*prefix, i), item)
+    for j, ref in enumerate(getattr(doc, "components", ())):  # schema 1.1
+        found[("component", f"{ref.name}@{ref.version}")] = (("components", j), ref)
     return found
 
 
@@ -301,6 +317,10 @@ class _Compare:
         self.value((*path, "length"), before.length, after.length, "m", length)
         self.value((*path, "uri"), before.uri, after.uri)
         self.vector((*path, "scale"), before.scale, after.scale)
+        before_origin = getattr(before, "origin", None)
+        after_origin = getattr(after, "origin", None)
+        if before_origin is not None or after_origin is not None:
+            self.pose((*path, "origin"), before_origin, after_origin)
 
 
 def _compare_body(c: _Compare, b: Any, h: Any) -> None:
@@ -324,6 +344,14 @@ def _compare_joint(c: _Compare, b: Any, h: Any, *, euclidean: bool = False) -> N
         before = getattr(b.limits, bound) if b.limits else None
         after = getattr(h.limits, bound) if h.limits else None
         c.value(("limits", bound), before, after, unit, tol)
+    rotary = h.type != "prismatic"
+    for name, unit in (
+        ("effort", "N*m" if rotary else "N"),
+        ("velocity", "rad/s" if rotary else "m/s"),
+    ):
+        before = getattr(b.limits, name, None) if b.limits else None
+        after = getattr(h.limits, name, None) if h.limits else None
+        c.value(("limits", name), before, after, unit, 1e-9)
 
 
 def _compare_frame(c: _Compare, b: Any, h: Any) -> None:
@@ -342,10 +370,66 @@ def _joint_types(doc: DocumentAny) -> dict[str, str]:
     return {j.name: j.type for j in doc.model.joints}
 
 
+def _digest(doc: DocumentAny, name: str, version: str) -> Optional[str]:
+    loaded = getattr(doc, "loaded_components", {}).get((name, version))
+    return loaded.sha256 if loaded is not None else None
+
+
+def _compare_component(c: _Compare, b: Any, h: Any) -> None:
+    """Pinned component references: the declared path and the bytes of the file."""
+    assert c.base is not None and c.head is not None
+    c.value(("path",), b.path, h.path)
+    c.value(
+        ("sha256",),
+        _digest(c.base[0], b.name, b.version),
+        _digest(c.head[0], h.name, h.version),
+    )
+
+
+def _parameter_kind(doc: DocumentAny, inst: Any, name: str) -> Optional[str]:
+    if getattr(inst, "component", None) is None:
+        return None
+    ref, _, version = inst.component.partition("@")
+    loaded = getattr(doc, "loaded_components", {}).get((ref, version))
+    spec = loaded.definition.parameters.get(name) if loaded is not None else None
+    return spec.type if spec is not None else None
+
+
+def _compare_parameters(c: _Compare, b: Any, h: Any) -> None:
+    assert c.base is not None and c.head is not None
+    before, after = dict(getattr(b, "parameters", {})), dict(
+        getattr(h, "parameters", {})
+    )
+    for name in sorted(before.keys() | after.keys()):
+        kind = _parameter_kind(c.head[0], h, name) or _parameter_kind(
+            c.base[0], b, name
+        )
+        unit = {"length": "m", "angle": "rad"}.get(str(kind))
+        tol = {"length": c.tol.length, "angle": c.tol.angle}.get(str(kind), 0.0)
+        c.value(("parameters", name), before.get(name), after.get(name), unit, tol)
+
+
+def _compare_repeat(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("repeat", "count"), getattr(b, "count", None), getattr(h, "count", None))
+    for axis, name in enumerate("xyz"):
+        c.value(
+            ("repeat", "spacing", name),
+            b.spacing[axis] if b is not None else None,
+            h.spacing[axis] if h is not None else None,
+            "m",
+            c.tol.length,
+        )
+
+
 def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.value(("assembly",), b.assembly, h.assembly)
+    c.value(
+        ("component",), getattr(b, "component", None), getattr(h, "component", None)
+    )
+    _compare_parameters(c, b, h)
     c.value(("namespace",), b.namespace, h.namespace)
     c.pose(("pose",), b.pose, h.pose)
+    _compare_repeat(c, getattr(b, "repeat", None), getattr(h, "repeat", None))
     before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
     after = dict(getattr(h, "initial_joints", {}))
     assert c.base is not None and c.head is not None
@@ -368,6 +452,7 @@ _COMPARERS = {
     "frame": _compare_frame,
     "assembly": _compare_assembly,
     "instance": _compare_instance,
+    "component": _compare_component,
 }
 
 

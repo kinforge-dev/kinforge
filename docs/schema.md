@@ -16,7 +16,7 @@ Kinforge uses explicit schema versions.
 |------|------------|
 | `0.1` | Structural robot models (bodies, joints, frames, assemblies) |
 | `1.0` | Adds default joint states (`initial_joints`) |
-| `1.1` | Adds optional body `inertial` and instance `static`; every `1.0` document stays valid |
+| `1.1` | Adds optional body `inertial`, geometry `origin`, instance `static` and local components with typed parameters; every `1.0` document stays valid |
 
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
@@ -61,7 +61,8 @@ The `1.1` rows of the same corpus:
 | Missing `izz`, `mass` of 0, or a negative `ixx` | Reject | Reject |
 | `inertial` violating the triangle inequality, or a tensor that is not positive semidefinite | Accept (Draft 7 cannot express it) | Reject with KF103 at `/model/bodies/0/inertial` |
 | `inertial.mass` different from the body's `mass` | Accept (two fields) | Reject with KF103 at `/model/bodies/0/inertial/mass` |
-| `inertial` on a `0.1` or `1.0` body, or `static` on a `0.1` or `1.0` instance | Accept as extra property | Reject with KF103 |
+| `inertial` on a `0.1` or `1.0` body, a geometry `origin` on a `0.1` or `1.0` document, or `static` on a `0.1` or `1.0` instance | Accept as extra property | Reject with KF103 |
+| Geometry `origin` with `xyz` and `rpy` on a `1.1` visual or collision | Accept | Accept; a wrong length or an unknown key is KF103 at `/model/bodies/N/visual/origin/...` |
 | `"static": true` / `"true"` / `1` | Accept / reject / reject | Accept / reject / reject (strict boolean) |
 
 A schema cannot verify that joint names exist in the model. This semantic
@@ -315,7 +316,11 @@ components, scales, bounds and initial values.
 - Use positive mass in kilograms for dynamic bodies. Both versions allow
   zero for compatibility with static models. Zero does not set a simulator
   static flag. With mass omitted, SDF uses 1 kg and URDF omits the inertial
-  element.
+  element. A mass without an `inertial` (every `0.1` and `1.0` document) is
+  written to SDF as `<mass>` alone. URDF needs a tensor with the mass (urdfdom
+  rejects an `<inertial>` without `<inertia>`), so the exporter derives a
+  uniform-density one from the body's single primitive geometry, and writes no
+  `<inertial>` when there is none; the preflight reports both as KF414.
 - Revolute and prismatic joints require an axis. Fixed joints can omit it.
   Every supplied axis must have a finite Euclidean norm greater than
   `1e-12`. Kinforge preserves the supplied components without normalizing
@@ -336,17 +341,24 @@ KF103.
 
 ### Body `inertial`
 
+A solid cylinder of radius 0.04 m and length 0.4 m. Under the
+[geometry origin rule](#geometry-origin-rule) it starts at the link origin and
+extends along +Z, so its centre of mass is at `z = length / 2 = 0.2`:
+
 ```json
 {
   "name": "arm_link",
+  "collision": { "type": "cylinder", "radius": 0.04, "length": 0.4 },
   "inertial": {
     "mass": 2.0,
     "pose": { "xyz": [0, 0, 0.2], "rpy": [0, 0, 0] },
-    "ixx": 0.03, "iyy": 0.03, "izz": 0.001,
-    "ixy": 0, "ixz": 0, "iyz": 0
+    "ixx": 0.0274667, "iyy": 0.0274667, "izz": 0.0016
   }
 }
 ```
+
+The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` and
+`ixx = iyy = m (3 r² + L²) / 12 ≈ 0.0274667` kg·m².
 
 - `mass` is in kilograms and must be greater than 0.
 - `pose` is the centre-of-mass frame relative to the body frame (omitted
@@ -366,6 +378,46 @@ KF103.
   `kinforge.model.inertia.Inertial(mass, ixx, iyy, izz, ixy, ixz, iyz, com)` with
   `tensor()` and `validate()`. Every instantiated copy of the body gets it.
 
+### Geometry `origin`
+
+A `1.1` `visual` or `collision` may carry an optional `origin` with `xyz` (metres)
+and `rpy` (radians), the same shape as a frame `pose`. It says where the geometry
+sits in its body's frame, as a URDF `<origin>` does. Omitted parts are zero.
+
+```json
+{ "name": "forearm", "visual": { "type": "mesh", "uri": "forearm.dae",
+  "origin": { "xyz": [0, 0, 0.138], "rpy": [1.5707963267948966, 0, 0] } } }
+```
+
+Without an `origin` the [geometry rule](#geometry-origin-rule) places the
+geometry, so every document that has none compiles and exports exactly as before.
+With one, the origin replaces the rule: it is not added to it. In the compiled
+model it is `Geometry.origin`, a `kinforge.model.pose.Pose`; every instantiated
+copy of the body gets it. SDF writes it as the visual or collision `<pose>` and
+URDF as `<origin>`; the world bounds apply it. MJCF cannot place a geometry, so
+that exporter refuses a body whose geometry has one. `0.1` and `1.0` documents
+reject the field with KF103.
+
+### Joint limits `effort` and `velocity`
+
+```json
+{ "name": "shoulder", "type": "revolute", "parent": "base", "child": "arm_link",
+  "axis": [0, 0, 1],
+  "limits": { "lower": -3.14, "upper": 3.14, "effort": 30.0, "velocity": 2.0 } }
+```
+
+- `effort` is in N·m for a revolute joint and N for a prismatic one; `velocity`
+  is in rad/s or m/s. Both are optional, finite numbers greater than or equal to
+  zero (a string or boolean is rejected with `KF103` at
+  `/model/joints/N/limits/effort`).
+- Both are lowered onto `JointLimits.effort` and `.velocity` of every instance of
+  the joint. `0.1` and `1.0` still reject them with `KF103`.
+- URDF writes them in `<limit>`, SDF in `<axis><limit>`. URDF requires both, so
+  one that is missing is written as the placeholder `1.0` and reported as `KF409`;
+  SDF writes only what is given. The URDF reader reads them back, so a file
+  that Kinforge exported has no coverage gap. `kinforge diff` compares them
+  (`limits/effort`, `limits/velocity`, in `N*m` or `N` and `rad/s` or `m/s`).
+
 ### Instance `static`
 
 `"static": true` marks an instance that never moves in simulation. It must be a
@@ -378,14 +430,61 @@ One rule applies to every exporter: a **cylinder starts at the link origin and
 extends along +Z** (from `z = 0` to `z = length`), and **boxes and spheres are
 centred** on the link origin. No geometry is shifted by the name of its link.
 
-This is the decided rule. **The exporters do not apply it yet**: the SDF exporter
-still shifts cylinders by half their length and boxes on links named `base` by
-half their height (capability row KF408), and the URDF exporter applies no shift.
-A follow-up change aligns both exporters and removes the `base` special case.
-Likewise no exporter writes `inertial` or `static` yet; `1.1` documents export
-exactly like the same document without those fields.
+Both exporters and the world bounds apply this rule
+(`kinforge.model.body.geometry_origin`). SDF writes the offset of a cylinder as a
+visual and collision pose, and URDF as an `<origin>`; boxes, spheres and meshes
+get none. The old SDF shift of boxes on links named `base` is gone.
+A body `inertial` is exported: SDF gets `<inertial><pose>`, `<mass>` and `<inertia>`
+with the six tensor components, URDF gets `<origin>`, `<mass>` and `<inertia>`, both
+in the axes of the centre-of-mass `pose` and with the body frame as default. A body
+without an `inertial` exports as before in SDF. In URDF it gets an approximate
+uniform-density `<inertial>` derived from its single primitive geometry, or none
+when it has no such geometry (see KF414).
+
+### Components
+
+A `1.1` document can place a reusable, versioned, parameterized template that lives
+in its own local JSON file instead of an assembly of its own `model`:
+
+```json
+{
+  "version": "1.1",
+  "components": [{ "name": "conveyor", "version": "1", "path": "parts/conveyor.component.json" }],
+  "model": { "bodies": [] },
+  "instances": [
+    { "name": "belt_a", "component": "conveyor@1", "parameters": { "length": 5.0, "rollers": 12 } }
+  ]
+}
+```
+
+`components` pins each file by name and version; a placement uses `component`
+(`name@version`) instead of `assembly`, never both, and `parameters` holds only design
+values. `initial_joints` stays placement state and names joints local to the
+component. Paths are relative to the document and cannot leave its directory. The
+component file (`format` `kinforge.component/1`, schema
+[component-v1.json](../kinforge/schema/component-v1.json)) declares typed parameters
+(`length` in m, `angle` in rad, `integer`, `boolean`, each with an optional default
+and inclusive bounds), a `model`, one `assembly` and named `ports`. Numbers in the
+model may be `{"param": name, "scale": s, "offset": o}`, replaced by `value * s + o`
+and checked against the kind of the position (length or angle). Binding precedence is
+a placement's value, then the declared default, then an error; every binding records
+its source and pointer. Values are strictly typed: `true` is never a number and `5.0`
+is not an integer. Compiled instances carry `component` and `parameters`, and members
+are named `<namespace>/<local>` as for assemblies. See
+[the design record](design/components.md) and diagnostics KF209 to KF216.
+`kinforge.migrate.migrate` takes `base_dir` for documents that declare components.
+
+#### Repeats
+
+A component file may hold `repeats` (members repeated `count` times, with `{i}` in
+their names and a `spacing`), and a `1.1` placement may carry
+`"repeat": {"count": n, "spacing": [dx, dy, dz]}`, which expands to `<name>_0000`,
+`<name>_0001`, ... Counts run from 1 to 1024 and the document generates at most
+100000 bodies (KF308). The rules, the offset of generated joints and frames and the
+provenance fields are in [the design record](design/components.md#repeats).
 
 ### Not covered yet
 
 `kinforge diff` does not yet compare `inertial` or `static`, so a change to
-either is invisible to it until a follow-up adds them.
+either is invisible to it until a follow-up adds them. It does compare component
+pins, the SHA-256 of component files and parameter values.

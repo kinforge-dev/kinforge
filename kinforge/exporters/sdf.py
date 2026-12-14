@@ -9,15 +9,10 @@ from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import blocking, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
-from kinforge.model.body import Body, Geometry
+from kinforge.model.body import Body, Geometry, geometry_origin, geometry_placement
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
-from kinforge.utils.names import (
-    frame_joint_name,
-    is_base_link,
-    ns_join,
-    validate_sdf_name,
-)
+from kinforge.utils.names import frame_joint_name, ns_join, validate_sdf_name
 from kinforge.utils.ordering import stable_sort
 from kinforge.utils.transforms import number_str, rpy_str, xyz_str
 
@@ -119,7 +114,16 @@ def _export_instance_model(
     inst: CompiledInstance,
 ) -> None:
     sdf_model = SubElement(parent, "model", name=inst.name)
-    SubElement(sdf_model, "static").text = "true" if inst.static else "false"
+    members = model.members_for(inst.name)
+    # A static model cannot move at all, which would freeze its articulated
+    # links. A static placement with a movable joint is anchored by a fixed
+    # joint from the world to its root link instead, so the children stay free.
+    anchored = inst.static and any(
+        model.joints[key].type != "fixed" for key in members.joints.values()
+    )
+    SubElement(sdf_model, "static").text = (
+        "true" if inst.static and not anchored else "false"
+    )
 
     if inst.pose:
         SubElement(sdf_model, "pose").text = (
@@ -128,7 +132,6 @@ def _export_instance_model(
     else:
         SubElement(sdf_model, "pose").text = "0 0 0 0 0 0"
 
-    members = model.members_for(inst.name)
     links = {
         key: ns_join(inst.namespace, local)
         for local, key in sorted(members.bodies.items())
@@ -145,6 +148,17 @@ def _export_instance_model(
 
     for local, key in sorted(members.joints.items()):
         _emit_joint(sdf_model, ns_join(inst.namespace, local), model.joints[key], links)
+
+    if anchored:
+        # The root link keeps its model-frame pose, so the joint needs none.
+        anchor = SubElement(
+            sdf_model,
+            "joint",
+            name=frame_joint_name(links[inst.root_body]),
+            type="fixed",
+        )
+        SubElement(anchor, "parent").text = "world"
+        SubElement(anchor, "child").text = links[inst.root_body]
 
 
 # ============================================================
@@ -169,16 +183,13 @@ def _emit_link(
         SubElement(link, "pose", relative_to=parent_joint).text = "0 0 0 0 0 0"
     _emit_inertial(link, body)
 
-    # Check if this is a base link (affects geometry positioning)
-    is_base = is_base_link(name)
-
     if body.visual:
         visual = SubElement(link, "visual", name="visual")
-        _emit_geometry_block(visual, body.visual, body_name=name, is_base=is_base)
+        _emit_geometry_block(visual, body.visual, body_name=name)
 
     if body.collision:
         collision = SubElement(link, "collision", name="collision")
-        _emit_geometry_block(collision, body.collision, body_name=name, is_base=is_base)
+        _emit_geometry_block(collision, body.collision, body_name=name)
 
 
 def _emit_joint(
@@ -206,13 +217,16 @@ def _emit_joint(
         SubElement(axis, "xyz").text = xyz_str(joint.axis)
 
         if joint.limits:
-            # Only export limits if at least one bound is set
-            if joint.limits.lower is not None or joint.limits.upper is not None:
+            # Only export limits if at least one value is set
+            lims = joint.limits
+            if any(v is not None for v in (lims.lower, lims.upper)) or any(
+                v is not None for v in (lims.effort, lims.velocity)
+            ):
                 lim = SubElement(axis, "limit")
-                if joint.limits.lower is not None:
-                    SubElement(lim, "lower").text = number_str(joint.limits.lower)
-                if joint.limits.upper is not None:
-                    SubElement(lim, "upper").text = number_str(joint.limits.upper)
+                for tag in ("lower", "upper", "effort", "velocity"):
+                    value = getattr(lims, tag)
+                    if value is not None:
+                        SubElement(lim, tag).text = number_str(value)
 
 
 # ============================================================
@@ -266,13 +280,35 @@ def _emit_frames_as_links(
 
 
 def _emit_inertial(link: Element, body: Body) -> None:
-    """Emit inertial properties for a link."""
+    """Emit inertial properties for a link.
+
+    A body with an ``inertial`` gets its centre-of-mass ``<pose>``, ``<mass>``
+    and ``<inertia>``. The tensor is in the axes of that pose, as SDF expects.
+    A mass-only body keeps the legacy ``<mass>`` alone, and a body without a
+    mass gets 1.0 kg; capabilities.preflight reports both.
+    """
     inertial = SubElement(link, "inertial")
+    spec = body.inertial
+    if spec is None:
+        mass = body.mass if body.mass is not None else 1.0
+        SubElement(inertial, "mass").text = number_str(mass)
+        return
 
-    # A missing mass is reported by capabilities.preflight, not here.
-    mass = body.mass if body.mass is not None else 1.0
-
-    SubElement(inertial, "mass").text = number_str(mass)
+    pose = spec.com
+    SubElement(inertial, "pose").text = (
+        f"{xyz_str(pose.xyz if pose else None)} {rpy_str(pose.rpy if pose else None)}"
+    )
+    SubElement(inertial, "mass").text = number_str(spec.mass)
+    inertia = SubElement(inertial, "inertia")
+    for tag, value in (
+        ("ixx", spec.ixx),
+        ("ixy", spec.ixy),
+        ("ixz", spec.ixz),
+        ("iyy", spec.iyy),
+        ("iyz", spec.iyz),
+        ("izz", spec.izz),
+    ):
+        SubElement(inertia, tag).text = number_str(value)
 
 
 # ============================================================
@@ -285,7 +321,6 @@ def _emit_geometry_block(
     geom: Geometry,
     *,
     body_name: str,
-    is_base: bool,
 ) -> None:
     """Emit geometry block with pose and geometry element."""
     # Validate geometry before exporting
@@ -294,33 +329,16 @@ def _emit_geometry_block(
     except ValueError as e:
         raise ExportError(f"Invalid geometry for body {body_name!r}: {e}") from e
 
-    pose = _geometry_pose(geom, is_base=is_base)
-    if pose:
-        SubElement(parent, "pose").text = pose
+    if geom.origin is not None:
+        xyz, rpy = geometry_placement(geom)
+        SubElement(parent, "pose").text = f"{xyz_str(xyz)} {rpy_str(rpy)}"
+    else:
+        offset = geometry_origin(geom)
+        if offset is not None:
+            SubElement(parent, "pose").text = f"0 0 {number_str(offset[2])} 0 0 0"
 
     geometry = SubElement(parent, "geometry")
     _emit_geometry(geometry, geom, body_name=body_name)
-
-
-def _geometry_pose(geom: Geometry, *, is_base: bool) -> Optional[str]:
-    """
-    Calculate geometry pose offset for SDF export.
-
-    Some geometries need centering adjustments based on type and position.
-    """
-    if geom.type == "cylinder":
-        # Cylinders need to be shifted by half their length
-        if geom.length is not None:
-            return f"0 0 {geom.length / 2} 0 0 0"
-        return None
-
-    if geom.type == "box" and is_base:
-        # Base boxes need to be shifted by half their height
-        if geom.size is not None:
-            return f"0 0 {geom.size[2] / 2} 0 0 0"
-        return None
-
-    return None
 
 
 def _emit_geometry(geometry_el: Element, geom: Geometry, *, body_name: str) -> None:

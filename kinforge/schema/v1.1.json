@@ -1,59 +1,251 @@
 {
-    "$schema": "http://json-schema.org/draft-07/schema#",
-    "$id": "https://kinforge.dev/schema/v1.1.json",
-    "title": "Kinforge v1.1 Schema",
-    "type": "object",
-    "required": ["version", "model"],
-    "properties": {
-      "version": { "type": "string", "enum": ["1.1"] },
-      "model": {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://kinforge.dev/schema/v1.1.json",
+  "title": "Kinforge v1.1 Schema",
+  "type": "object",
+  "required": [
+    "version",
+    "model"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": [
+        "1.1"
+      ]
+    },
+    "components": {
+      "type": "array",
+      "items": {
         "type": "object",
-        "required": ["bodies"],
+        "required": [
+          "name",
+          "version",
+          "path"
+        ],
         "properties": {
-          "bodies": {
-            "type": "array",
-            "items": {
-              "allOf": [
-                { "$ref": "v0.json#/definitions/body" },
-                {
-                  "type": "object",
-                  "properties": { "inertial": { "$ref": "#/definitions/inertial" } }
-                }
-              ]
-            }
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
           },
-          "joints": { "$ref": "v0.json#/properties/model/properties/joints" },
-          "frames": { "$ref": "v0.json#/properties/model/properties/frames" }
-        }
-      },
-      "assemblies": { "$ref": "v0.json#/properties/assemblies" },
-      "instances": {
-        "type": "array",
-        "items": {
-          "allOf": [
-            { "$ref": "v1.json#/properties/instances/items" },
-            {
-              "type": "object",
-              "properties": { "static": { "type": "boolean" } }
-            }
-          ]
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)*$"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
-    "definitions": {
-      "inertial": {
+    "model": {
+      "type": "object",
+      "required": [
+        "bodies"
+      ],
+      "properties": {
+        "bodies": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "v0.json#/definitions/body"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "inertial": {
+                    "$ref": "#/definitions/inertial"
+                  },
+                  "visual": {
+                    "$ref": "#/definitions/geometry"
+                  },
+                  "collision": {
+                    "$ref": "#/definitions/geometry"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "joints": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "v0.json#/definitions/joint"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "effort": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "velocity": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "frames": {
+          "$ref": "v0.json#/properties/model/properties/frames"
+        }
+      }
+    },
+    "assemblies": {
+      "$ref": "v0.json#/properties/assemblies"
+    },
+    "instances": {
+      "type": "array",
+      "items": {
         "type": "object",
-        "required": ["mass", "ixx", "iyy", "izz"],
+        "required": [
+          "name"
+        ],
         "properties": {
-          "mass": { "type": "number", "exclusiveMinimum": 0 },
-          "pose": { "$ref": "v0.json#/definitions/pose" },
-          "ixx": { "type": "number", "minimum": 0 },
-          "iyy": { "type": "number", "minimum": 0 },
-          "izz": { "type": "number", "minimum": 0 },
-          "ixy": { "type": "number" },
-          "ixz": { "type": "number" },
-          "iyz": { "type": "number" }
+          "name": {
+            "type": "string"
+          },
+          "assembly": {
+            "type": "string"
+          },
+          "component": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*@[0-9]+(\\.[0-9]+)*$"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "pose": {
+            "$ref": "v0.json#/definitions/pose"
+          },
+          "initial_joints": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "static": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "repeat": {
+            "type": "object",
+            "required": [
+              "count",
+              "spacing"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "count": {},
+              "spacing": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "assembly"
+            ],
+            "not": {
+              "required": [
+                "component"
+              ]
+            }
+          },
+          {
+            "required": [
+              "component"
+            ],
+            "not": {
+              "required": [
+                "assembly"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "geometry": {
+      "allOf": [
+        {
+          "$ref": "v0.json#/definitions/geometry"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "$ref": "v0.json#/definitions/pose"
+            }
+          }
+        }
+      ]
+    },
+    "inertial": {
+      "type": "object",
+      "required": [
+        "mass",
+        "ixx",
+        "iyy",
+        "izz"
+      ],
+      "properties": {
+        "mass": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "pose": {
+          "$ref": "v0.json#/definitions/pose"
+        },
+        "ixx": {
+          "type": "number",
+          "minimum": 0
+        },
+        "iyy": {
+          "type": "number",
+          "minimum": 0
+        },
+        "izz": {
+          "type": "number",
+          "minimum": 0
+        },
+        "ixy": {
+          "type": "number"
+        },
+        "ixz": {
+          "type": "number"
+        },
+        "iyz": {
+          "type": "number"
         }
       }
     }
   }
+}
