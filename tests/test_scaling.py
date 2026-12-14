@@ -116,3 +116,33 @@ def test_scaling_benchmark_cli(capsys: pytest.CaptureFixture[str]) -> None:
     assert "render_sdf (ms)" in out
     assert "render_urdf (ms)" in out
     assert "x" in out
+
+
+def _families() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "benchmarks_families", ROOT / "benchmarks" / "families.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("carts", [1, 2, 4])
+def test_warehouse_links_are_the_fixed_part_plus_the_carts(carts: int) -> None:
+    """Emitted links = the floor and shelves + carts * (2 bodies + 1 frame)."""
+    from kinforge.compiler.compiler_v1 import compile_v1
+    from kinforge.parser.loader import parse_object
+
+    families = _families()
+    model = compile_v1(parse_object(families.repeated_cells(carts)))
+    fixed = len(model.bodies) - 2 * carts  # the floor and the shelves
+    assert fixed == len(families.repeated_cells(0)["instances"])
+    links = len(fromstring(render_sdf(model)).findall(".//link"))
+    assert links == fixed + 3 * carts
+    for name in model.instances:
+        if name.startswith("cart_"):
+            assert (
+                len(fromstring(render_urdf(model, instance=name)).findall("link")) == 3
+            )

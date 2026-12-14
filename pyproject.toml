@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+bench = ["matplotlib>=3.8"]
 completion = ["argcomplete>=3"]
 mesh = ["trimesh>=5.2,<6", "pycollada>=0.8,<1"]
 viewer = ["viser>=1.1.1,<1.2", "kinforge[mesh]"]
