@@ -11,6 +11,7 @@ from xml.etree.ElementTree import Element, SubElement  # nosec B405
 
 from kinforge.assertions.document import (
     AssertionDocument,
+    ClearanceTest,
     MassTest,
     Test,
     load_assertions,
@@ -155,6 +156,13 @@ def _case_result(
             ]
         )
         selected = set(instances).intersection(model.instances)
+    elif isinstance(test, ClearanceTest):
+        kind = "body"
+        targets = []
+        subject = (
+            f"instances {', '.join(test.subject.a)} vs {', '.join(test.subject.b)}"
+        )
+        selected = {*test.subject.a, *test.subject.b}.intersection(model.instances)
     else:
         kind = (
             "pose"
@@ -229,6 +237,10 @@ def render_json(result: RunResult) -> str:
     data.update(
         version="1.0", units=_UNITS, status=result.status, counts=asdict(result.counts)
     )
+    for suite in data["suites"]:
+        for case in suite["cases"]:
+            if not case["outcome"]["details"]:  # only clearance outcomes have any
+                del case["outcome"]["details"]
     return json.dumps(_clean(data), sort_keys=True, indent=2, allow_nan=False) + "\n"
 
 
@@ -267,7 +279,9 @@ def _message(case: CaseResult) -> str:
     if outcome.basis is not None:
         fields.append(f"basis {outcome.basis}")
     if outcome.missing_bodies:
-        fields.append(f"missing mass for {', '.join(outcome.missing_bodies)}")
+        what = "geometry" if outcome.assertion == "clearance" else "mass"
+        fields.append(f"missing {what} for {', '.join(outcome.missing_bodies)}")
+    fields.extend(outcome.details)
     if outcome.diagnostic is not None:
         fields.append(render_diagnostic(outcome.diagnostic))
     return ", ".join(fields)

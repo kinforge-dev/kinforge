@@ -146,11 +146,17 @@ jobs:
       - name: Compile every example
         run: |
           python -m pip install ".[completion]"
-          for input in examples/*.json; do
-            output="$RUNNER_TEMP/$(basename "$input" .json).sdf"
+          for input in examples/*.json examples/*/*.json; do
+            case "$input" in *.tests.json | *.component.json) continue ;; esac
+            output="$RUNNER_TEMP/$(basename "$(dirname "$input")")_$(basename "$input" .json).sdf"
             kinforge build "$input" --out "$output"
             test -s "$output"
           done
+          # the demo's baseline and repair pass their suites, the regression fails one
+          kinforge test examples/palletizing_cell/cell.tests.json examples/palletizing_cell/cell_fixed.tests.json
+          status=0
+          kinforge test examples/palletizing_cell/cell_bad.tests.json || status=$?
+          test "$status" -eq 5
 
   security:
     name: Security
