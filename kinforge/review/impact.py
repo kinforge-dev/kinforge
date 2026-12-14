@@ -9,7 +9,7 @@ docs/review-package.md.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from math import hypot
 from typing import Literal, Optional
@@ -334,17 +334,30 @@ def _carry_positions(
     return carried, notes, dropped
 
 
-def _local(model: CompiledModel, key: str) -> Optional[Pose]:
-    frame = model.frames.get(key)
-    if frame is not None:
-        return frame.pose
+def _local_poses(model: CompiledModel) -> Callable[[str], Optional[Pose]]:
+    """Look up the pose an entity has in its parent: a frame's pose, the origin of the
+    joint that ends at a body, or the placement of an instance root.
+
+    The three tables are built once, so each lookup is constant time instead of a
+    scan over every joint. An earlier joint or instance wins over a later one,
+    as the scan used to.
+    """
+    frames = {key: frame.pose for key, frame in model.frames.items()}
+    origins: dict[str, Optional[Pose]] = {}
     for joint in model.joints.values():
-        if joint.child == key:
-            return joint.origin
+        origins.setdefault(joint.child, joint.origin)
+    roots: dict[str, Optional[Pose]] = {}
     for inst in model.instances.values():
-        if inst.root_body == key:
-            return inst.pose
-    return None
+        roots.setdefault(inst.root_body, inst.pose)
+
+    def local(key: str) -> Optional[Pose]:
+        if key in frames:
+            return frames[key]
+        if key in origins:
+            return origins[key]
+        return roots.get(key)
+
+    return local
 
 
 def _joint_causes(
@@ -438,6 +451,7 @@ def analyze(diff: DiffResult) -> ImpactResult:
     causes, cites = _cite(diff, base, head, carried, own, dropped)
 
     owners = {**_owners(base), **_owners(head)}
+    local_base, local_head = _local_poses(base), _local_poses(head)
     impacts = []
     for key in sorted({*base_fk.world, *own.world}):
         in_base, in_head = key in base_fk.world, key in own.world
@@ -460,8 +474,8 @@ def analyze(diff: DiffResult) -> ImpactResult:
                 causes=tuple(cites.get(key, ())),
                 geometry=geometry,
                 state=state,
-                local_before=_local(base, key) if in_base else None,
-                local_after=_local(head, key) if in_head else None,
+                local_before=local_base(key) if in_base else None,
+                local_after=local_head(key) if in_head else None,
             )
         )
     return ImpactResult(
