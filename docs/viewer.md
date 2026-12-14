@@ -45,6 +45,9 @@ of memory or time. The viewer only opens files under the model directory and the
 `--package` directories (see above), but view URDFs and meshes you do not trust
 only in a disposable environment.
 
+The [notebooks](../notebooks/README.md) show the viewer inside Jupyter
+(`notebooks/02_urdf_roundtrip.ipynb` embeds the page that `--html` writes).
+
 ## What is drawn
 
 Poses come from `forward_kinematics`, so the viewer shows the same placements
