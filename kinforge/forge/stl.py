@@ -6,6 +6,7 @@ word ``solid`` that some binary writers also put in the header.
 
 from __future__ import annotations
 
+import io
 import struct
 from math import isfinite
 from pathlib import Path
@@ -17,6 +18,7 @@ Triangle = tuple[Vec3, Vec3, Vec3]
 
 MAX_BYTES = 256 * 1024 * 1024
 MAX_TRIANGLES = 2_000_000
+MAX_LINE = 4096  # characters in one line of an ASCII STL
 
 
 def _error(path: str, message: str) -> SchemaValidationError:
@@ -24,7 +26,6 @@ def _error(path: str, message: str) -> SchemaValidationError:
 
 
 def _binary(data: bytes, name: str) -> list[Triangle]:
-    (count,) = struct.unpack_from("<I", data, 80)
     triangles: list[Triangle] = []
     for index, row in enumerate(struct.iter_unpack("<12fH", data[84:])):
         values = row[3:12]  # the stored normal is ignored
@@ -33,41 +34,56 @@ def _binary(data: bytes, name: str) -> list[Triangle]:
         triangles.append(
             (values[0:3], values[3:6], values[6:9])  # type: ignore[arg-type]
         )
-    assert len(triangles) == count
     return triangles
 
 
 def _ascii(data: bytes, name: str) -> list[Triangle]:
+    """Parse ASCII STL one line at a time, so memory stays near the size of the result."""
+    stream = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", newline=None)
+    vertices: list[Vec3] = []
+    seen_solid = False
+    number = 0
     try:
-        tokens = data.decode("utf-8").split()
+        while True:
+            line = stream.readline(MAX_LINE)
+            if not line:
+                break
+            number += 1
+            if len(line) == MAX_LINE and not line.endswith("\n"):
+                raise _error(
+                    name, f"Line {number} is longer than {MAX_LINE} characters"
+                )
+            parts = line.split()
+            if not parts:
+                continue
+            word = parts[0].lower()
+            if not seen_solid:
+                if word != "solid":
+                    raise _error(
+                        name,
+                        "Not an STL file: the size does not match a binary STL and "
+                        "it does not start with 'solid'",
+                    )
+                seen_solid = True
+            elif word == "vertex":
+                if len(parts) != 4:
+                    raise _error(name, f"Vertex on line {number} needs three numbers")
+                try:
+                    x, y, z = (float(t) for t in parts[1:])
+                except ValueError as exc:
+                    raise _error(name, f"Bad vertex on line {number}: {exc}") from exc
+                if not (isfinite(x) and isfinite(y) and isfinite(z)):
+                    raise _error(
+                        name,
+                        f"Vertex on line {number} has a NaN or infinite value",
+                    )
+                vertices.append((x, y, z))
+                if len(vertices) > 3 * MAX_TRIANGLES:
+                    raise _error(name, f"More than {MAX_TRIANGLES} triangles")
     except UnicodeDecodeError as exc:
         raise _error(name, "Not an STL file: the text is not valid UTF-8") from exc
-    if not tokens or tokens[0].lower() != "solid":
-        raise _error(
-            name,
-            "Not an STL file: the size does not match a binary STL and it "
-            "does not start with 'solid'",
-        )
-    vertices: list[Vec3] = []
-    i = 0
-    while i < len(tokens):
-        if tokens[i].lower() == "vertex":
-            try:
-                x, y, z = (float(t) for t in tokens[i + 1 : i + 4])
-            except ValueError as exc:
-                raise _error(name, f"Bad vertex near token {i}: {exc}") from exc
-            if len(tokens[i + 1 : i + 4]) < 3:
-                raise _error(name, "The file ends inside a vertex")
-            if not all(isfinite(v) for v in (x, y, z)):
-                raise _error(
-                    name, f"Vertex {len(vertices)} has a NaN or infinite value"
-                )
-            vertices.append((x, y, z))
-            i += 4
-            if len(vertices) > 3 * MAX_TRIANGLES:
-                raise _error(name, f"More than {MAX_TRIANGLES} triangles")
-        else:
-            i += 1
+    if not seen_solid:
+        raise _error(name, "Not an STL file: it is empty")
     if len(vertices) % 3:
         raise _error(name, f"{len(vertices)} vertices do not make whole triangles")
     return [

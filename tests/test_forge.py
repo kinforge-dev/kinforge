@@ -142,8 +142,10 @@ def test_a_binary_stl_whose_header_says_solid_is_still_binary() -> None:
         (lambda: write_binary_stl(cube())[:-7], "Not an STL"),  # truncated
         (lambda: b"", "no triangles|Not an STL"),
         (lambda: b"hello world", "Not an STL"),
-        (lambda: b"solid x\nfacet\nvertex 1 2\n", "vertex|ends"),
+        (lambda: b"solid x\nfacet\nvertex 1 2\n", "needs three numbers"),
         (lambda: b"solid x\nvertex 0 0 0\nvertex 1 0 0\n", "whole triangles"),
+        (lambda: b"solid x\nvertex 0 0 abc\n", "Bad vertex on line 2"),
+        (lambda: b"solid x\n" + b"x" * 5000 + b"\n", "longer than"),
         (lambda: b"solid x\nvertex 0 0 nan\nvertex 1 0 0\nvertex 0 1 0\n", "NaN"),
         (lambda: b"\xff\xfe" + b"solid" + b"\x80" * 40, "Not an STL|UTF-8"),
     ],
@@ -401,3 +403,44 @@ def test_view_without_viser_prints_a_hint(
     assert run("--builtin", "cube", "--out", str(out), "--mass", "1", "--view") == 2
     assert out.exists()  # the robot was written; only the viewer is missing
     assert 'pip install "kinforge[viewer]"' in capsys.readouterr().err
+
+
+def _ascii_stl(triangles) -> bytes:
+    return (
+        "solid t\n"
+        + "".join(
+            "facet normal 0 0 0\n outer loop\n"
+            + "".join(f"  vertex {x!r} {y!r} {z!r}\n" for x, y, z in tri)
+            + " endloop\nendfacet\n"
+            for tri in triangles
+        )
+        + "endsolid t\n"
+    ).encode()
+
+
+def test_the_triangle_cap_applies_while_streaming(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kinforge.forge import stl
+
+    monkeypatch.setattr(stl, "MAX_TRIANGLES", 12)
+    assert len(parse_stl(_ascii_stl(cube()))) == 12  # exactly at the cap
+    with pytest.raises(KinforgeError, match="More than 12 triangles"):
+        parse_stl(_ascii_stl(cube() + cube()[:1]))
+    with pytest.raises(KinforgeError, match="exceed"):
+        parse_stl(write_binary_stl(cube() + cube()[:1]))
+
+
+def test_ascii_parsing_does_not_hold_a_token_list_of_the_whole_file() -> None:
+    import tracemalloc
+
+    many = [t for _ in range(4000) for t in cube()]  # 48,000 triangles
+    data = _ascii_stl(many)
+    tracemalloc.start()
+    triangles = parse_stl(data)
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert len(triangles) == len(many)
+    # the result alone is about three times the text; splitting the whole file
+    # into strings first took about nine times
+    assert peak < 6 * len(data), (peak, len(data))
