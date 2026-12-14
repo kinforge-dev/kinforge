@@ -92,6 +92,9 @@ during validation, compilation, or export. Catch their base class,
 and JSON pointers. See [Diagnostics](diagnostics.md). The CLI and the library
 report the same codes for the same input, which a test checks.
 
+The [notebooks](../notebooks/README.md) use this API step by step, and open in
+Colab.
+
 ## Stability
 
 The supported package-level API is `load`, `compile`, `render`, `build`,

@@ -556,18 +556,14 @@ def _run_view(args) -> int:
     else:
         source = Path(args.input)
         view = inputs.ViewInput(
-            _compile_file(args.input), None, inputs.mesh_resolver(source, packages)
+            _compile_file(args.input), inputs.mesh_resolver(source, packages)
         )
     try:
         if args.html:
-            viser_app.export_html(
-                view.model, args.html, origins=view.origins, resolver=view.resolver
-            )
+            viser_app.export_html(view.model, args.html, resolver=view.resolver)
             print(f"Wrote {args.html}")
         else:
-            viser_app.serve(
-                view.model, port=args.port, origins=view.origins, resolver=view.resolver
-            )
+            viser_app.serve(view.model, port=args.port, resolver=view.resolver)
     except viser_app.ViewerUnavailable as exc:
         print(exc, file=sys.stderr)
         return EXIT_USAGE
