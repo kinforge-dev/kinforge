@@ -31,20 +31,15 @@ try:
 except ImportError:  # pragma: no cover - exercised in a subprocess test
     argcomplete = None  # type: ignore[assignment]
 
+from kinforge import api
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.compiler.compiler_v0 import compile_v0
-from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.demo import FILES as DEMO_FILES
-from kinforge.errors import ExportError, KinforgeError
+from kinforge.errors import KinforgeError
 from kinforge.errors import render_text as render_diagnostic
-from kinforge.exporters.artifacts import state_bytes, write_artifacts
-from kinforge.exporters.capabilities import FEATURES, preflight, violations
-from kinforge.exporters.sdf import render_sdf
-from kinforge.exporters.urdf import _in_scope as urdf_in_scope
-from kinforge.exporters.urdf import render_urdf, select_robot
+from kinforge.exporters.artifacts import write_artifacts
+from kinforge.exporters.capabilities import FEATURES, preflight
 from kinforge.lint import load_config as load_lint_config
 from kinforge.lint import run_rules
-from kinforge.parser.loader import load_document
 from kinforge.review.diff import DiffResult, Tolerance, compare
 from kinforge.review.impact import ImpactResult, analyze
 from kinforge.review.query import inspect_model, render_text
@@ -77,12 +72,14 @@ _SHELLS = ("bash", "zsh")
 
 def _compile_file(path: str) -> CompiledModel:
     """Load and compile a document; shared by every command that needs a model."""
-    doc = load_document(path)
-    if getattr(doc, "version", None) in ("1.0", "1.1"):
-        logger.debug("Compiling v1 document")
-        return compile_v1(doc)  # type: ignore[arg-type]
-    logger.debug("Compiling v0 document")
-    return compile_v0(doc)  # type: ignore[arg-type]
+    doc = api.load(path)
+    version = getattr(doc, "version", None)
+    logger.debug(
+        "Compiling v1 document"
+        if version in ("1.0", "1.1")
+        else "Compiling v0 document"
+    )
+    return api.compile(doc)
 
 
 # --- build -----------------------------------------------------------------
@@ -120,40 +117,21 @@ def _run_build(args) -> int:
     if args.allow and not args.strict:
         print("kinforge build: error: --allow requires --strict", file=sys.stderr)
         return EXIT_USAGE
-    compiled = _compile_file(args.input)
-
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
     if fmt not in ("sdf", "urdf"):
         raise KinforgeError(f"Unknown output format {fmt!r}")
     if fmt == "sdf" and args.instance is not None:
         raise UsageError("--instance applies only to URDF output")
-    selection = None
-    if fmt == "urdf":
-        selection = select_robot(compiled, args.instance)
-    if args.strict:
-        findings = preflight(compiled, fmt)
-        if selection is not None:
-            findings = urdf_in_scope(findings, compiled, selection)
-        blocked = violations(findings, args.allow)
-        if blocked:
-            raise ExportError(diagnostics=tuple(blocked))
-    if fmt == "sdf":
-        xml = render_sdf(compiled)
-    else:
-        assert selection is not None
-        xml = render_urdf(compiled, robot_name=out.stem, instance=selection.instance)
-
-    files = {}
-    for name, inst in sorted(compiled.instances.items()):
-        if selection is not None and name != selection.instance:
-            continue
-        if inst.initial_joints:
-            sidecar = out.with_suffix(f".{name}.joint_states.json")
-            files[sidecar] = state_bytes(inst.initial_joints)
-    files[out] = xml
-    write_artifacts(files, source=Path(args.input))
-
+    # The same call a Python user makes: the CLI adds only parsing and printing.
+    api.build(
+        args.input,
+        out,
+        target=fmt,
+        instance=args.instance,
+        strict=args.strict,
+        allow=args.allow,
+    )
     logger.info(f"✔ Wrote {out}")
     return EXIT_OK
 

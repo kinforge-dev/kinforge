@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from kinforge.errors import Diagnostic, SchemaValidationError, pointer
 from kinforge.limits import DEFAULT_LIMITS, Limits
+from kinforge.parser import expressions
 from kinforge.parser.diagnostics import ReferenceIssues, validation_diagnostics
 
 FORMAT = "kinforge.component/1"
@@ -111,6 +112,19 @@ NAME_FIELDS = {
 }
 
 
+class Constraint(BaseModel):
+    """A requirement on the bound parameters, checked when a placement binds.
+
+    ``require`` is ``{"op": "ge"|"gt"|"le"|"lt", "args": [a, b]}`` over expressions
+    of the same kind; ``message`` says what a violation means for the author.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    require: Dict[str, Any]
+    message: Optional[str] = None
+
+
 class ComponentAssembly(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -128,6 +142,7 @@ class ComponentFile(BaseModel):
     parameters: Dict[str, ParameterDef] = Field(default_factory=dict)
     model: ModelShape
     repeats: List[RepeatGroup] = Field(default_factory=list)
+    constraints: List[Constraint] = Field(default_factory=list)
     assembly: ComponentAssembly
     ports: Dict[str, str] = Field(default_factory=dict)
 
@@ -174,6 +189,7 @@ class ComponentFile(BaseModel):
                 )
         issues.extend(_reference_issues(self))
         issues.extend(_repeat_issues(self))
+        issues.extend(_constraint_shape_issues(self))
         if issues:
             raise ReferenceIssues(issues)
         return self
@@ -268,7 +284,8 @@ _REFERENCE_KEYS = {"param", "scale", "offset"}
 
 
 def is_reference_candidate(node: object) -> bool:
-    return isinstance(node, dict) and "param" in node
+    """A parameter reference or an expression: anything evaluated at binding."""
+    return isinstance(node, dict) and ("param" in node or "op" in node)
 
 
 def position_kind(path: Sequence[str | int], model: Mapping[str, Any]) -> str | None:
@@ -339,10 +356,10 @@ def _reference_issues(comp: ComponentFile) -> list[Diagnostic]:
                     here,
                     "KF216",
                     problem,
-                    related=(
-                        (pointer("parameters", node["param"]),)
-                        if node.get("param") in comp.parameters
-                        else ()
+                    related=tuple(
+                        pointer("parameters", name)
+                        for name in expressions.parameters_in(node)
+                        if name in comp.parameters
                     ),
                 )
             )
@@ -365,6 +382,10 @@ def _reference_problem(
     where: str,
     parameters: Mapping[str, ParameterDef],
 ) -> str | None:
+    if expressions.is_expression(node):
+        if kind is None:
+            return f"an expression is not allowed at this position ({where})"
+        return expressions.problem(node, parameters, kind)
     extra = set(node) - _REFERENCE_KEYS
     if extra:
         return (
@@ -384,6 +405,47 @@ def _reference_problem(
     return None
 
 
+_DIMENSIONLESS = ("literal", "scalar", "integer")
+
+
+def _comparable(a: str, b: str) -> bool:
+    return (
+        a == b or "literal" in (a, b) or (a in _DIMENSIONLESS and b in _DIMENSIONLESS)
+    )
+
+
+def _constraint_shape_issues(comp: ComponentFile) -> list[Diagnostic]:
+    """A constraint compares two expressions of one kind (KF216 otherwise)."""
+    issues: list[Diagnostic] = []
+    for i, item in enumerate(comp.constraints):
+        here = pointer("constraints", i, "require")
+        req = item.require
+        message = None
+        if set(req) != {"op", "args"} or req.get("op") not in expressions.COMPARISONS:
+            message = (
+                "a constraint is {'op': one of "
+                f"{', '.join(sorted(expressions.COMPARISONS))}, 'args': [a, b]}}"
+            )
+        elif not isinstance(req["args"], list) or len(req["args"]) != 2:
+            message = "a constraint compares exactly two expressions"
+        else:
+            try:
+                kinds = [
+                    expressions.result_kind(arg, comp.parameters) for arg in req["args"]
+                ]
+            except ValueError as exc:
+                message = str(exc)
+            else:
+                if not _comparable(*kinds):
+                    message = (
+                        f"cannot compare {expressions.KIND_NAMES[kinds[0]]} with "
+                        f"{expressions.KIND_NAMES[kinds[1]]}"
+                    )
+        if message:
+            issues.append(Diagnostic(here, "KF216", message))
+    return issues
+
+
 def _repeat_issues(comp: ComponentFile) -> list[Diagnostic]:
     """Shape of the repeat groups; everything else is checked after expansion."""
     issues: list[Diagnostic] = []
@@ -397,15 +459,19 @@ def _repeat_issues(comp: ComponentFile) -> list[Diagnostic]:
             bad(pointer(*here, "index"), f"invalid index name {group.index!r}")
         count = group.count
         if isinstance(count, dict):
-            problem = (
-                "a repeat count takes a bare reference, not scale or offset"
-                if set(count) - {"param"}
-                else (
-                    _reference_problem(count, "integer", "count", comp.parameters)
-                    if "param" in count
-                    else "a count is an integer or a {'param': ...} reference"
+            if expressions.is_expression(count):
+                problem = _reference_problem(count, "integer", "count", comp.parameters)
+            else:
+                problem = (
+                    "a repeat count takes a bare reference, not scale or offset"
+                    if set(count) - {"param"}
+                    else (
+                        _reference_problem(count, "integer", "count", comp.parameters)
+                        if "param" in count
+                        else "a count is an integer, a {'param': ...} reference or "
+                        "an expression"
+                    )
                 )
-            )
             if problem:
                 bad(pointer(*here, "count"), problem, "KF216")
         elif not is_integer(count):
@@ -439,23 +505,39 @@ def _repeat_issues(comp: ComponentFile) -> list[Diagnostic]:
     return issues
 
 
+class SubstitutionError(Exception):
+    """An expression failed to evaluate; ``path`` locates it in the model."""
+
+    def __init__(self, path: tuple[str | int, ...], error: expressions.ExprError):
+        super().__init__(error.message)
+        self.path = path
+        self.message = error.message
+        self.params = error.params
+
+
 def substitute(
     model: Mapping[str, Any], values: Mapping[str, float | int | bool]
 ) -> dict[str, Any]:
-    """Copy of ``model`` with every reference replaced by ``value * scale + offset``."""
+    """Copy of ``model`` with every reference and expression replaced by its value.
 
-    def walk(node: Any) -> Any:
+    A reference is ``value * scale + offset``; an expression is evaluated over the
+    bound values. Raises ``SubstitutionError`` at the first expression that divides by
+    zero or is not finite.
+    """
+
+    def walk(node: Any, path: tuple[str | int, ...]) -> Any:
         if is_reference_candidate(node):
-            scale = node.get("scale", 1)
-            offset = node.get("offset", 0)
-            return float(values[node["param"]]) * scale + offset
+            try:
+                return expressions.evaluate(node, values)
+            except expressions.ExprError as exc:
+                raise SubstitutionError(path, exc) from exc
         if isinstance(node, dict):
-            return {k: walk(v) for k, v in node.items()}
+            return {k: walk(v, (*path, k)) for k, v in node.items()}
         if isinstance(node, list):
-            return [walk(v) for v in node]
+            return [walk(v, (*path, i)) for i, v in enumerate(node)]
         return node
 
-    result: dict[str, Any] = walk(dict(model))
+    result: dict[str, Any] = walk(dict(model), ())
     return result
 
 
