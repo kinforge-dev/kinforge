@@ -273,9 +273,10 @@ jobs:
           test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
 
   notebooks:
-    # Advisory: needs the optional notebooks extra and, for the UR5e notebook,
-    # network access to GitHub. The notebook reports itself as skipped (and the
-    # job still passes) when the download is unavailable.
+    # Required. Notebooks 01 and 03 need no network. Notebook 02 downloads
+    # Universal Robots' description and reports itself as skipped (the job still
+    # passes) when the download is unavailable, so a network outage does not
+    # block merging, but a real error in any notebook does.
     name: Notebooks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -368,7 +369,7 @@ jobs:
 
   required:
     name: Required checks
-    needs: [test, quality, package, security, changelog]
+    needs: [test, quality, package, security, changelog, notebooks]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -380,8 +381,9 @@ jobs:
           PACKAGE: ${{ needs.package.result }}
           SECURITY: ${{ needs.security.result }}
           CHANGELOG: ${{ needs.changelog.result }}
+          NOTEBOOKS: ${{ needs.notebooks.result }}
         run: |
           # The changelog job runs on pull requests only, so it is skipped
           # on pushes and schedules; every other job must succeed.
-          test "$TEST,$QUALITY,$PACKAGE,$SECURITY" = 'success,success,success,success'
+          test "$TEST,$QUALITY,$PACKAGE,$SECURITY,$NOTEBOOKS" = 'success,success,success,success,success'
           case "$CHANGELOG" in success|skipped) ;; *) echo "changelog: $CHANGELOG"; exit 1 ;; esac
