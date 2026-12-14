@@ -39,7 +39,7 @@ from kinforge.errors import ExportError, KinforgeError
 from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.capabilities import FEATURES, preflight, violations
-from kinforge.exporters.sdf import render_sdf
+from kinforge.exporters.sdf import external_base_for, render_sdf
 from kinforge.exporters.urdf import _in_scope as urdf_in_scope
 from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.lint import load_config as load_lint_config
@@ -139,7 +139,9 @@ def _run_build(args) -> int:
         if blocked:
             raise ExportError(diagnostics=tuple(blocked))
     if fmt == "sdf":
-        xml = render_sdf(compiled)
+        xml = render_sdf(
+            compiled, external_base=external_base_for(Path(args.input), out)
+        )
     else:
         assert selection is not None
         xml = render_urdf(compiled, robot_name=out.stem, instance=selection.instance)

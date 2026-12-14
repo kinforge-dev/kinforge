@@ -15,7 +15,7 @@ from kinforge.errors import (
     SchemaValidationError,
 )
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
-from kinforge.exporters.sdf import render_sdf
+from kinforge.exporters.sdf import external_base_for, render_sdf
 from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.loader import DocumentAny, load_document
@@ -60,6 +60,7 @@ def render(
     target: Literal["sdf"] = "sdf",
     *,
     world_name: str | None = None,
+    external_base: str = "",
 ) -> bytes:
     """Render an SDF model or world."""
     ...
@@ -84,8 +85,12 @@ def render(
     world_name: str | None = None,
     robot_name: str | None = None,
     instance: str | None = None,
+    external_base: str = "",
 ) -> bytes:
     """Render UTF-8 XML bytes with the naming option for the chosen target.
+
+    ``external_base`` (SDF only) is the path from the output file's directory to the
+    document's, which the URIs of external models are relative to.
 
     URDF describes one robot: ``instance`` selects it and is required when the
     model has several instances.
@@ -95,10 +100,12 @@ def render(
             raise TypeError("robot_name is only supported for URDF")
         if instance is not None:
             raise TypeError("instance is only supported for URDF")
-        return render_sdf(model, world_name=world_name)
+        return render_sdf(model, world_name=world_name, external_base=external_base)
     if target == "urdf":
         if world_name is not None:
             raise TypeError("world_name is only supported for SDF")
+        if external_base:
+            raise TypeError("external_base is only supported for SDF")
         if robot_name is None:
             return render_urdf(model, instance=instance)
         return render_urdf(model, robot_name=robot_name, instance=instance)
@@ -118,7 +125,7 @@ def build(
     if target == "sdf":
         if instance is not None:
             raise TypeError("instance is only supported for URDF")
-        xml = render(model, "sdf")
+        xml = render(model, "sdf", external_base=external_base_for(source, output))
     elif target == "urdf":
         selection = select_robot(model, instance)
         instance = selection.instance

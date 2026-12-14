@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -200,6 +201,8 @@ def _entities(doc: DocumentAny) -> Entities:
             found[(kind, item.name)] = ((*prefix, i), item)
     for j, ref in enumerate(getattr(doc, "components", ())):  # schema 1.1
         found[("component", f"{ref.name}@{ref.version}")] = (("components", j), ref)
+    for k, spec in enumerate(getattr(doc, "external_models", ())):  # schema 1.1
+        found[("external", spec.name)] = (("external_models", k), spec)
     return found
 
 
@@ -386,6 +389,28 @@ def _compare_component(c: _Compare, b: Any, h: Any) -> None:
     )
 
 
+def _external_digest(doc: DocumentAny, name: str) -> Optional[str]:
+    """One SHA-256 over every file read for an external model, in the order read."""
+    info = getattr(doc, "loaded_externals", {}).get(name)
+    if info is None:
+        return None
+    text = "".join(f"{f.path}:{f.sha256}\n" for f in info.files)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _compare_external(c: _Compare, b: Any, h: Any) -> None:
+    """An external SDF model: where it is, the placement and the bytes of its files."""
+    assert c.base is not None and c.head is not None
+    c.value(("uri",), b.uri, h.uri)
+    c.pose(("pose",), b.pose, h.pose)
+    c.value(("anchors",), tuple(sorted(b.anchors)), tuple(sorted(h.anchors)))
+    c.value(
+        ("sha256",),
+        _external_digest(c.base[0], b.name),
+        _external_digest(c.head[0], h.name),
+    )
+
+
 def _parameter_kind(doc: DocumentAny, inst: Any, name: str) -> Optional[str]:
     if getattr(inst, "component", None) is None:
         return None
@@ -462,6 +487,7 @@ _COMPARERS = {
     "assembly": _compare_assembly,
     "instance": _compare_instance,
     "component": _compare_component,
+    "external": _compare_external,
 }
 
 

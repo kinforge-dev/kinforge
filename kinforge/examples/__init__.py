@@ -26,6 +26,7 @@ _EXAMPLES = {
     "complex_arm": "A seven-link arm with boxes and cylinders (version 0.1)",
     "conveyor_line": "Three copies of a roller conveyor with eleven rollers, repeated (1.1)",
     "conveyor_component": "Two placements of a local conveyor component file (1.1)",
+    "external_models": "An arm beside two placed copies of an SDF crate and an SDF rack (1.1)",
     "dual_arm": "Two arms, one assembly, two placements, the demo workcell (1.0)",
     "industrial_arm": "A six-joint arm with limits, a tool frame and defaults (1.0)",
     "simple_arm": "A minimal two-link arm, the smallest useful document (0.1)",
@@ -51,6 +52,11 @@ def _known(name: str) -> str:
 
 
 _EXTRA = {
+    "external_models": (
+        "models/crate.sdf",
+        "models/pallet_rack/model.sdf",
+        "models/pallet_rack/model.config",
+    ),
     "conveyor_component": ("parts/conveyor.component.json",),
     "conveyor_line": ("parts/roller_conveyor.component.json",),
 }
