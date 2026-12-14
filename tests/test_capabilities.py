@@ -228,6 +228,24 @@ def test_unknown_inertia_is_reported_for_a_mass_without_a_tensor():
     assert "chooses the inertia" in preflight(mass_only, "sdf")[0].message
 
 
+def test_a_derived_inertial_is_known_so_neither_target_reports_it():
+    from kinforge.model.body import Geometry
+    from kinforge.model.inertia import derive_for
+
+    body = Body("a", mass=2.0, collision=Geometry("sphere", radius=0.5))
+    derived = derive_for(body, "collision")
+    assert derived.source == "computed:collision"
+    for target in ("sdf", "urdf"):
+        assert codes(preflight(single(body), target)) == ["KF414"]
+        known = Body("a", mass=2.0, collision=body.collision, inertial=derived)
+        assert preflight(single(known), target) == []
+
+
+def test_unknown_inertia_remedy_points_at_from():
+    (finding,) = preflight(single(Body("a", mass=1.0)), "sdf")
+    assert finding.code == "KF414" and '"from"' in finding.remedy
+
+
 def test_an_inertial_replaces_the_missing_mass_and_unknown_inertia_findings():
     for body in (Body("a", inertial=KNOWN), Body("a", mass=1.0, inertial=KNOWN)):
         for target in ("sdf", "urdf"):

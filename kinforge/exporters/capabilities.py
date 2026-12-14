@@ -154,7 +154,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         _A,
         "A body with a mass but no inertia tensor is written with the mass alone, "
         "so the simulator chooses the inertia",
-        "Give the body an inertial (schema 1.1).",
+        'Give the body an inertial (schema 1.1), or write "from": "collision" in it to derive one.',
     ),
     _row(
         "unknown-inertia",
@@ -163,7 +163,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         "urdfdom needs an inertia tensor with the mass, so a body with a mass but "
         "no inertia tensor gets an approximate uniform-density tensor of its "
         "single primitive geometry, or no inertial element at all",
-        "Give the body an inertial (schema 1.1).",
+        'Give the body an inertial (schema 1.1), or write "from": "collision" in it to derive one.',
     ),
     _row("limit-defaults", "sdf", _E, "Effort and velocity are not written"),
     _row(
