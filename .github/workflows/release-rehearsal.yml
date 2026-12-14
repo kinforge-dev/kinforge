@@ -19,8 +19,6 @@ on:
       - pyproject.toml
       - MANIFEST.in
       - CHANGELOG.md
-      - changelog.d/**
-      - README.md
       - scripts/check_release.py
       - scripts/check-distributions.sh
       - .github/workflows/release-rehearsal.yml
