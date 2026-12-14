@@ -1,15 +1,33 @@
 #!/usr/bin/env bash
 # Run from the repository root. Never install from a previous build.
+#
+# By default the wheel and the sdist are built here, into a temporary folder.
+# With DIST_DIR set to an absolute path, nothing is built: the one wheel and one
+# sdist in that folder are verified instead, and SHA256SUMS is written next to
+# them, so the files that are checked are the files a release would publish.
 set -euo pipefail
 unset PYTHONPATH PYTHONHOME
 root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-python -m build --sdist --wheel --outdir "$work/dist"
-python -m twine check --strict "$work"/dist/*
+if [ -n "${DIST_DIR:-}" ]; then
+    case "$DIST_DIR" in /*) ;; *) echo "DIST_DIR must be an absolute path" >&2; exit 2 ;; esac
+    dist=$DIST_DIR
+    shopt -s nullglob
+    wheels=("$dist"/*.whl)
+    sdists=("$dist"/*.tar.gz)
+    if [ "${#wheels[@]}" -ne 1 ] || [ "${#sdists[@]}" -ne 1 ]; then
+        echo "DIST_DIR must hold exactly one wheel and one sdist" >&2
+        exit 2
+    fi
+else
+    dist=$work/dist
+    python -m build --sdist --wheel --outdir "$dist"
+fi
+python -m twine check --strict "$dist"/*
 
 cd "$work"
-for artifact in "$work"/dist/*.whl "$work"/dist/*.tar.gz; do
+for artifact in "$dist"/*.whl "$dist"/*.tar.gz; do
     echo "Checking $(basename "$artifact")"
     (
         mkdir "$(basename "$artifact")"
@@ -61,3 +79,6 @@ PY
         python -I -m pytest -q test_schema_compatibility.py
     )
 done
+if [ -n "${DIST_DIR:-}" ]; then
+    python "$root/scripts/check_release.py" sums "$dist"
+fi

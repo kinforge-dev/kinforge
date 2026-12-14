@@ -32,6 +32,15 @@ reported as skipped, with the job still passing, when the download is
 unavailable, unless `KINFORGE_REQUIRE_NETWORK=1`. Notebooks are committed
 without outputs (the `nbstripout` pre-commit hook, and a test).
 
+The `Release rehearsal` workflow is a dry run of a release: it builds the wheel and the
+sdist twice and compares them, checks the metadata, contents and changelog fragments with
+`scripts/check_release.py`, records `SHA256SUMS`, keeps the archives as a release
+candidate, and installs those exact files on Python 3.10 and 3.15. It runs on
+`workflow_dispatch` (with an optional tag to check) and on pull requests that touch the
+version, the changelog or the packaging files. It has read-only access, no secrets and no
+environment, creates no tag and uploads nowhere; it is advisory. See
+[docs/releasing.md](../../docs/releasing.md).
+
 ## Reproduce locally
 
 Start in the repository root with a fresh virtual environment for each Python

@@ -266,6 +266,7 @@ including when the model is invalid.
 - [Notebooks: quickstart, URDF round trip, review](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/README.md)
 - [3D viewer and media regeneration](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md)
 - [Deterministic build outputs and atomic replacement](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md)
+- [Releasing: the rehearsal, checklist and rollback](https://github.com/kinforge-dev/kinforge/blob/master/docs/releasing.md)
 - [Contributing guide](https://github.com/kinforge-dev/kinforge/blob/master/CONTRIBUTING.md)
 - [Contribution workflow and checks for agents and new contributors](https://github.com/kinforge-dev/kinforge/blob/master/AGENTS.md)
 - [Changelog](https://github.com/kinforge-dev/kinforge/blob/master/CHANGELOG.md)
