@@ -145,3 +145,25 @@ one roller diameter (`pitch >= 2 * roller_radius`) is a constraint error (`KF218
 prints the bound values. The masses follow the geometry: a roller weighs
 `roller_density * pi * roller_radius^2 * (width - 0.04)` and the frame `frame_density * length * width * height`,
 with box and cylinder inertia tensors derived from the geometry (`"from": "collision"`, 5.63 kg per default roller). See [the design record](../docs/design/components.md#expressions-and-constraints).
+
+**More rollers.** Raising `roller_count` spreads the same span over more gaps: the first and
+last rollers stay where they are (the span is still `length - 2 * end_margin`), the pitch
+becomes `span / (roller_count - 1)`, the interior rollers move, and the ids are stable:
+`roller_0000` to `roller_0012` keep their names and the new roller is `roller_0013` (the
+index has a fixed width, so no id is ever renamed). 13 rollers give a 0.4 m pitch, 14 give
+0.3692 m, 25 give 0.2 m. `tests/test_conveyor.py` checks it.
+
+**What the placements come to** (`forward_kinematics`, metres; `tests/test_conveyor.py`
+checks the same numbers):
+
+| Frame | Position |
+| --- | --- |
+| `infeed/roller_0000`, `infeed/roller_0012` | x = -2.4 and 2.4 (span 4.8 m), pitch 0.4 m |
+| `infeed/surface`, `infeed/exit` | (0, 0, 0.18) and (2.5, 0, 0.18): the centre of the transport surface, 0.18 m above the frame centre (half the 0.2 m frame plus a 0.08 m roller diameter) |
+| `outfeed` (root frame) | (4, 0, 0): its centre is half its 3 m length beyond the infeed's exit |
+| `outfeed/entry` relative to `infeed/exit` | (0, 0, 0): the ports coincide |
+| `outfeed/roller_0000`, `outfeed/roller_0006` | x = 2.6 and 5.4: the outfeed's entry at 2.5 plus its 0.1 m margin, span 2.8 m, pitch 0.4667 m |
+
+`examples/palletizing_cell/` places these two conveyors in a whole workcell, and
+[the README picture](https://github.com/kinforge-dev/kinforge/blob/master/docs/assets/palletizing_cell.png)
+shows them.

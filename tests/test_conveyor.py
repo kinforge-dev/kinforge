@@ -163,3 +163,48 @@ def test_the_cell_builds_to_sdf_deterministically():
     first = api.render(model, "sdf")
     assert first == api.render(build(CELL), "sdf")
     assert b"outfeed" in first and b"infeed" in first
+
+
+def test_more_rollers_redistribute_the_pitch_and_keep_every_existing_id(tmp_path):
+    """Raising the count spreads the same span over more gaps: the end rollers stay,
+    the pitch shrinks as span / (count - 1), the old ids survive and new ones append."""
+    small = build(project(tmp_path / "a"))
+    bigger_dir = tmp_path / "b"
+    bigger_dir.mkdir()
+    bigger = build(project(bigger_dir, infeed={"roller_count": 14}))
+    old = sorted(k for k in small.bodies if k.startswith("infeed/roller_"))
+    new = sorted(k for k in bigger.bodies if k.startswith("infeed/roller_"))
+    assert len(old) == 13 and len(new) == 14
+    assert set(old) < set(new) and new[-1] == "infeed/roller_0013"
+    before, after = forward_kinematics(small), forward_kinematics(bigger)
+    xs = [after.world[k].translation[0] for k in new]
+    # the first and last rollers do not move, so the span is still 4.8 m
+    assert xs[0] == pytest.approx(-2.4) and xs[-1] == pytest.approx(2.4)
+    pitch = 4.8 / 13
+    assert [b - a for a, b in zip(xs, xs[1:], strict=False)] == pytest.approx(
+        [pitch] * 13
+    )
+    # the interior rollers moved (the redistribution), each by a different amount
+    moved = [
+        after.world[k].translation[0] - before.world[k].translation[0] for k in old
+    ]
+    assert moved[0] == pytest.approx(0.0) and any(abs(m) > 1e-3 for m in moved[1:])
+    # the roller's own properties are unchanged
+    assert (
+        bigger.bodies["infeed/roller_0003"].inertial.mass
+        == small.bodies["infeed/roller_0003"].inertial.mass
+    )
+
+
+def test_the_numbers_in_the_examples_readme_are_the_computed_ones():
+    fk = forward_kinematics(build(CELL))
+    at = lambda key: fk.world[key].translation  # noqa: E731
+    assert at("infeed/surface") == pytest.approx((0.0, 0.0, 0.18))
+    assert at("infeed/exit") == pytest.approx((2.5, 0.0, 0.18))
+    assert at("outfeed/frame")[:2] == pytest.approx((4.0, 0.0))
+    assert fk.relative("outfeed/entry", "infeed/exit").translation == pytest.approx(
+        (0, 0, 0), abs=1e-12
+    )
+    xs = [at(f"outfeed/roller_{k:04d}")[0] for k in (0, 6)]
+    assert xs == pytest.approx([2.6, 5.4])
+    assert (xs[1] - xs[0]) / 6 == pytest.approx(2.8 / 6)  # pitch 0.4667
