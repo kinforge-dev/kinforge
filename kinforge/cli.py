@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover - exercised in a subprocess test
 from kinforge import api
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.demo import FILES as DEMO_FILES
-from kinforge.errors import KinforgeError
+from kinforge.errors import KinforgeError, SchemaValidationError
 from kinforge.errors import render_text as render_diagnostic
 from kinforge.exporters.artifacts import write_artifacts
 from kinforge.exporters.capabilities import FEATURES, preflight
@@ -110,6 +110,14 @@ def _add_build(sub) -> None:
         default=None,
         help="Instance to export as the URDF robot (required for several instances)",
     )
+    b.add_argument(
+        "--frozen",
+        action="store_true",
+        help="Refuse to build unless the inputs match the lock file (never writes it)",
+    )
+    b.add_argument(
+        "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -117,6 +125,13 @@ def _run_build(args) -> int:
     if args.allow and not args.strict:
         print("kinforge build: error: --allow requires --strict", file=sys.stderr)
         return EXIT_USAGE
+    # `forge` reuses this function with its own namespace, which has no lock options.
+    frozen, lock = getattr(args, "frozen", False), getattr(args, "lock", None)
+    if lock and not frozen:
+        print("kinforge build: error: --lock requires --frozen", file=sys.stderr)
+        return EXIT_USAGE
+    if frozen:
+        _verify_frozen(args.input, lock)
     out = Path(args.out)
     fmt = args.format or out.suffix.lstrip(".").lower()
     if fmt not in ("sdf", "urdf"):
@@ -304,6 +319,45 @@ def _run_init(args) -> int:
     files = {target / name: source.joinpath(name).read_bytes() for name in DEMO_FILES}
     write_artifacts(files)
     print(f"Wrote {len(files)} demo files to {target}")
+    return EXIT_OK
+
+
+# --- lock ------------------------------------------------------------------
+
+
+def _verify_frozen(document: str, lock: str | None) -> None:
+    """Raise ``KF111``/``KF112`` unless the inputs match the lock file."""
+    from kinforge.lock import default_lock_path, read_lock, verify_lock
+
+    path = Path(lock) if lock else default_lock_path(document)
+    problems = verify_lock(document, read_lock(path), path)
+    if problems:
+        raise SchemaValidationError(diagnostics=tuple(problems))
+
+
+def _add_lock(sub) -> None:
+    k = sub.add_parser(
+        "lock",
+        help="Write or refresh the lock file of a document's components and meshes",
+        parents=[_common()],
+    )
+    k.add_argument("input", help="Input JSON file")
+    k.add_argument(
+        "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
+    )
+    k.set_defaults(func=_run_lock)
+
+
+def _run_lock(args) -> int:
+    from kinforge.lock import compute_lock, default_lock_path, render_lock
+
+    path = Path(args.lock) if args.lock else default_lock_path(args.input)
+    lock = compute_lock(args.input, path)
+    write_artifacts({path: render_lock(lock)})
+    print(
+        f"Wrote {path} ({len(lock.components)} component(s), "
+        f"{len(lock.assets)} asset(s), {len(lock.unlocked)} unlocked)"
+    )
     return EXIT_OK
 
 
@@ -759,7 +813,13 @@ def _add_migrate(sub) -> None:
         "migrate", help="Migrate a JSON model to schema 1.0", parents=[_common()]
     )
     m.add_argument("input", metavar="FILE", help="Input JSON file")
-    m.add_argument("--to", default="1.0", help="Target schema version (default: 1.0)")
+    m.add_argument(
+        "--to",
+        default=None,
+        help="Target schema version. Default: 1.0, and a file already at 1.0 or "
+        "newer is left alone ('nothing to migrate', exit 0). Naming the version "
+        "the file already has is refused (KF116)",
+    )
     destination = m.add_mutually_exclusive_group()
     destination.add_argument("--out", metavar="OUT", help="Write to a separate file")
     destination.add_argument(
@@ -768,7 +828,7 @@ def _add_migrate(sub) -> None:
     m.add_argument(
         "--check",
         action="store_true",
-        help="Exit 1 if migration is needed, without writing",
+        help="Exit 1 if migration is needed (or the request is refused), without writing",
     )
     m.add_argument(
         "--format",
@@ -783,23 +843,30 @@ def _run_migrate(args) -> int:
     import json
     from dataclasses import asdict
 
-    from kinforge.migrate import migrate
-    from kinforge.parser.loader import read_object
+    from kinforge.migrate import DEFAULT_TARGET, migrate_file
 
     source = Path(args.input)
     try:
-        document, changes = migrate(
-            read_object(source), args.to, base_dir=source.resolve().parent
-        )
+        if args.to is None:
+            document = api.load(source)  # validates the source either way
+            if document.version != "0.1":
+                api.compile(document)
+                if args.format == "json":
+                    print("[]", file=sys.stderr)
+                else:
+                    print(
+                        f"Nothing to migrate: {source} is already at schema "
+                        f"version {document.version}.",
+                        file=sys.stderr,
+                    )
+                return EXIT_OK
+        payload, changes = migrate_file(source, args.to or DEFAULT_TARGET)
         if not args.check:
-            payload = json.dumps(document, indent=2, allow_nan=False) + "\n"
+            data = payload.encode("utf-8")
             if args.in_place:
-                if changes:
-                    write_artifacts({source: payload.encode("utf-8")})
+                write_artifacts({source: data})
             elif args.out is not None:
-                write_artifacts(
-                    {Path(args.out): payload.encode("utf-8")}, source=source
-                )
+                write_artifacts({Path(args.out): data}, source=source)
             else:
                 sys.stdout.write(payload)
     except KinforgeError as exc:
@@ -813,15 +880,13 @@ def _run_migrate(args) -> int:
 
     if args.format == "json":
         print(json.dumps([asdict(change) for change in changes]), file=sys.stderr)
-    elif changes:
+    else:
         for change in changes:
             print(
                 f"{change.pointer}: {change.before!r} → {change.after!r}",
                 file=sys.stderr,
             )
-    else:
-        print("No migration needed.", file=sys.stderr)
-    return EXIT_INVALID if args.check and changes else EXIT_OK
+    return EXIT_INVALID if args.check else EXIT_OK
 
 
 # --- lint ------------------------------------------------------------------
@@ -872,6 +937,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_inspect,
     _add_init,
     _add_example,
+    _add_lock,
     _add_diff,
     _add_view,
     _add_forge,

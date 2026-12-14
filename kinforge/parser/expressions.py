@@ -11,17 +11,19 @@ an expression: a tree of numbers, parameter references and the operators ``add``
 
 It is data, not code: there are no variables, loops, functions, conditionals or
 strings, the size and depth are capped, and every result is checked to be finite.
-Operands are typed by the parameter kinds (length, angle, integer): ``add`` and ``sub``
-need equal kinds, a length times or over a dimensionless value stays a length, a length
-over a length is dimensionless, and a length times a length is rejected. A plain number
-is a *literal*, which adopts the kind of its neighbour (like the ``offset`` of a
-reference). See docs/design/components.md.
+Operands are typed by dimensional analysis over length, mass and angle: ``add`` and
+``sub`` need equal dimensions, ``mul`` and ``div`` add and subtract them (a density times
+a radius squared times a length is a mass), and a position takes the dimensions it is
+documented to take (a mass, a moment of inertia, a length, an angle, an integer count). A
+plain number is a *literal*, which adopts the kind of its neighbour (like the ``offset``
+of a reference). See docs/design/components.md.
 """
 
 from __future__ import annotations
 
 import math
-from typing import Any, List, Mapping, Optional, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 MAX_DEPTH = 8
 MAX_NODES = 64
@@ -30,16 +32,75 @@ _EVAL_DEPTH = 32  # evaluation tolerates the one level repeat offsets may add
 OPERATORS = {"add": 2, "sub": 2, "mul": 2, "div": 2, "neg": 1}
 COMPARISONS = {"ge": ">=", "gt": ">", "le": "<=", "lt": "<"}
 _SYMBOL = {"add": "+", "sub": "-", "mul": "*", "div": "/"}
-_DIMENSIONLESS = ("literal", "scalar", "integer")
-_PARAMETER_KINDS = {"length": "length", "angle": "angle", "integer": "integer"}
 
-KIND_NAMES = {
-    "literal": "a plain number",
-    "scalar": "a dimensionless value",
-    "integer": "an integer",
-    "length": "a length",
-    "angle": "an angle",
+
+@dataclass(frozen=True)
+class Kind:
+    """What a value measures: exponents of length, mass and angle.
+
+    ``literal`` is a plain number, which adopts the kind of its neighbour;
+    ``integral`` marks an integer parameter (the only thing a repeat count accepts).
+    """
+
+    length: int = 0
+    mass: int = 0
+    angle: int = 0
+    integral: bool = False
+    literal: bool = False
+
+    @property
+    def dimensions(self) -> Tuple[int, int, int]:
+        return (self.length, self.mass, self.angle)
+
+    @property
+    def dimensionless(self) -> bool:
+        return self.dimensions == (0, 0, 0)
+
+
+KINDS: Dict[str, Kind] = {
+    "literal": Kind(literal=True),
+    "scalar": Kind(),
+    "integer": Kind(integral=True),
+    "length": Kind(length=1),
+    "angle": Kind(angle=1),
+    "mass": Kind(mass=1),
+    "density": Kind(length=-3, mass=1),
+    "inertia": Kind(length=2, mass=1),
 }
+_NAMED = {
+    (1, 0, 0): "a length",
+    (0, 0, 1): "an angle",
+    (0, 1, 0): "a mass",
+    (-3, 1, 0): "a density",
+    (2, 1, 0): "a moment of inertia",
+    (2, 0, 0): "an area",
+    (3, 0, 0): "a volume",
+}
+_PARAMETER_KINDS = {
+    "length": "length",
+    "angle": "angle",
+    "integer": "integer",
+    "mass": "mass",
+    "density": "density",
+}
+
+
+def describe(kind: Kind) -> str:
+    """Words for a kind in messages: ``a length``, ``an integer``, ``kg*m^2``."""
+    if kind.literal:
+        return "a plain number"
+    if kind.integral:
+        return "an integer"
+    if kind.dimensionless:
+        return "a dimensionless value"
+    if kind.dimensions in _NAMED:
+        return _NAMED[kind.dimensions]
+    parts = [
+        f"{unit}^{power}" if power != 1 else unit
+        for unit, power in (("m", kind.length), ("kg", kind.mass), ("rad", kind.angle))
+        if power
+    ]
+    return "a quantity in " + "*".join(parts)
 
 
 class ExprError(Exception):
@@ -96,7 +157,7 @@ def _bounds(node: Any) -> Optional[str]:
     return None
 
 
-def result_kind(node: Any, parameters: Mapping[str, Any]) -> str:
+def result_kind(node: Any, parameters: Mapping[str, Any]) -> Kind:
     """The kind of an expression, or ``ValueError`` naming the first problem.
 
     ``parameters`` maps a name to an object with a ``type`` (a ``ParameterDef``).
@@ -107,9 +168,9 @@ def result_kind(node: Any, parameters: Mapping[str, Any]) -> str:
     return _kind(node, parameters)
 
 
-def _kind(node: Any, parameters: Mapping[str, Any]) -> str:
+def _kind(node: Any, parameters: Mapping[str, Any]) -> Kind:
     if is_number(node):
-        return "literal"
+        return KINDS["literal"]
     if _is_reference(node):
         return _reference_kind(node, parameters)
     if not is_expression(node):
@@ -127,11 +188,10 @@ def _kind(node: Any, parameters: Mapping[str, Any]) -> str:
     args = node["args"]
     if not isinstance(args, list) or len(args) != OPERATORS[op]:
         raise ValueError(f"{op} takes {OPERATORS[op]} argument(s)")
-    kinds = [_kind(arg, parameters) for arg in args]
-    return _combine(op, kinds)
+    return _combine(op, [_kind(arg, parameters) for arg in args])
 
 
-def _reference_kind(node: Mapping[str, Any], parameters: Mapping[str, Any]) -> str:
+def _reference_kind(node: Mapping[str, Any], parameters: Mapping[str, Any]) -> Kind:
     extra = set(node) - {"param", "scale", "offset"}
     if extra:
         raise ValueError(
@@ -146,49 +206,56 @@ def _reference_kind(node: Mapping[str, Any], parameters: Mapping[str, Any]) -> s
     declared = parameters[name].type
     if declared not in _PARAMETER_KINDS:
         raise ValueError(f"parameter {name!r} is a {declared} and has no numeric value")
-    return _PARAMETER_KINDS[declared]
+    return KINDS[_PARAMETER_KINDS[declared]]
 
 
-def _combine(op: str, kinds: List[str]) -> str:
+def _combine(op: str, kinds: List[Kind]) -> Kind:
     if op == "neg":
         return kinds[0]
     a, b = kinds
     if op in ("add", "sub"):
-        if a == b:
+        if a.literal and b.literal:
             return a
-        if a == "literal":
+        if a.literal:
             return b
-        if b == "literal":
+        if b.literal:
             return a
-        raise ValueError(f"cannot {op} {KIND_NAMES[a]} and {KIND_NAMES[b]}")
-    a_free, b_free = a in _DIMENSIONLESS, b in _DIMENSIONLESS
+        if a.dimensions != b.dimensions:
+            raise ValueError(f"cannot {op} {describe(a)} and {describe(b)}")
+        return replace(a, integral=a.integral and b.integral)
+    if a.literal and b.literal:
+        return a
     if op == "mul":
-        if a_free and b_free:
-            return _free_product(a, b)
-        if a_free:
+        if a.literal:
             return b
-        if b_free:
+        if b.literal:
             return a
-        raise ValueError(f"cannot multiply {KIND_NAMES[a]} by {KIND_NAMES[b]}")
-    # div
-    if b_free:
-        return "scalar" if a_free else a
-    if a == b:
-        return "scalar"
-    raise ValueError(f"cannot divide {KIND_NAMES[a]} by {KIND_NAMES[b]}")
+        return Kind(
+            a.length + b.length,
+            a.mass + b.mass,
+            a.angle + b.angle,
+            integral=a.integral and b.integral,
+        )
+    # div: a literal divisor leaves the kind, but the quotient is not an integer
+    if b.literal:
+        return replace(a, integral=False)
+    if a.literal:
+        return Kind(-b.length, -b.mass, -b.angle)
+    return Kind(a.length - b.length, a.mass - b.mass, a.angle - b.angle)
 
 
-def _free_product(a: str, b: str) -> str:
-    if a == b == "literal":
-        return "literal"
-    if "scalar" in (a, b):
-        return "scalar"
-    return "integer"
-
-
-def accepts(kind: str, expected: str) -> bool:
+def accepts(kind: Kind, expected: Kind) -> bool:
     """Whether a value of ``kind`` may stand where ``expected`` is required."""
-    return kind == expected or kind == "literal"
+    if kind.literal:
+        return True
+    if expected.integral:
+        return kind.integral
+    return kind.dimensions == expected.dimensions
+
+
+def compatible(a: Kind, b: Kind) -> bool:
+    """Whether two kinds can be compared by a constraint."""
+    return a.literal or b.literal or a.dimensions == b.dimensions
 
 
 def problem(node: Any, parameters: Mapping[str, Any], expected: str) -> Optional[str]:
@@ -197,9 +264,10 @@ def problem(node: Any, parameters: Mapping[str, Any], expected: str) -> Optional
         kind = result_kind(node, parameters)
     except ValueError as exc:
         return str(exc)
-    if not accepts(kind, expected):
-        return f"this position takes {KIND_NAMES[expected]}, the expression is " + (
-            KIND_NAMES[kind]
+    want = KINDS[expected]
+    if not accepts(kind, want):
+        return (
+            f"this position takes {describe(want)}, the expression is {describe(kind)}"
         )
     return None
 
