@@ -393,6 +393,13 @@ def _add_diff(sub) -> None:
         "--angle-tol", type=_non_negative, default=defaults.angle, metavar="RAD"
     )
     d.add_argument(
+        "--relative-tol",
+        type=_non_negative,
+        default=defaults.relative,
+        metavar="R",
+        help="Relative tolerance for the mass and inertia tensor of an inertial",
+    )
+    d.add_argument(
         "--fail-on",
         choices=["direct", "derived", "any"],
         default="any",
@@ -423,7 +430,7 @@ def _diff_format(args) -> str:
 
 
 def _run_diff(args) -> int:
-    tolerance = Tolerance(args.length_tol, args.angle_tol)
+    tolerance = Tolerance(args.length_tol, args.angle_tol, relative=args.relative_tol)
     if _diff_format(args) == "urdf":
         from kinforge.review.native import compare_urdf
 
