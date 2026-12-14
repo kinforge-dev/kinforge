@@ -317,6 +317,10 @@ class _Compare:
         self.value((*path, "length"), before.length, after.length, "m", length)
         self.value((*path, "uri"), before.uri, after.uri)
         self.vector((*path, "scale"), before.scale, after.scale)
+        before_origin = getattr(before, "origin", None)
+        after_origin = getattr(after, "origin", None)
+        if before_origin is not None or after_origin is not None:
+            self.pose((*path, "origin"), before_origin, after_origin)
 
 
 def _compare_body(c: _Compare, b: Any, h: Any) -> None:

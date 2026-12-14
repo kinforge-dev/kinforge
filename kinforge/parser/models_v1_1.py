@@ -1,4 +1,4 @@
-"""Schema 1.1: version 1.0 plus optional body ``inertial`` and instance ``static``."""
+"""Schema 1.1: version 1.0 plus optional body ``inertial``, geometry ``origin`` and instance ``static``."""
 
 from __future__ import annotations
 
@@ -20,7 +20,15 @@ from kinforge.errors import Diagnostic, pointer
 from kinforge.model.inertia import Inertial
 from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
-from kinforge.parser.models_v0 import Assembly, Body, Joint, JointLimits, ModelDef, Pose
+from kinforge.parser.models_v0 import (
+    Assembly,
+    Body,
+    Geometry,
+    Joint,
+    JointLimits,
+    ModelDef,
+    Pose,
+)
 from kinforge.parser.models_v1 import InstanceV1, reference_issues
 
 if TYPE_CHECKING:
@@ -71,8 +79,16 @@ class InertialV11(BaseModel):
         return self
 
 
+class GeometryV11(Geometry):
+    """A geometry that may say where it sits in its body (a URDF ``<origin>``)."""
+
+    origin: Optional[Pose] = None
+
+
 class BodyV11(Body):
     inertial: Optional[InertialV11] = None
+    visual: Optional[GeometryV11] = None
+    collision: Optional[GeometryV11] = None
 
 
 class JointLimitsV11(JointLimits):

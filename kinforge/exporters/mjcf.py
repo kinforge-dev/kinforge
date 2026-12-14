@@ -64,6 +64,11 @@ def _emit_geom(element: Element, name: str, body: Body) -> None:
         for geom in (body.visual, body.collision)
     ):
         raise ExportError(f"MJCF body {name!r} uses unsupported mesh geometry")
+    if any(
+        geom is not None and geom.origin is not None
+        for geom in (body.visual, body.collision)
+    ):
+        raise ExportError(f"MJCF body {name!r} places its geometry with an origin")
     if body.visual and body.collision and body.visual != body.collision:
         raise ExportError(
             f"MJCF body {name!r} has different visual and collision geometry"

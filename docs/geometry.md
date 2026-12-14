@@ -10,7 +10,9 @@ and revolute positions use radians.
 Each body contributes its collision geometry, with visual geometry used
 when collision geometry is absent. Boxes and spheres are centred at the
 link origin. Cylinders start at the link origin and extend along local
-+Z, so a cylinder of length `L` has local centre `(0, 0, L/2)`. The
++Z, so a cylinder of length `L` has local centre `(0, 0, L/2)`. A geometry
+that carries its own `origin` (schema 1.1, or read from a URDF) is placed there
+instead. The
 bounds use the resulting world-space shape. For a rotated cylinder, the
 projection along each world axis adds the contribution from the radius
 of the disk to the contribution from the half-length of the cylinder.
