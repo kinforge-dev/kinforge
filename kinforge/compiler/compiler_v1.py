@@ -16,6 +16,7 @@ from kinforge.compiler.components import (
 )
 from kinforge.compiler.repeat import Placement, expand_placements, remap_pointer
 from kinforge.errors import CompileError, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.model.inertia import Inertial
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose
@@ -26,7 +27,9 @@ from kinforge.parser.models_v1 import DocumentV1
 from kinforge.parser.models_v1_1 import DocumentV11, InstanceV11
 
 
-def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
+def compile_v1(
+    doc: Union[DocumentV1, DocumentV11], limits: Limits = DEFAULT_LIMITS
+) -> CompiledModel:
     """Compile a 1.0 or 1.1 document (1.1 only adds fields that lower afterwards)."""
     # Compile using v0 logic by converting doc shape:
     # (The ModelDef/Assembly/Joint/Body are identical. Only Instance differs.)
@@ -90,7 +93,7 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     else:
         states = {inst.name: inst.initial_joints for inst in doc.instances}
     try:
-        compiled = _compile(validated, states, placements, lowered)
+        compiled = _compile(validated, states, placements, lowered, limits)
     except CompileError as exc:
         if not any(item.repeat_index is not None for item in placed):
             raise
