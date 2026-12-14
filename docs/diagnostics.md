@@ -50,6 +50,7 @@ pointers in tooling because human messages and remedies can change.
 | KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
 | KF117 | An `external_models` SDF file is not one readable model: not XML, a DTD or entity, a world file, several models, no model name, too many elements or levels, or over the size limit; or a declared anchor is not a link, frame or joint of the model |
 | KF118 | An external SDF model's `<include>` chain loops or nests deeper than 8 files; the message lists the chain |
+| KF119 | `kinforge diff` on SDF files: an `<include>` was not read (missing, remote, outside the file's directory or unreadable), so the comparison is partial |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |

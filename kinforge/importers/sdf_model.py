@@ -291,7 +291,8 @@ def _bytes(file: Path, rel: str, limits: Limits) -> bytes:
         raise SdfModelError("KF106", f"{rel}: cannot read the file ({exc})") from exc
 
 
-def _model_element(data: bytes, rel: str) -> Element:
+def _parse_root(data: bytes, rel: str) -> Element:
+    """The ``<sdf>`` element of a bounded, safely parsed file."""
     if data.count(b"<") > 2 * MAX_ELEMENTS:  # bounds depth and size before parsing
         raise SdfModelError(
             "KF117",
@@ -306,6 +307,11 @@ def _model_element(data: bytes, rel: str) -> Element:
     _bound(root, rel)
     if root.tag != "sdf":
         raise SdfModelError("KF117", f"{rel}: the root element is not <sdf>")
+    return cast(Element, root)
+
+
+def _model_element(data: bytes, rel: str) -> Element:
+    root = _parse_root(data, rel)
     models = [child for child in root if child.tag == "model"]
     others = sorted({child.tag for child in root if child.tag != "model"})
     if "world" in others:
@@ -319,7 +325,7 @@ def _model_element(data: bytes, rel: str) -> Element:
             f"{rel}: expected exactly one <model> and nothing else under <sdf>, found "
             f"{found} model(s)" + (f" and {', '.join(others)}" if others else ""),
         )
-    return cast(Element, models[0])
+    return models[0]
 
 
 def _bound(root: Element, rel: str) -> None:
