@@ -1,6 +1,7 @@
 # Schema migration
 
-Use `kinforge.migrate.migrate` on a decoded JSON object.
+Use `kinforge.migrate.migrate` on a decoded JSON object, `migrate_text` on JSON text,
+or `migrate_file` on a path. The command line is `kinforge migrate FILE`.
 
 ```python
 import json
@@ -19,11 +20,27 @@ for change in changes:
 | `0.1` | `1.0` | Replace `/version` with `"1.0"`. Units, geometry, joint limits, and poses keep their meanings. Version 1.0 defaults to an empty initial joint state. |
 | `1.0` | `1.1` | Replace `/version` with `"1.1"`. Version 1.1 only adds optional fields, so every 1.0 document keeps its meaning. |
 | `0.1` | `1.1` | Replace `/version` with `"1.1"` in one step. |
-| `1.0` | `1.0` | Return an equal copy and an empty report after validating and compiling the source. Authored initial joint state is preserved. |
+| any | the document's own version | Refused with `KF116` ("The document is already at schema version ..., so there is nothing to migrate") after the source has been validated and compiled. Nothing is written. |
 
-The function copies the decoded object, retaining key order, explicit values,
-and omitted fields. The caller handles file I/O and any preservation of
-whitespace or numeric spelling in the original JSON text.
+`migrate` copies the decoded object, retaining key order, explicit values, and
+omitted fields. `migrate_text` and `migrate_file`, and so the command, go further:
+the result is the input text with **only the top-level `"version"` value
+rewritten**. Key order, indentation, line endings, and the spelling of every number
+and string (`1.50`, `1e0`, `2.0E-1`) are the input's bytes, so a migration is a
+one-line diff in review. If the text cannot be patched in place the migrated object
+is written with two-space indentation instead. Only a top-level `version` is
+touched; a `"version"` key inside a component reference or any other object is not.
+
+```bash
+kinforge migrate examples/simple_arm.json            # preview on stdout, report on stderr
+kinforge migrate examples/simple_arm.json --out new.json
+kinforge migrate examples/simple_arm.json --in-place
+kinforge migrate examples/simple_arm.json --check    # exit 1: a migration is needed
+```
+
+A request for the version the document already has is an error, not a no-op:
+`KF116`, exit status 1, nothing written. That includes `--check` on a document that
+is already current.
 
 Both versions must pass their runtime loader and compiler for a forward
 migration. The conversion also checks authored fields and compiled semantics.

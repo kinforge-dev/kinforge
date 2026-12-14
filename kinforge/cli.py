@@ -783,7 +783,7 @@ def _add_migrate(sub) -> None:
     m.add_argument(
         "--check",
         action="store_true",
-        help="Exit 1 if migration is needed, without writing",
+        help="Exit 1 if migration is needed (or the request is refused), without writing",
     )
     m.add_argument(
         "--format",
@@ -798,23 +798,17 @@ def _run_migrate(args) -> int:
     import json
     from dataclasses import asdict
 
-    from kinforge.migrate import migrate
-    from kinforge.parser.loader import read_object
+    from kinforge.migrate import migrate_file
 
     source = Path(args.input)
     try:
-        document, changes = migrate(
-            read_object(source), args.to, base_dir=source.resolve().parent
-        )
+        payload, changes = migrate_file(source, args.to)
         if not args.check:
-            payload = json.dumps(document, indent=2, allow_nan=False) + "\n"
+            data = payload.encode("utf-8")
             if args.in_place:
-                if changes:
-                    write_artifacts({source: payload.encode("utf-8")})
+                write_artifacts({source: data})
             elif args.out is not None:
-                write_artifacts(
-                    {Path(args.out): payload.encode("utf-8")}, source=source
-                )
+                write_artifacts({Path(args.out): data}, source=source)
             else:
                 sys.stdout.write(payload)
     except KinforgeError as exc:
@@ -828,15 +822,13 @@ def _run_migrate(args) -> int:
 
     if args.format == "json":
         print(json.dumps([asdict(change) for change in changes]), file=sys.stderr)
-    elif changes:
+    else:
         for change in changes:
             print(
                 f"{change.pointer}: {change.before!r} → {change.after!r}",
                 file=sys.stderr,
             )
-    else:
-        print("No migration needed.", file=sys.stderr)
-    return EXIT_INVALID if args.check and changes else EXIT_OK
+    return EXIT_INVALID if args.check else EXIT_OK
 
 
 # --- lint ------------------------------------------------------------------

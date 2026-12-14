@@ -225,15 +225,18 @@ def test_0_1_migrates_directly_to_1_1_and_default_target_stays_1_0():
     assert migrate(raw)[0]["version"] == "1.0"
 
 
-def test_1_1_to_1_1_is_a_copy_and_downgrade_is_refused():
+def test_1_1_to_1_1_and_a_downgrade_are_refused():
     raw = dual_arm_11()
-    copy, report = migrate(raw, "1.1")
-    assert (copy, report) == (raw, []) and copy is not raw
+    with pytest.raises(KinforgeError) as same:  # nothing to migrate: KF116
+        migrate(raw, "1.1")
+    (issue,) = same.value.diagnostics
+    assert (issue.code, issue.pointer) == ("KF116", "/version")
+    assert "already at schema version '1.1'" in issue.message
     for target in ("1.0", "0.1"):
         with pytest.raises(KinforgeError) as caught:
             migrate(raw, target)
         (issue,) = caught.value.diagnostics
         assert (issue.code, issue.pointer) == ("KF105", "/version")
     with pytest.raises(KinforgeError) as caught:
-        migrate(raw)
+        migrate(raw)  # the default target is 1.0, a downgrade for a 1.1 document
     assert caught.value.diagnostics[0].code == "KF105"

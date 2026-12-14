@@ -1,19 +1,34 @@
 """Migrate decoded Kinforge JSON documents between supported schema versions."""
 
+import json
 import os
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
 from kinforge.errors import Diagnostic, KinforgeError
-from kinforge.parser.loader import DocumentAny, parse_object
+from kinforge.limits import DEFAULT_LIMITS, Limits
+from kinforge.parser.loader import (
+    DocumentAny,
+    _decode,
+    _object_from_text,
+    _read_bytes,
+    parse_object,
+)
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.review.diff import compare_documents
 
-__all__ = ["MigrationChange", "migrate"]
+__all__ = [
+    "MigrationChange",
+    "migrate",
+    "migrate_file",
+    "migrate_text",
+    "patch_version",
+]
 
 
 @dataclass(frozen=True)
@@ -65,9 +80,20 @@ def migrate(
     document declares components, whose files are read to check the result.
     """
     source = parse_object(document_dict, base_dir=base_dir)
-    if target not in _TARGETS or (
-        source.version != target and (source.version, target) not in _FORWARD_STEPS
-    ):
+    if target in _TARGETS and source.version == target:
+        _compile(source)  # a source that does not compile is reported as itself first
+        raise KinforgeError(
+            diagnostics=(
+                Diagnostic(
+                    "/version",
+                    "KF116",
+                    f"The document is already at schema version {target!r}, so there "
+                    "is nothing to migrate",
+                    remedy="Ask for a newer target than the document's own version.",
+                ),
+            )
+        )
+    if target not in _TARGETS or (source.version, target) not in _FORWARD_STEPS:
         raise KinforgeError(
             diagnostics=(
                 Diagnostic(
@@ -81,9 +107,6 @@ def migrate(
 
     original = _compile(source)
     result = deepcopy(document_dict)
-    if source.version == target:
-        return result, []
-
     change = _FORWARD_STEPS[source.version, target]
     result["version"] = change.after
     migrated = parse_object(result, base_dir=base_dir)
@@ -112,3 +135,83 @@ def migrate(
             )
         )
     return result, [change]
+
+
+def _skip_space(text: str, at: int) -> int:
+    while at < len(text) and text[at] in " \t\r\n":
+        at += 1
+    return at
+
+
+def patch_version(text: str, new: str) -> str | None:
+    """Replace only the top-level ``"version"`` value in JSON ``text``.
+
+    Key order, spacing, line endings, number spelling and every other byte
+    stay as written. Returns ``None`` when the text cannot be patched in place:
+    it is not an object, has no top-level ``"version"`` string, or does not parse
+    the way a JSON object does.
+    """
+    decoder = json.JSONDecoder()
+    at = _skip_space(text, 0)
+    if at >= len(text) or text[at] != "{":
+        return None
+    at = _skip_space(text, at + 1)
+    try:
+        while at < len(text) and text[at] != "}":
+            key, at = decoder.raw_decode(text, at)
+            at = _skip_space(text, at)
+            if not isinstance(key, str) or text[at] != ":":
+                return None
+            start = _skip_space(text, at + 1)
+            value, end = decoder.raw_decode(text, start)
+            if key == "version":
+                if not isinstance(value, str):
+                    return None
+                return text[:start] + json.dumps(new) + text[end:]
+            at = _skip_space(text, end)
+            if text[at] == ",":
+                at = _skip_space(text, at + 1)
+    except (ValueError, IndexError):
+        return None
+    return None
+
+
+def migrate_text(
+    text: str,
+    target: str = "1.0",
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    source: str = "<text>",
+    limits: Limits = DEFAULT_LIMITS,
+) -> tuple[str, list[MigrationChange]]:
+    """Migrate JSON text; the result differs from ``text`` only in the version value.
+
+    Key order, indentation, line endings and the spelling of every number and string
+    are kept, because only the ``"version"`` literal is rewritten. If the text cannot
+    be patched in place, the migrated object is written with two-space indentation
+    instead. ``source`` names the text in diagnostics.
+    """
+    data = _object_from_text(text, source, limits)
+    result, changes = migrate(data, target, base_dir=base_dir)
+    patched = patch_version(text, result["version"])
+    if patched is None:
+        patched = json.dumps(result, indent=2, allow_nan=False) + "\n"
+    return patched, changes
+
+
+def migrate_file(
+    path: str | os.PathLike[str],
+    target: str = "1.0",
+    *,
+    limits: Limits = DEFAULT_LIMITS,
+) -> tuple[str, list[MigrationChange]]:
+    """Read ``path`` and migrate its text; component paths resolve beside it."""
+    source = Path(path)
+    text = _decode(_read_bytes(source, limits), str(source))
+    return migrate_text(
+        text,
+        target,
+        base_dir=source.resolve().parent,
+        source=str(source),
+        limits=limits,
+    )
