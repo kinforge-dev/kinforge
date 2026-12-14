@@ -191,6 +191,7 @@ lint configuration.
 | 4 | `kinforge diff` found changes that match `--fail-on` |
 | 5 | `kinforge test`: an assertion failed |
 | 6 | `kinforge test`: no test was collected, unless `--allow-empty` |
+| 7 | `kinforge diff` of URDF files: no change matched, but an input was only partly read |
 
 `kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
 on stdout (`[]` when valid); logs always go to stderr.

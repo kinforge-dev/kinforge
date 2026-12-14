@@ -87,7 +87,11 @@ python tools/render_media.py
 ```
 
 This captures the real viewer in headless Chromium and writes
-`docs/assets/industrial_arm.gif`, `industrial_arm.png` and `dual_arm.png`. With
+`docs/assets/industrial_arm.gif` and `industrial_arm.png`. Every
+image is 800 by 500 pixels with the same camera angle, lighting and background;
+the camera frames the whole animation (a first pass without the floor grid finds
+everything that is drawn in any pose, and the union plus a margin is cropped to
+the canvas), so nothing is clipped. With
 `--html` it also writes `industrial_arm.html`, which is not committed. The output was identical across two runs on one machine.
 The script forces Chromium's software renderer (SwiftShader) on every
 platform. Byte-identical output across different machines or platforms has not

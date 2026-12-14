@@ -92,7 +92,7 @@ class Viewer:
         self.server.scene.configure_default_lights(cast_shadow=False)
         size = ground_size(scene)
         center = camera_for(scene)[1]
-        self.server.scene.add_grid(
+        self._grid = self.server.scene.add_grid(
             "/ground",
             width=size,
             height=size,
@@ -105,6 +105,10 @@ class Viewer:
         self._draw(scene)
         for item in scene.unsupported:
             logger.warning("%s: %s", item.pointer, item.reason)
+
+    def set_grid_visible(self, visible: bool) -> None:
+        """Show or hide the floor grid (media captures hide it to frame the model)."""
+        self._grid.visible = visible
 
     @property
     def url(self) -> str:

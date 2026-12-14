@@ -203,8 +203,11 @@ def _emit_joint(robot: Element, name: str, joint: Joint) -> None:
             attrs["lower"] = number_str(joint.limits.lower)
         if joint.limits.upper is not None:
             attrs["upper"] = number_str(joint.limits.upper)
-        attrs.setdefault("effort", "1.0")
-        attrs.setdefault("velocity", "1.0")
+        # urdfdom requires both, so a limit the source lacks is written as 1.0
+        # and reported (KF409).
+        effort, velocity = joint.limits.effort, joint.limits.velocity
+        attrs["effort"] = number_str(effort) if effort is not None else "1.0"
+        attrs["velocity"] = number_str(velocity) if velocity is not None else "1.0"
         SubElement(j, "limit", attrib=attrs)
 
 

@@ -70,7 +70,32 @@
           }
         },
         "joints": {
-          "$ref": "v0.json#/properties/model/properties/joints"
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "v0.json#/definitions/joint"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "effort": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "velocity": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
         },
         "frames": {
           "$ref": "v0.json#/properties/model/properties/frames"

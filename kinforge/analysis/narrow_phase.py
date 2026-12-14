@@ -330,11 +330,15 @@ def _outward(
     return result
 
 
-def _epa(a: _Shape, b: _Shape, seed: tuple[_Vertex, ...]) -> tuple[float, bool]:
-    """Penetration depth of the cores and whether it reached the tolerance."""
+def _epa(
+    a: _Shape, b: _Shape, seed: tuple[_Vertex, ...]
+) -> tuple[float, bool, Vec3 | None]:
+    """Penetration depth of the cores, whether it reached the tolerance, and the
+    outward normal of the nearest face of ``a - b``: moving ``b`` along it by the
+    depth is the least translation that separates the cores."""
     points = _initial_polytope(a, b, seed)
     if len(points) < 4:
-        return 0.0, False
+        return 0.0, False, None
     faces = _outward(points, [(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)])
 
     def plane(face: tuple[int, int, int]) -> tuple[Vec3, float]:
@@ -347,16 +351,18 @@ def _epa(a: _Shape, b: _Shape, seed: tuple[_Vertex, ...]) -> tuple[float, bool]:
         return unit, _dot(unit, points[i])
 
     best = 0.0
+    best_normal: Vec3 | None = None
     for _ in range(_EPA_ITERATIONS):
         scored = [(plane(face), face) for face in faces]
         (normal, depth), _face = min(scored, key=lambda item: item[0][1])
         best = max(depth, 0.0)
+        best_normal = normal
         new = _minkowski(a, b, normal).point
         if _dot(new, normal) - depth <= _EPA_TOLERANCE:
-            return best, True
+            return best, True, best_normal
         visible = [f for (n_d, f) in scored if _dot(n_d[0], new) - n_d[1] > 1e-14]
         if not visible:
-            return best, False
+            return best, False, best_normal
         index = len(points)
         points.append(new)
         edges: set[tuple[int, int]] = set()
@@ -366,7 +372,7 @@ def _epa(a: _Shape, b: _Shape, seed: tuple[_Vertex, ...]) -> tuple[float, bool]:
         faces = [f for f in faces if f not in visible]
         faces.extend((i, j, index) for i, j in horizon)
         faces = _outward(points, faces)
-    return best, False
+    return best, False, best_normal
 
 
 # --- public records ----------------------------------------------------------------
@@ -381,8 +387,11 @@ class DistanceResult:
     before reaching its tolerance: a separated ``distance_m`` is then an upper
     bound on the gap, and a penetrating one a lower bound on the depth (as a
     negative number). ``witness`` holds the closest world points
-    on ``a`` and ``b`` for separated shapes. ``unavailable`` is never a pass:
-    ``distance_m`` is None and ``reason`` says why.
+    on ``a`` and ``b`` for separated shapes. ``direction`` is the unit vector, in
+    world coordinates, along which moving ``b`` is the least translation that
+    opens the gap: by the shortfall for a separated pair, or by the depth plus
+    any required clearance for a penetrating one. It is None where undefined.
+    ``unavailable`` is never a pass: ``distance_m`` is None and ``reason`` says why.
     """
 
     a: str
@@ -393,6 +402,7 @@ class DistanceResult:
     exact: bool = True
     witness: tuple[Vec3, Vec3] | None = None
     reason: str | None = None
+    direction: Vec3 | None = None
 
     def shortfall_m(self, minimum_m: float) -> float | None:
         """How far short of ``minimum_m`` the clearance is (0 when it suffices).
@@ -453,26 +463,44 @@ def _shape_of(
     return None, f"body {body!r} has unsupported geometry {geometry.type!r}"
 
 
-def _signed_distance(
-    a: _Shape, b: _Shape
-) -> tuple[float, bool, tuple[Vec3, Vec3] | None]:
-    """Signed distance, whether it is exact, and witness points if separated."""
+@dataclass(frozen=True)
+class _Query:
+    value: float
+    exact: bool
+    witness: tuple[Vec3, Vec3] | None
+    direction: Vec3 | None
+
+
+def _query(a: _Shape, b: _Shape) -> _Query:
     core = _gjk(a, b)
     rounding = a.radius + b.radius
     if not core.overlap:
         distance = core.distance - rounding
         witness = core.witness
-        if witness is not None and rounding > 0 and core.distance > 0:
+        direction: Vec3 | None = None
+        if witness is not None and core.distance > 1e-12:
             wa, wb = witness
-            toward_b = _scale(_sub(wb, wa), 1.0 / core.distance)
-            wa = _add(wa, _scale(toward_b, a.radius))
-            wb = _sub(wb, _scale(toward_b, b.radius))
-            witness = (wa, wb)
-        return distance, core.converged, witness if distance > 0 else None
+            direction = _scale(_sub(wb, wa), 1.0 / core.distance)
+            if rounding > 0:
+                witness = (
+                    _add(wa, _scale(direction, a.radius)),
+                    _sub(wb, _scale(direction, b.radius)),
+                )
+        return _Query(
+            distance, core.converged, witness if distance > 0 else None, direction
+        )
     if a.point and b.point:  # concentric spheres: only the radii remain
-        return -rounding, True, None
-    depth, exact = _epa(a, b, core.simplex)
-    return -(rounding + depth), exact, None
+        return _Query(-rounding, True, None, None)
+    depth, exact, normal = _epa(a, b, core.simplex)
+    return _Query(-(rounding + depth), exact, None, normal)
+
+
+def _signed_distance(
+    a: _Shape, b: _Shape
+) -> tuple[float, bool, tuple[Vec3, Vec3] | None]:
+    """Signed distance, whether it is exact, and witness points if separated."""
+    query = _query(a, b)
+    return query.value, query.exact, query.witness
 
 
 def distance_between(
@@ -482,12 +510,19 @@ def distance_between(
     shape_b: _Shape,
     tolerance_m: float = DEFAULT_TOLERANCE_M,
 ) -> DistanceResult:
-    value, exact, witness = _signed_distance(shape_a, shape_b)
+    q = _query(shape_a, shape_b)
+    value = q.value
     if abs(value) <= tolerance_m:
-        return DistanceResult(a, b, "touching", value, tolerance_m, exact, None)
+        return DistanceResult(
+            a, b, "touching", value, tolerance_m, q.exact, None, None, q.direction
+        )
     if value < 0:
-        return DistanceResult(a, b, "penetrating", value, tolerance_m, exact, None)
-    return DistanceResult(a, b, "separated", value, tolerance_m, exact, witness)
+        return DistanceResult(
+            a, b, "penetrating", value, tolerance_m, q.exact, None, None, q.direction
+        )
+    return DistanceResult(
+        a, b, "separated", value, tolerance_m, q.exact, q.witness, None, q.direction
+    )
 
 
 def distance(
