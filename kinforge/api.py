@@ -23,8 +23,10 @@ from kinforge.exporters.capabilities import preflight, violations
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import _in_scope as _urdf_in_scope
 from kinforge.exporters.urdf import render_urdf, select_robot
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.loader import (
     DocumentAny,
+    check_object,
     load_document,
     object_from_bytes,
     object_from_text,
@@ -40,6 +42,7 @@ __all__ = [
     "Diagnostic",
     "ExportError",
     "KinforgeError",
+    "Limits",
     "SchemaValidationError",
     "build",
     "compile",
@@ -55,6 +58,7 @@ def load(
     source: Source,
     *,
     base_dir: str | PathLike[str] | None = None,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> DocumentAny:
     """Validate a version 0.1, 1.0 or 1.1 document from a file or a mapping.
 
@@ -67,40 +71,51 @@ def load(
     ``SchemaValidationError`` diagnostics. ``base_dir`` is the folder that the
     ``components`` paths of a 1.1 document are relative to. A file uses its own
     folder, so passing ``base_dir`` with a path is a ``TypeError``; a mapping that
-    declares components must pass it.
+    declares components must pass it. ``limits`` bounds the file size, nesting,
+    integer and array sizes (see docs/limits.md); a mapping is held to the array
+    bound only, since depth, digits and size belong to text.
     """
     if isinstance(source, Mapping):
-        return parse_object(dict(source), base_dir=base_dir)
+        data = dict(source)
+        check_object(data, "<mapping>", limits)
+        return parse_object(data, base_dir=base_dir, limits=limits)
     if base_dir is not None:
         raise TypeError(
             "base_dir applies to a mapping or text; a file uses its own folder"
         )
-    return load_document(Path(source))
+    return load_document(Path(source), limits)
 
 
 def loads(
     text: str | bytes,
     *,
     base_dir: str | PathLike[str] | None = None,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> DocumentAny:
     """Validate a document from JSON text (``str``, or UTF-8 ``bytes``).
 
     The text gets the same size, nesting, duplicate-key and schema checks as a
-    file and raises the same diagnostics. ``base_dir`` is the folder that the
-    ``components`` paths of a 1.1 document are relative to; text that declares
-    components must pass it.
+    file and raises the same diagnostics, which name their source as ``<text>``
+    (or ``<bytes>``) where a file's name would be. ``base_dir`` is the folder that
+    the ``components`` paths of a 1.1 document are relative to; text that declares
+    components must pass it. ``limits`` is as for ``load``.
     """
     data = (
-        object_from_bytes(text) if isinstance(text, bytes) else object_from_text(text)
+        object_from_bytes(text, "<bytes>", limits)
+        if isinstance(text, bytes)
+        else object_from_text(text, "<text>", limits)
     )
-    return parse_object(data, base_dir=base_dir)
+    return parse_object(data, base_dir=base_dir, limits=limits)
 
 
-def compile(document: DocumentAny) -> CompiledModel:
-    """Compile a validated document with the compiler for its schema version."""
+def compile(document: DocumentAny, *, limits: Limits = DEFAULT_LIMITS) -> CompiledModel:
+    """Compile a validated document with the compiler for its schema version.
+
+    ``limits`` bounds the number of placements and expanded entities.
+    """
     if isinstance(document, DocumentV0):
-        return compile_v0(document)
-    return compile_v1(document)
+        return compile_v0(document, limits)
+    return compile_v1(document, limits)
 
 
 @overload
@@ -186,13 +201,13 @@ class BuildResult:
 
 
 def _model(
-    source: Source | DocumentAny | CompiledModel, base_dir: Any
+    source: Source | DocumentAny | CompiledModel, base_dir: Any, limits: Limits
 ) -> CompiledModel:
     if isinstance(source, CompiledModel):
         return source
     if isinstance(source, (DocumentV0, DocumentV1, DocumentV11)):
-        return compile(source)
-    return compile(load(source, base_dir=base_dir))
+        return compile(source, limits=limits)
+    return compile(load(source, base_dir=base_dir, limits=limits), limits=limits)
 
 
 def build(
@@ -206,6 +221,7 @@ def build(
     base_dir: str | PathLike[str] | None = None,
     strict: bool = False,
     allow: Iterable[str] = (),
+    limits: Limits = DEFAULT_LIMITS,
 ) -> BuildResult:
     """Build SDF or URDF and return a ``BuildResult``; write files when ``out`` is given.
 
@@ -219,11 +235,11 @@ def build(
     ``strict`` raises ``ExportError`` before anything is written when the
     capability findings include one that ``allow`` (feature names, see
     ``kinforge check``) does not cover. ``instance`` selects the robot a URDF
-    holds and is an error for SDF.
+    holds and is an error for SDF. ``limits`` is passed to loading and compiling.
     """
     # Load and compile first, so a bad source is reported before a bad format,
     # as it always was.
-    model = _model(source, base_dir)
+    model = _model(source, base_dir, limits)
     output = Path(out) if out is not None else None
     suffix = output.suffix.lstrip(".").lower() if output is not None else None
     chosen = target or suffix

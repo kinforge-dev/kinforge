@@ -21,8 +21,8 @@ kinforge.build("examples/dual_arm.json", "out/cell.sdf")  # also writes the file
 
 ## Loading
 
-`load(source, *, base_dir=None)` validates a `0.1`, `1.0` or `1.1` document from a
-file or a mapping, and `loads(text, *, base_dir=None)` validates JSON text, the
+`load(source, *, base_dir=None, limits=...)` validates a `0.1`, `1.0` or `1.1` document from a
+file or a mapping, and `loads(text, *, base_dir=None, limits=...)` validates JSON text, the
 same split as `json.load` and `json.loads`:
 
 | Call | `source` | Meaning |
@@ -37,7 +37,10 @@ file and raise the same diagnostics. A mapping is validated the same way, except
 that decoded data cannot repeat a key. `base_dir` is the folder that the
 `components` paths of a `1.1` document are relative to: a file uses its own
 folder (passing `base_dir` with a path is a `TypeError`), and text or a mapping
-that declares components must pass it. A document with no `version`, or an
+that declares components must pass it. `limits` is a `kinforge.limits.Limits` (see
+[limits](limits.md)); text and files get every bound, and a mapping only the array
+bound, since depth, integer digits and size are properties of text. The
+diagnostics for text name `<text>` (or `<bytes>`) where a file's name would be. A document with no `version`, or an
 unknown one, raises `KF102`.
 
 ```python
@@ -59,7 +62,7 @@ document = kinforge.loads(text, base_dir="models/")                            #
 ## Building
 
 `build(source, out=None, *, target=None, instance=None, robot_name=None,
-world_name=None, base_dir=None, strict=False, allow=())` returns a
+world_name=None, base_dir=None, strict=False, allow=(), limits=...)` returns a
 `BuildResult`.
 
 - `source` is a file path, a decoded mapping, a loaded document or a compiled model (for JSON text, pass `loads(text)`). The source is loaded before the format is checked, so a bad source is reported first.

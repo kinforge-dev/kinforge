@@ -5,13 +5,14 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, NoReturn, Union
 
 from pydantic import ValidationError
 
 from kinforge.errors import Diagnostic, SchemaValidationError, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.diagnostics import validation_diagnostics
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v1 import DocumentV1
@@ -19,9 +20,10 @@ from kinforge.parser.models_v1_1 import DocumentV11
 
 DocumentAny = Union[DocumentV0, DocumentV1, DocumentV11]
 
-MAX_INPUT_BYTES = 16 * 1024 * 1024
-MAX_JSON_DEPTH = 64
-MAX_INT_DIGITS = 4300
+# The defaults, under the names earlier versions exported.
+MAX_INPUT_BYTES = DEFAULT_LIMITS.max_input_bytes
+MAX_JSON_DEPTH = DEFAULT_LIMITS.max_depth
+MAX_INT_DIGITS = DEFAULT_LIMITS.max_int_digits
 
 _BOMS: tuple[tuple[bytes, str], ...] = (
     (codecs.BOM_UTF8, "UTF-8"),
@@ -32,44 +34,53 @@ _BOMS: tuple[tuple[bytes, str], ...] = (
 )
 
 
-def _fail_read(message: str, cause: BaseException | None = None) -> NoReturn:
-    issue = Diagnostic("", "KF101", f"Failed to read JSON: {message}")
+def _fail_read(
+    message: str, source: str, cause: BaseException | None = None, where: str = ""
+) -> NoReturn:
+    issue = Diagnostic(where, "KF101", f"Failed to read JSON from {source}: {message}")
     if cause is not None:
         raise SchemaValidationError(diagnostics=(issue,)) from cause
     raise SchemaValidationError(diagnostics=(issue,))
 
 
-def _read_bytes(file_path: Path) -> bytes:
+def _read_bytes(file_path: Path, limits: Limits) -> bytes:
+    source = str(file_path)
     try:
         size = file_path.stat().st_size
-        if size > MAX_INPUT_BYTES:
+        if size > limits.max_input_bytes:
             _fail_read(
-                f"input size ({size} bytes) exceeds maximum ({MAX_INPUT_BYTES} bytes)"
+                f"input size ({size} bytes) exceeds maximum "
+                f"({limits.max_input_bytes} bytes)",
+                source,
             )
         return file_path.read_bytes()
     except OSError as e:
-        _fail_read(str(e), e)
+        _fail_read(str(e), source, e)
 
 
-def _decode(raw: bytes) -> str:
+def _decode(raw: bytes, source: str) -> str:
     for bom, label in _BOMS:
         if raw.startswith(bom):
             _fail_read(
-                f"byte-order mark ({label} BOM) is not allowed; save as UTF-8 without BOM"
+                f"byte-order mark ({label} BOM) is not allowed; save as UTF-8 without BOM",
+                source,
             )
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError as e:
-        _fail_read(f"invalid UTF-8 encoding ({e})", e)
+        _fail_read(f"invalid UTF-8 encoding ({e})", source, e)
 
 
-def _parse_int(token: str) -> int:
-    digits = len(token) - (1 if token.startswith("-") else 0)
-    if digits > MAX_INT_DIGITS:
-        raise ValueError(
-            f"integer literal ({digits} digits) exceeds maximum ({MAX_INT_DIGITS} digits)"
-        )
-    return int(token)
+def _int_parser(limit: int) -> Callable[[str], int]:
+    def parse(token: str) -> int:
+        digits = len(token) - (1 if token.startswith("-") else 0)
+        if digits > limit:
+            raise ValueError(
+                f"integer literal ({digits} digits) exceeds maximum ({limit} digits)"
+            )
+        return int(token)
+
+    return parse
 
 
 class _ObjectTracker:
@@ -116,7 +127,7 @@ def _iter_children(
 _TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.DOTALL)
 
 
-def _check_text_depth(text: str) -> None:
+def _check_text_depth(text: str, source: str, limit: int) -> None:
     """Reject deep nesting before parsing.
 
     The json module recurses in C, and how it fails on very deep input differs
@@ -129,8 +140,8 @@ def _check_text_depth(text: str) -> None:
         char = match.group()
         if char in "[{":
             depth += 1
-            if depth > MAX_JSON_DEPTH:
-                _fail_read(f"nesting depth exceeds maximum ({MAX_JSON_DEPTH})")
+            if depth > limit:
+                _fail_read(f"nesting depth exceeds maximum ({limit})", source)
         elif char in "]}":
             depth = max(depth - 1, 0)
 
@@ -152,17 +163,40 @@ def _duplicate_key_issues(
     return tuple(issues)
 
 
-def _object_from_text(text: str) -> dict[str, Any]:
-    _check_text_depth(text)
+def _check_array_sizes(root: Any, source: str, limit: int) -> None:
+    """Reject an array with more than ``limit`` items, naming where it is."""
+    stack: list[tuple[tuple[str | int, ...], Any]] = [((), root)]
+    while stack:
+        path, node = stack.pop()
+        if isinstance(node, list):
+            if len(node) > limit:
+                _fail_read(
+                    f"array has {len(node)} items, more than the maximum ({limit})",
+                    source,
+                    where=pointer(*path),
+                )
+            children: Iterator[tuple[str | int, Any]] = enumerate(node)
+        elif isinstance(node, dict):
+            children = iter(node.items())
+        else:
+            continue
+        for step, child in children:
+            if isinstance(child, (dict, list)):
+                stack.append(((*path, step), child))
+
+
+def _object_from_text(text: str, source: str, limits: Limits) -> dict[str, Any]:
+    _check_text_depth(text, source, limits.max_depth)
     tracker = _ObjectTracker()
     try:
         data = json.loads(
             text,
             object_pairs_hook=tracker.hook,
-            parse_int=_parse_int,
+            parse_int=_int_parser(limits.max_int_digits),
         )
     except ValueError as e:
-        _fail_read(str(e), e)
+        _fail_read(str(e), source, e)
+    _check_array_sizes(data, source, limits.max_array_items)
 
     if not isinstance(data, dict):
         issue = Diagnostic("", "KF103", "Expected a JSON object")
@@ -172,42 +206,79 @@ def _object_from_text(text: str) -> dict[str, Any]:
     return data
 
 
-def object_from_bytes(raw: bytes) -> dict[str, Any]:
-    """Parse JSON bytes with the same limits and checks as a file."""
-    if len(raw) > MAX_INPUT_BYTES:
+def object_from_bytes(
+    raw: bytes, source: str = "<bytes>", limits: Limits = DEFAULT_LIMITS
+) -> dict[str, Any]:
+    """Parse JSON bytes with the same limits and checks as a file.
+
+    ``source`` labels the diagnostics, as the file name does for a file.
+    """
+    if len(raw) > limits.max_input_bytes:
         _fail_read(
-            f"input size ({len(raw)} bytes) exceeds maximum ({MAX_INPUT_BYTES} bytes)"
+            f"input size ({len(raw)} bytes) exceeds maximum "
+            f"({limits.max_input_bytes} bytes)",
+            source,
         )
-    return _object_from_text(_decode(raw))
+    return _object_from_text(_decode(raw, source), source, limits)
 
 
-def object_from_text(text: str) -> dict[str, Any]:
+def object_from_text(
+    text: str, source: str = "<text>", limits: Limits = DEFAULT_LIMITS
+) -> dict[str, Any]:
     """Parse JSON text with the same limits and checks as a file."""
     try:
         raw = text.encode("utf-8")
     except UnicodeEncodeError as e:
-        _fail_read(f"text is not valid Unicode ({e})", e)
-    return object_from_bytes(raw)
+        _fail_read(f"text is not valid Unicode ({e})", source, e)
+    return object_from_bytes(raw, source, limits)
 
 
-def read_object(path: str | Path) -> dict[str, Any]:
-    return _object_from_text(_decode(_read_bytes(Path(path))))
+def check_object(
+    data: Mapping[str, Any], source: str = "<mapping>", limits: Limits = DEFAULT_LIMITS
+) -> None:
+    """The size checks that apply to already decoded data (array lengths).
+
+    Nesting depth, integer digits and duplicate keys are properties of text, and
+    are not checked on a mapping.
+    """
+    _check_array_sizes(data, source, limits.max_array_items)
 
 
-def read_object_with_digest(path: str | Path) -> tuple[dict[str, Any], str]:
+def read_object(path: str | Path, limits: Limits = DEFAULT_LIMITS) -> dict[str, Any]:
+    source = Path(path)
+    return _object_from_text(
+        _decode(_read_bytes(source, limits), str(source)), str(source), limits
+    )
+
+
+def read_object_with_digest(
+    path: str | Path, limits: Limits = DEFAULT_LIMITS
+) -> tuple[dict[str, Any], str]:
     """Read a JSON object and the SHA-256 of the exact bytes that were parsed."""
-    raw = _read_bytes(Path(path))
-    return _object_from_text(_decode(raw)), hashlib.sha256(raw).hexdigest()
+    source = Path(path)
+    raw = _read_bytes(source, limits)
+    data = _object_from_text(_decode(raw, str(source)), str(source), limits)
+    return data, hashlib.sha256(raw).hexdigest()
 
 
-def load_document(path: str | Path) -> DocumentAny:
-    """Read, validate and, for schema 1.1, load the component files it declares."""
+def load_document(path: str | Path, limits: Limits = DEFAULT_LIMITS) -> DocumentAny:
+    """Read, validate and, for schema 1.1, load the component files it declares.
+
+    ``limits`` bounds the document and every component file it names.
+    """
     document = Path(path)
-    return parse_object(read_object(document), base_dir=document.resolve().parent)
+    return parse_object(
+        read_object(document, limits),
+        base_dir=document.resolve().parent,
+        limits=limits,
+    )
 
 
 def parse_object(
-    data: object, *, base_dir: str | os.PathLike[str] | None = None
+    data: object,
+    *,
+    base_dir: str | os.PathLike[str] | None = None,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> DocumentAny:
     """Validate a decoded JSON object with the same rules as a file load.
 
@@ -225,7 +296,9 @@ def parse_object(
             return DocumentV1.model_validate(data)
         if ver == "1.1":
             document = DocumentV11.model_validate(data)
-            document.attach_components(Path(base_dir) if base_dir is not None else None)
+            document.attach_components(
+                Path(base_dir) if base_dir is not None else None, limits
+            )
             return document
     except ValidationError as e:
         raise SchemaValidationError(diagnostics=validation_diagnostics(e)) from e

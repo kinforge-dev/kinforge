@@ -10,6 +10,7 @@ from kinforge.errors import (
     KinforgeError,
     SchemaValidationError,
 )
+from kinforge.limits import Limits
 
 if TYPE_CHECKING:
     from kinforge.api import BuildResult, build, compile, load, loads, render
@@ -20,6 +21,7 @@ __all__ = [
     "Diagnostic",
     "ExportError",
     "KinforgeError",
+    "Limits",
     "SchemaValidationError",
     "__version__",
     "build",

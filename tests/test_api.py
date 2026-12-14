@@ -25,6 +25,7 @@ def test_public_imports() -> None:
         "Diagnostic",
         "ExportError",
         "KinforgeError",
+        "Limits",
         "SchemaValidationError",
         "__version__",
         "build",
@@ -479,3 +480,35 @@ def test_a_document_without_a_version_is_kf102_even_from_the_legacy_helper() -> 
     ):
         validate_document({"model": {"bodies": []}})
     assert legacy.value.diagnostics[0].code == "KF102"
+
+
+# --- limits and source labels on the new entry points ------------------------------
+
+
+def test_text_and_bytes_diagnostics_name_their_source() -> None:
+    with pytest.raises(kinforge.SchemaValidationError) as from_text:
+        kinforge.loads('{"version": "0.1"')
+    assert "from <text>:" in from_text.value.diagnostics[0].message
+    with pytest.raises(kinforge.SchemaValidationError) as from_bytes:
+        kinforge.loads(b'{"version": "0.1"')
+    assert "from <bytes>:" in from_bytes.value.diagnostics[0].message
+
+
+def test_limits_apply_to_text_mappings_and_builds(tmp_path: Path) -> None:
+    from kinforge.limits import Limits
+
+    text = SIMPLE_ARM.read_text(encoding="utf-8")
+    with pytest.raises(kinforge.SchemaValidationError, match="exceeds maximum"):
+        kinforge.loads(text, limits=Limits(max_input_bytes=100))
+    with pytest.raises(kinforge.SchemaValidationError, match="nesting depth"):
+        kinforge.loads(text, limits=Limits(max_depth=2))
+    data = json.loads(text)
+    with pytest.raises(
+        kinforge.SchemaValidationError, match="more than|exceeds|maximum"
+    ):
+        kinforge.load(data, limits=Limits(max_array_items=1))
+    assert kinforge.load(data).version == "0.1"
+    with pytest.raises(kinforge.SchemaValidationError, match="exceeds maximum"):
+        kinforge.build(SIMPLE_ARM, target="sdf", limits=Limits(max_input_bytes=100))
+    with pytest.raises(kinforge.CompileError):
+        kinforge.build(DUAL_ARM, target="sdf", limits=Limits(max_instances=1))
