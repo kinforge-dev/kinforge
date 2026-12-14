@@ -195,10 +195,6 @@ jobs:
             "gz-sim8-cli=$GZ_SIM_VERSION" "libgz-sim8=$GZ_SIM_VERSION" \
             "libgz-sim8-plugins=$GZ_SIM_VERSION" "libgz-physics7-dartsim=$GZ_PHYSICS_VERSION" \
             "python3-gz-transport13=$GZ_TRANSPORT_VERSION" "python3-gz-msgs10=$GZ_MSGS_VERSION"
-      - name: Show where the physics engine plugin is installed
-        run: |
-          dpkg -L libgz-physics7-dartsim | grep -i 'plugin' || true
-          echo "GZ_SIM_PHYSICS_ENGINE_PATH=${GZ_SIM_PHYSICS_ENGINE_PATH:-unset}"
       - name: Run the smoke tests with the system Python
         env:
           KINFORGE_CONFORMANCE_REPORT: reports/conformance-sdf.json

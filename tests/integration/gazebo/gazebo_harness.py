@@ -24,19 +24,34 @@ class HarnessTimeout(AssertionError):
     """A bounded wait ran out; the message carries the server log tail."""
 
 
-def physics_engine_path() -> str:
-    """Where the dartsim engine plugin is installed, for ``GZ_SIM_PHYSICS_ENGINE_PATH``.
+ENGINE_NAME = "libgz-physics-dartsim-plugin.so"
 
-    ``KINFORGE_GZ_PHYSICS_ENGINE_PATH`` wins; otherwise the usual Debian location
-    is searched. An empty string means Gazebo's own default search is used.
+
+def physics_engine_path(workdir: Path) -> str:
+    """A folder for ``GZ_SIM_PHYSICS_ENGINE_PATH`` that holds the dartsim engine.
+
+    The Debian package ``libgz-physics7-dartsim`` installs the engine as
+    ``libgz-physics7-dartsim-plugin.so.7`` (the unversioned name ``gz sim`` asks
+    for comes only with the ``-dev`` package), so without help the server logs
+    "Failed to find plugin [gz-physics-dartsim-plugin]" and runs no physics. This
+    links the installed file under the name Gazebo looks for, inside ``workdir``.
+    ``KINFORGE_GZ_PHYSICS_ENGINE_PATH`` overrides the search. An empty string means
+    no engine file was found and Gazebo's own search is used.
     """
     given = os.environ.get("KINFORGE_GZ_PHYSICS_ENGINE_PATH")
     if given:
         return given
-    for folder in sorted(Path("/usr/lib").glob("*/gz-physics-*/engine-plugins")):
-        if any(folder.glob("*dartsim-plugin*")):
-            return str(folder)
-    return ""
+    candidates = sorted(
+        Path("/usr/lib").glob("*/gz-physics-*/engine-plugins/*dartsim-plugin.so*")
+    )
+    if not candidates:
+        return ""
+    folder = workdir / "engines"
+    folder.mkdir(parents=True, exist_ok=True)
+    link = folder / ENGINE_NAME
+    if not link.exists():
+        link.symlink_to(candidates[0])
+    return str(folder)
 
 
 def log_tail(path: Path, lines: int = 25) -> str:
@@ -137,7 +152,7 @@ class GazeboSession:
             "GZ_SIM_RESOURCE_PATH": str(world.parent),
             "LANG": "C.UTF-8",
         }
-        engines = physics_engine_path()
+        engines = physics_engine_path(workdir)
         if engines:
             env["GZ_SIM_PHYSICS_ENGINE_PATH"] = engines
         (workdir / "home").mkdir(parents=True, exist_ok=True)
