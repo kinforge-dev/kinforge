@@ -85,16 +85,13 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 `kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints` and opens directly in a browser. See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
 
-<table>
-<tr>
-<td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif" width="380" alt="The industrial arm example moving from zero to its initial joint positions"></td>
-<td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/warehouse_world.png" width="380" alt="Five instances of examples/warehouse_world.json: two carts, two shelves and the floor"></td>
-</tr>
-<tr>
-<td align="center"><sub><code>examples/industrial_arm.json</code>: the joints move from zero to their <code>initial_joints</code>.</sub></td>
-<td align="center"><sub><code>examples/warehouse_world.json</code>: five instances (two carts, two shelves and the floor), each with its own pose and colour.</sub></td>
-</tr>
-</table>
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif" width="720" alt="The industrial arm example moving from zero to its initial joint positions">
+
+*`examples/industrial_arm.json`: the joints move from zero to their `initial_joints`.*
+
+</div>
 
 ## Quick start
 

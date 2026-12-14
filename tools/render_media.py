@@ -21,7 +21,7 @@ renders every pose without the floor grid, and the union of what was drawn
 subject fills the frame. The floor grid is sized to the model.
 
 Writes industrial_arm.gif (joints moving to their initial_joints),
-industrial_arm.png and warehouse_world.png. With --html it also writes
+industrial_arm.png. With --html it also writes
 industrial_arm.html, a self-contained page of about 830 KB that is not
 committed. Chromium is forced onto its software renderer (SwiftShader) on
 every platform. Identical output across machines is not verified, so
@@ -64,9 +64,7 @@ STEPS = 24  # frames from zero to the initial joints; the GIF plays them back
 GIF_COLORS = 64
 GIF_FRAME_MS = 60
 GIF_BYTES = 600_000  # frames are dropped until a GIF is under this
-EXAMPLES = {"industrial": "industrial_arm", "warehouse": "warehouse_world"}
-# Bodies that are the floor: left out when framing, and the grid is not drawn.
-FLOORS = {"warehouse_world": ("floor",)}
+EXAMPLES = {"industrial": "industrial_arm"}
 DEMOS = [*EXAMPLES, "ur5e"]
 
 
@@ -174,19 +172,12 @@ def _media(
     poses: list[dict[str, float]],
     playwright,
     origins=None,
-    floors: tuple[str, ...] = (),
 ) -> list[Image.Image]:
-    """Render ``poses`` framed on the union of all of them, at CANVAS size.
-
-    Bodies whose key contains a word of ``floors`` stay out of the framing, so a
-    huge floor does not decide the camera; the model then draws its own floor and
-    the grid stays hidden.
-    """
-    floor_keys = [k for k in model.bodies if any(word in k for word in floors)]
+    """Render ``poses`` framed on the union of all of them, at CANVAS size."""
     points = []
     for pose in poses:
         scene = build_scene(model, mode="zero", overrides=pose, origins=origins)
-        points.extend(n.translation for n in scene.bodies if n.key not in floor_keys)
+        points.extend(node.translation for node in scene.bodies)
     camera = _camera(points)
     capture = _Capture(viewer, playwright)
     try:
@@ -194,8 +185,6 @@ def _media(
         for _ in range(3):
             capture.render(camera, PREVIEW)
         viewer.set_grid_visible(False)
-        for key in floor_keys:
-            viewer.set_body_visible(key, False)
         boxes = []
         for pose in poses:
             viewer.apply(pose)
@@ -203,9 +192,7 @@ def _media(
         box = _canvas_box(_union(boxes), PREVIEW)
         scale = RENDER[0] / PREVIEW[0]
         big = tuple(v * scale for v in box)
-        viewer.set_grid_visible(not floor_keys)
-        for key in floor_keys:
-            viewer.set_body_visible(key, True)
+        viewer.set_grid_visible(True)
         frames = []
         for pose in poses:
             viewer.apply(pose)
@@ -253,8 +240,7 @@ def _capture(name: str, out: Path, playwright, gif: bool) -> None:
         target = initial_state(model)
         ramp = [i / STEPS for i in range(STEPS + 1)] if (gif and target) else [1.0]
         poses = [{k: s * v for k, v in target.items()} for s in ramp]
-        floors = FLOORS.get(name, ())
-        frames = _media(viewer, model, poses, playwright, floors=floors)
+        frames = _media(viewer, model, poses, playwright)
     finally:
         viewer.close()
     _write(name, frames, out, still=-1)
@@ -324,8 +310,6 @@ def main(argv: list[str] | None = None) -> int:
     with sync_playwright() as playwright:
         if args.only in (None, "industrial"):
             _capture("industrial_arm", args.out, playwright, gif=True)
-        if args.only in (None, "warehouse"):
-            _capture("warehouse_world", args.out, playwright, gif=False)
         if args.only == "ur5e" or (args.only is None and args.ur5e):
             _ur5e(args.out, playwright, args.cache)
     if args.html:

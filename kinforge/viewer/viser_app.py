@@ -113,10 +113,6 @@ class Viewer:
         """Show or hide the floor grid (media captures hide it to frame the model)."""
         self._grid.visible = visible
 
-    def set_body_visible(self, key: str, visible: bool) -> None:
-        """Show or hide one body (media captures hide a huge floor to frame the rest)."""
-        self._bodies[key].visible = visible
-
     @property
     def url(self) -> str:
         port = self.server.get_port()
