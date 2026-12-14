@@ -93,6 +93,20 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 </div>
 
+## Forge a robot from a mesh
+
+`kinforge forge` turns a mesh into a URDF or SDF with a mass, centre of mass and inertia
+computed from the closed mesh:
+
+```bash
+kinforge forge --list-builtin
+kinforge forge --builtin bracket --out bracket.urdf --density 2700 --view
+kinforge forge part.stl --out part.urdf --units mm --density 7850
+```
+
+STL needs nothing extra; OBJ and DAE need `pip install "kinforge[mesh]"`. Without `--mass` or
+`--density` the mass is marked approximate. See [the forge guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/forge.md).
+
 ## Quick start
 
 Kinforge ships a small two-arm demo, so nothing here needs a clone. This is the whole offline review workflow: look at a workcell, move one arm, see exactly what moved, see what a URDF could not hold, build, and watch a broken edit fail with its location. The commands run in CI against the built wheel (`scripts/demo-workflow.sh`), and the exit status comments are asserted.
@@ -179,6 +193,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](https://github.com/kinforge-dev/kinforge/blob/master/docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
 | `kinforge example` | `[NAME] [--out DIR] [--force]` | List the packaged example models, or copy one (default folder `.`) so that a Python-only install can try `validate` and `inspect` without a clone; refuses to overwrite unless `--force` is given |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
+| `kinforge forge` | `INPUT --out FILE [--builtin NAME] [--units m,mm] [--mass KG \| --density D] [--collision mesh,box] [--strict] [--view]` | Write a one-link URDF or SDF from an STL, OBJ or DAE mesh (or a built-in mesh, or a JSON model) with mass properties from the mesh volume; see below |
 | `kinforge view` | `INPUT [--port N] [--package NAME=DIR ...] [--html OUT]` | Show a Kinforge JSON model or a pre-expanded `.urdf` file in 3D in a browser with a slider per joint (`--package` resolves `package://NAME/` meshes), or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
 | `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to schema `1.0`, preserving key order; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed and writes nothing) |
