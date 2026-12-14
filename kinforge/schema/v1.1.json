@@ -230,10 +230,7 @@
     "inertial": {
       "type": "object",
       "required": [
-        "mass",
-        "ixx",
-        "iyy",
-        "izz"
+        "mass"
       ],
       "properties": {
         "mass": {
@@ -263,8 +260,83 @@
         },
         "iyz": {
           "type": "number"
+        },
+        "from": {
+          "enum": [
+            "collision",
+            "visual"
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "ixx",
+                "iyy",
+                "izz"
+              ]
+            },
+            {
+              "required": [
+                "from"
+              ]
+            }
+          ]
+        },
+        {
+          "dependencies": {
+            "ixx": [
+              "iyy",
+              "izz"
+            ],
+            "iyy": [
+              "ixx",
+              "izz"
+            ],
+            "izz": [
+              "ixx",
+              "iyy"
+            ]
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "ixx"
+              ]
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "pose"
+                  ]
+                },
+                {
+                  "required": [
+                    "ixy"
+                  ]
+                },
+                {
+                  "required": [
+                    "ixz"
+                  ]
+                },
+                {
+                  "required": [
+                    "iyz"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }
