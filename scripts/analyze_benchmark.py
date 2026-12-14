@@ -14,7 +14,11 @@ participant gave) and ``synthetic`` (``true`` on rows made up to test this scrip
 - ``reported`` is re-scored against the reference table (``score_answer``). A run
   counts as a success only when it is recorded as one **and** its answers match; any
   disagreement is listed.
-- Synthetic rows print a banner and may not be mixed with real rows.
+- Synthetic rows print a banner, may not be mixed with real rows, and must use
+  participant IDs that start with ``SYN`` (and only they may), so a row that loses its
+  ``synthetic`` column is still visibly fake and is refused rather than read as data.
+- A success with no ``reported`` answers cannot be re-scored: it is counted but listed
+  as unverified.
 
 Exit status: 0 analysed, 2 the file is not valid input.
 """
@@ -63,6 +67,7 @@ ERROR_KINDS = (
 )
 TOLERANCE = 1e-6  # metres and radians, as in PROTOCOL.md
 BANNER = "SYNTHETIC DATA, NOT USER RESULTS"
+SYNTHETIC_PREFIX = "SYN"  # participant IDs of made-up rows; real ones are P01, P02, ...
 
 PI = math.pi
 Number = tuple[float, ...] | float | str
@@ -212,7 +217,7 @@ def _float(text: str, column: str, line: int, problems: list[str]) -> float | No
 
 def read_runs(path: Path) -> list[Run]:
     """Read and validate the CSV, raising ``InputError`` with every problem."""
-    with path.open(newline="", encoding="utf-8") as stream:
+    with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         header = tuple(reader.fieldnames or ())
         problems: list[str] = []
@@ -223,6 +228,11 @@ def read_runs(path: Path) -> list[Run]:
                 f"{path}: columns must be {', '.join(COLUMNS)} "
                 f"(optionally {', '.join(OPTIONAL)}); "
                 f"missing {missing or 'none'}, unknown {extra or 'none'}"
+            )
+        if path.name.lower().startswith("synthetic") and "synthetic" not in header:
+            raise InputError(
+                f"{path}: a file named synthetic*.csv needs the synthetic column "
+                "(every row synthetic=true)"
             )
         rows = list(enumerate(reader, start=2))
     runs: list[Run] = []
@@ -277,6 +287,17 @@ def _run(row: dict[str, str], line: int, problems: list[str]) -> Run | None:
     if synthetic not in ("", "true", "false"):
         problems.append(
             f"line {line}: synthetic {get('synthetic')!r} is not true or false"
+        )
+    fake_id = participant.upper().startswith(SYNTHETIC_PREFIX)
+    if synthetic == "true" and not participant.startswith(SYNTHETIC_PREFIX):
+        problems.append(
+            f"line {line}: a synthetic row needs a participant_id starting "
+            f"{SYNTHETIC_PREFIX} (not {participant!r}), so it cannot pass for a real one"
+        )
+    elif synthetic != "true" and fake_id:
+        problems.append(
+            f"line {line}: participant_id {participant!r} is reserved for synthetic "
+            "rows; mark them synthetic=true or use a real participant ID"
         )
     rescored = _rescore(get("reported"), task, tool, order, line, problems)
     if len(problems) > before:
@@ -366,7 +387,9 @@ def analyze(runs: Sequence[Run]) -> dict[str, Any]:
     setup: dict[str, dict[str, Any]] = {}
     for tool in TOOLS:
         per_person = {
-            r.participant: r.setup for r in runs if r.tool == tool and r.setup
+            r.participant: r.setup
+            for r in runs
+            if r.tool == tool and r.setup is not None
         }
         setup[tool] = {
             "n": len(per_person),
@@ -385,6 +408,12 @@ def analyze(runs: Sequence[Run]) -> dict[str, Any]:
             }
         tasks[task] = row
     errors = Counter(r.kind for r in runs if not r.success)
+    unverified = [
+        {"line": r.line, "participant": r.participant, "tool": r.tool, "task": r.task}
+        for r in runs
+        if r.recorded and r.rescored is None
+    ]
+    with_unverified = {(u["participant"], u["task"]) for u in unverified}
     disagreements = [
         {
             "line": r.line,
@@ -417,6 +446,11 @@ def analyze(runs: Sequence[Run]) -> dict[str, Any]:
         "reduction_pairs": len(reductions),
         "errors": dict(sorted(errors.items())),
         "disagreements": disagreements,
+        "unverified_successes": unverified,
+        "complete_pairs_with_unverified": sum(
+            (p["participant"], p["task"]) in with_unverified for p in complete
+        ),
+        "participants_with_complete_pair": len({p["participant"] for p in complete}),
     }
 
 
@@ -462,7 +496,7 @@ def render_text(result: Mapping[str, Any]) -> str:
         f"Pairs: {pairs['total']} total, {pairs['complete']} complete, "
         f"{pairs['incomplete']} incomplete",
         "",
-        "Setup (median seconds, per participant and tool):",
+        "Setup (median seconds per tool, over each tool's own participants; not paired):",
     ]
     for tool, row in result["setup_seconds"].items():
         lines.append(f"  {tool:9} n={row['n']:<3} median={_fmt(row['median_seconds'])}")
@@ -478,7 +512,8 @@ def render_text(result: Mapping[str, Any]) -> str:
         "Median paired difference (baseline - kinforge), complete pairs: "
         + _fmt(result["median_paired_difference_seconds"], " s"),
         f"Median reduction in task time: {_fmt(result['median_reduction_percent'], '%')}"
-        f"  (over {result['reduction_pairs']} complete pair(s) with a positive baseline)",
+        f"  (over {result['reduction_pairs']} complete pair(s) with a positive baseline, "
+        f"from {result['participants_with_complete_pair']} participant(s))",
         "Errors by kind (failed runs): "
         + (", ".join(f"{k}={v}" for k, v in result["errors"].items()) or "none"),
     ]
@@ -489,6 +524,22 @@ def render_text(result: Mapping[str, Any]) -> str:
             f"  {p['participant']} {p['task']}: {'; '.join(p['reasons'])}"
             for p in incomplete
         ]
+    if result["unverified_successes"]:
+        shown = result["unverified_successes"][:10]
+        lines += [
+            "",
+            f"{len(result['unverified_successes'])} success(es) have no reported answers "
+            f"(unverified; {result['complete_pairs_with_unverified']} complete pair(s) "
+            "rest on one):",
+        ]
+        lines += [
+            f"  line {u['line']} {u['participant']} {u['tool']} {u['task']}"
+            for u in shown
+        ]
+        if len(result["unverified_successes"]) > len(shown):
+            lines.append(
+                f"  ... and {len(result['unverified_successes']) - len(shown)} more"
+            )
     if result["disagreements"]:
         lines += ["", "Recorded success disagrees with the re-scored answers:"]
         lines += [

@@ -295,7 +295,7 @@ class Validation(Case):
     def test_both_header_shapes_are_accepted(self):
         eight = self.analyze([row("P01", "sdf", "rotate_base", 100)])
         self.assertFalse(eight["synthetic"])
-        ten = [row("P01", "sdf", "rotate_base", 100, reported="") + ["true"]]
+        ten = [row("SYN01", "sdf", "rotate_base", 100, reported="") + ["true"]]
         result = self.analyze(ten, HEADER + ["reported", "synthetic"])
         self.assertTrue(result["synthetic"])
 
@@ -304,7 +304,7 @@ class SyntheticGuard(Case):
     def test_synthetic_rows_print_the_banner_and_never_mix_with_real_ones(self):
         header = HEADER + ["reported", "synthetic"]
         synthetic = self.write(
-            [row("P01", "sdf", "rotate_base", 100, reported="") + ["true"]], header
+            [row("SYN01", "sdf", "rotate_base", 100, reported="") + ["true"]], header
         )
         status, out, _ = self.run_main(synthetic)
         self.assertEqual(status, 0)
@@ -314,7 +314,7 @@ class SyntheticGuard(Case):
         )
         mixed = self.write(
             [
-                row("P01", "sdf", "rotate_base", 100, reported="") + ["true"],
+                row("SYN01", "sdf", "rotate_base", 100, reported="") + ["true"],
                 row("P02", "sdf", "rotate_base", 100, reported="") + ["false"],
             ],
             header,
@@ -323,6 +323,108 @@ class SyntheticGuard(Case):
         status, out, err = self.run_main(mixed)
         self.assertEqual((status, out), (2, ""))
         self.assertIn("mixes synthetic and real rows", err)
+
+
+class SyntheticIds(Case):
+    def refused(self, rows, header, name="runs.csv"):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = bench.main([str(self.write(rows, header, name=name))])
+        self.assertEqual((status, out.getvalue()), (2, ""))
+        return err.getvalue()
+
+    def test_a_synthetic_row_needs_a_syn_id_and_a_syn_id_needs_the_mark(self):
+        header = HEADER + ["reported", "synthetic"]
+        text = self.refused(
+            [row("P01", "sdf", "rotate_base", 100, reported="") + ["true"]], header
+        )
+        self.assertIn("a synthetic row needs a participant_id starting SYN", text)
+        text = self.refused(
+            [row("SYN01", "sdf", "rotate_base", 100, reported="") + ["false"]], header
+        )
+        self.assertIn("reserved for synthetic rows", text)
+
+    def test_dropping_the_optional_columns_cannot_make_synthetic_rows_look_real(self):
+        text = (WORKCELL / "synthetic.csv").read_text().splitlines()
+        stripped = [",".join(line.split(",")[:8]) for line in text]
+        self.assertTrue(
+            all(line.startswith(("participant_id", "SYN")) for line in stripped)
+        )
+        path = Path(self.dir.name) / "results.csv"
+        path.write_text("\n".join(stripped) + "\n")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = bench.main([str(path)])
+        self.assertEqual((status, out.getvalue()), (2, ""))
+        self.assertIn("reserved for synthetic rows", err.getvalue())
+
+    def test_a_file_named_synthetic_without_the_column_is_refused(self):
+        text = self.refused(
+            [row("SYN01", "sdf", "rotate_base", 100)],
+            HEADER,
+            name="synthetic_extra.csv",
+        )
+        self.assertIn("needs the synthetic column", text)
+
+
+class Unverified(Case):
+    def test_a_success_without_reported_answers_is_listed_not_trusted_silently(self):
+        rows = [
+            row("P01", "sdf", "rotate_base", 300),
+            row("P01", "kinforge", "rotate_base", 100),
+            row("P02", "sdf", "rotate_base", 300, reported=answer("rotate_base", 1)),
+            row(
+                "P02", "kinforge", "rotate_base", 100, reported=answer("rotate_base", 2)
+            ),
+        ]
+        result = self.analyze(rows, HEADER + ["reported"])
+        self.assertEqual(
+            [(u["participant"], u["tool"]) for u in result["unverified_successes"]],
+            [("P01", "sdf"), ("P01", "kinforge")],
+        )
+        self.assertEqual(result["pairs"]["complete"], 2)
+        self.assertEqual(result["complete_pairs_with_unverified"], 1)
+        text = bench.render_text(result)
+        self.assertIn(
+            "2 success(es) have no reported answers (unverified; 1 complete pair(s)",
+            text,
+        )
+        self.assertIn("line 2 P01 sdf rotate_base", text)
+        # a failed run without answers is a failure, not an unverified success
+        failed = self.analyze(
+            [row("P01", "sdf", "rotate_base", 300, "false", "abandoned")]
+        )
+        self.assertEqual(failed["unverified_successes"], [])
+
+    def test_the_shipped_synthetic_file_has_every_success_checked(self):
+        result = bench.analyze(bench.read_runs(WORKCELL / "synthetic.csv"))
+        self.assertEqual(result["unverified_successes"], [])
+
+
+class SetupAndEncoding(Case):
+    def test_a_setup_of_zero_is_a_value_not_a_missing_one(self):
+        rows = [
+            row("P01", "sdf", "rotate_base", 100, setup=0),
+            row("P02", "sdf", "rotate_base", 100, setup=60),
+        ]
+        self.assertEqual(
+            self.analyze(rows)["setup_seconds"]["sdf"], {"n": 2, "median_seconds": 30}
+        )
+
+    def test_an_excel_utf8_byte_order_mark_is_accepted(self):
+        path = self.write([row("P01", "sdf", "rotate_base", 100)])
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+        self.assertEqual(len(bench.read_runs(path)), 1)
+
+    def test_participants_with_a_complete_pair_are_counted(self):
+        rows = [row("P01", "sdf", t, 200) for t in bench.TASKS] + [
+            row("P01", "kinforge", t, 100) for t in bench.TASKS
+        ]
+        result = self.analyze(rows)
+        self.assertEqual(
+            (result["reduction_pairs"], result["participants_with_complete_pair"]),
+            (4, 1),
+        )
 
 
 class Shipped(unittest.TestCase):

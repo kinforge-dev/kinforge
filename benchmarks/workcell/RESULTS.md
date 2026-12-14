@@ -36,11 +36,15 @@ variant applies follows from the tool and `order`: the first workflow of the ses
 The script never turns a missing, failed or untimed run into a zero: such a pair is
 `incomplete` and stays out of every statistic, and the median percentage reduction uses
 only complete pairs with a positive baseline time. Synthetic rows print a
-`SYNTHETIC DATA, NOT USER RESULTS` banner and cannot be mixed with real rows.
+`SYNTHETIC DATA, NOT USER RESULTS` banner, cannot be mixed with real rows, and must use
+`SYN` participant IDs (only they may), so a row that loses its `synthetic` column is
+refused instead of read as a trial. A success with no `reported` answers cannot be
+re-scored: it is counted but listed as unverified. Prefer to record `reported` for every
+run.
 
 ## Synthetic dry run (not data)
 
-[`synthetic.csv`](synthetic.csv) has 63 invented rows for 8 participants, with an
+[`synthetic.csv`](synthetic.csv) has 63 invented rows for 8 participants whose IDs are `SYN01` to `SYN08` (real IDs are `P01`, `P02`, ...), with an
 abandoned baseline run, a baseline pose mismatch, a missing Kinforge run, a pair of
 identical timings, and one run recorded as a success whose reported answer is wrong. It
 exists only to show that the harness pairs, excludes and flags correctly. Its output:
@@ -51,7 +55,7 @@ exists only to show that the harness pairs, excludes and flags correctly. Its ou
 Participants: 8   runs: 63
 Pairs: 32 total, 28 complete, 4 incomplete
 
-Setup (median seconds, per participant and tool):
+Setup (median seconds per tool, over each tool's own participants; not paired):
   kinforge  n=8   median=337
   sdf       n=4   median=433.5
   xacro     n=4   median=406
@@ -63,17 +67,17 @@ Task seconds (median over successful runs):
   report_relative_pose    kinforge=245 (7/8 ok)  sdf=328.5 (4/4 ok)  xacro=375.5 (4/4 ok)
 
 Median paired difference (baseline - kinforge), complete pairs: 89 s
-Median reduction in task time: 25.45%  (over 28 complete pair(s) with a positive baseline)
+Median reduction in task time: 25.45%  (over 28 complete pair(s) with a positive baseline, from 8 participant(s))
 Errors by kind (failed runs): abandoned=1, pose_mismatch=1, rescored_wrong_answer=1
 
 Incomplete pairs (never counted as zero):
-  P02 rotate_base: baseline run failed (pose_mismatch)
-  P03 locate_broken_endpoint: kinforge run missing
-  P05 report_relative_pose: kinforge run failed (rescored_wrong_answer)
-  P06 add_second_arm: baseline run failed (abandoned)
+  SYN02 rotate_base: baseline run failed (pose_mismatch)
+  SYN03 locate_broken_endpoint: kinforge run missing
+  SYN05 report_relative_pose: kinforge run failed (rescored_wrong_answer)
+  SYN06 add_second_arm: baseline run failed (abandoned)
 
 Recorded success disagrees with the re-scored answers:
-  line 40 P05 kinforge report_relative_pose: recorded True, re-scored False
+  line 40 SYN05 kinforge report_relative_pose: recorded True, re-scored False
 
 *** SYNTHETIC DATA, NOT USER RESULTS ***
 ```
