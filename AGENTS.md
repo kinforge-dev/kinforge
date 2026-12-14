@@ -16,6 +16,8 @@ before starting and record any dependency that blocks the change. Keep one
 issue per PR. Use `Closes #N` when the PR completes the issue or `Refs #N` for
 a partial change. Record the checks run, intentional golden changes and
 anything unverified in the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+A change to `kinforge/` adds a [changelog fragment](changelog.d/README.md)
+(`changelog.d/<number>.<type>.md`) instead of editing `CHANGELOG.md`.
 
 ## Where to work
 
