@@ -67,10 +67,15 @@ def test_links_in_prose_are_absolute_so_they_work_in_colab(path):
                 assert target.startswith("https://"), (path.name, cell["id"], target)
 
 
-def test_the_quickstart_keeps_a_placeholder_for_kinforge_forge():
+def test_the_quickstart_forges_a_builtin_bracket_and_reads_it_back():
     cells = {c["id"]: c for c in load(NOTEBOOKS[0])["cells"]}
-    assert "kinforge forge" in "".join(cells["forge-md"]["source"])
-    assert "kinforge forge" in "".join(cells["forge"]["source"])
+    run = "".join(cells["forge"]["source"])
+    assert '"forge", "--builtin", "bracket"' in run
+    assert "placeholder" not in run.lower()
+    readback = "".join(cells["forge-readback"]["source"])
+    assert "read_urdf" in readback and "inertial" in readback
+    text = "".join("".join(c["source"]) for c in cells.values())
+    assert "Coming next" not in text and "Placeholder" not in text
 
 
 def test_the_notebooks_extra_adds_no_core_dependency():
