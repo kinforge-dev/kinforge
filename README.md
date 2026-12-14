@@ -91,44 +91,41 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 ## Quick start
 
-From the repository root with Kinforge installed in your active Python 3.10+ environment, build the two-arm workcell in [`examples/dual_arm.json`](https://github.com/kinforge-dev/kinforge/blob/master/examples/dual_arm.json) to SDF and URDF and list the generated files:
+Kinforge ships a small two-arm demo, so nothing here needs a clone. This is the whole offline review workflow: look at a workcell, move one arm, see exactly what moved, see what a URDF could not hold, build, and watch a broken edit fail with its location. The commands run in CI against the built wheel (`scripts/demo-workflow.sh`), and the exit status comments are asserted.
 
 ```bash
-python -m kinforge.cli build examples/dual_arm.json --out cell.sdf
-python -m kinforge.cli build examples/dual_arm.json --out cell.urdf
-ls -1 cell.*
+pip install kinforge   # until the next release, from a clone: python -m pip install -e .
+kinforge init demo
+kinforge validate demo/dual_arm.json
+kinforge inspect demo/dual_arm.json --frame right/marker --relative-to right/base
+kinforge diff demo/dual_arm.json demo/dual_arm_moved.json --units mm   # exit status 4: changes found
+kinforge check demo/dual_arm.json --target urdf                        # exit status 1: a URDF cannot hold this cell
+kinforge build demo/dual_arm.json --out cell.sdf
+kinforge build demo/dual_arm.json --out right.urdf --instance right
+kinforge validate demo/dual_arm_broken_shoulder.json                   # exit status 1: broken on purpose
 ```
 
-Output:
+What you see (log lines trimmed):
 
 ```text
+Wrote 4 demo files to demo
+✔ demo/dual_arm.json is valid
+  right/marker: owner=right attached_to=right/base xyz=(0.4, 0, 0) rpy=(0, 0, 0)
+Kinforge diff: 1 direct change(s), 4 derived (lengths in mm)
+  ~ instance right  pose/xyz/0: 2000 -> 2250 mm  [/instances/1/pose/xyz/0]
+    right/marker moved  geometry (250, 0, 0) mm, 0 rad  <- instance/right/pose/xyz/0
+error KF404 ...   error KF402 ...   error KF403 ...   warning KF405 ...
 ✔ Wrote cell.sdf
-✔ Wrote cell.urdf
-cell.left_arm.joint_states.json
-cell.right.joint_states.json
-cell.sdf
-cell.urdf
+✔ Wrote right.urdf
+❌ error KF201 /model/joints/0/parent: joint 'shoulder' parent 'missing_base' not found in bodies. Use a declared body name.
 ```
 
-`cell.sdf` writes an SDF 1.8 `<world>` containing two isolated `<model>` entries (`left_arm` under namespace `left` and `right` under namespace `right`). `cell.urdf` writes `<robot name="cell">`, and the two `.joint_states.json` sidecars record each arm's `shoulder` default angle in radians.
+- `inspect` answers where the right marker sits relative to its own base, `[0.4, 0, 0]`, whatever the arm's placement or rotation.
+- `diff` reports the one authored edit (the right arm placed 250 mm further along x) and the four bodies and frames it moves, grouped by instance. Nothing on the left arm appears. It exits 4 so CI can tell that something changed.
+- `check` lists what the URDF target cannot represent exactly: URDF holds one robot, so the second instance, the instance pose and the several roots are errors, and frames, joint states and missing inertias are warnings. SDF holds the whole cell, so `build ... cell.sdf` works; a URDF needs `--instance` to pick one arm.
+- The broken variant is the same workcell with the shoulder's `parent` changed to a body that does not exist. The error names the code, the field (`/model/joints/0/parent`) and the file.
 
-Check a valid model and an intentionally broken fixture ([`tests/fixtures/dual_arm_broken.json`](https://github.com/kinforge-dev/kinforge/blob/master/tests/fixtures/dual_arm_broken.json), where frame `marker` attaches to undeclared body `missing_base`) without writing files:
-
-```bash
-python -m kinforge.cli validate examples/dual_arm.json
-echo "exit: $?"
-python -m kinforge.cli validate tests/fixtures/dual_arm_broken.json
-echo "exit: $?"
-```
-
-Output:
-
-```text
-✔ examples/dual_arm.json is valid
-exit: 0
-❌ error KF201 /model/frames/1/attached_to: frame 'marker' attached_to 'missing_base' not found in bodies. Use a declared body name.
-exit: 1
-```
+`build` writes the SDF world (two isolated `<model>` entries, `left_arm` and `right`) and one `<stem>.<instance>.joint_states.json` sidecar per arm with its default `shoulder` angle in radians. How long the sequence takes, measured, is in [docs/quickstart-timing.md](https://github.com/kinforge-dev/kinforge/blob/master/docs/quickstart-timing.md).
 
 ## Command line
 
