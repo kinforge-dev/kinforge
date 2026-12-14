@@ -65,7 +65,11 @@ STEPS = 24  # frames from zero to the initial joints; the GIF plays them back
 GIF_COLORS = 64
 GIF_FRAME_MS = 60
 GIF_BYTES = 600_000  # frames are dropped until a GIF is under this
-EXAMPLES = {"industrial": "industrial_arm"}
+# name -> (document under examples/, file name of the media, animate to initial_joints)
+EXAMPLES = {
+    "industrial": ("industrial_arm", "industrial_arm", True),
+    "palletizing": ("palletizing_cell/cell", "palletizing_cell", False),
+}
 DEMOS = [*EXAMPLES, "ur5e", "roundtrip"]
 
 
@@ -192,14 +196,42 @@ def _render(capture, camera, poses, apply, set_grid) -> list[Image.Image]:
     return frames
 
 
+def _extent_points(
+    model, poses: list[dict[str, float]]
+) -> list[tuple[float, float, float]]:
+    """Corners of every body's world bounding box, so large bodies (a floor slab)
+    are inside the framing, not only their origins."""
+    from kinforge.analysis.bounds import world_bounds
+
+    points = []
+    for pose in poses:
+        for body in world_bounds(model, mode="zero", overrides=pose).bodies:
+            if body.bounds is None:
+                continue
+            lo, hi = body.bounds.minimum, body.bounds.maximum
+            points.extend(
+                (x, y, z)
+                for x in (lo[0], hi[0])
+                for y in (lo[1], hi[1])
+                for z in (lo[2], hi[2])
+            )
+    return points
+
+
 def _media(
-    viewer: Viewer, model, poses: list[dict[str, float]], playwright
+    viewer: Viewer,
+    model,
+    poses: list[dict[str, float]],
+    playwright,
+    extents: bool = False,
 ) -> list[Image.Image]:
     """Render a viewer's ``poses`` (qualified joint positions) at CANVAS size."""
     points = []
     for pose in poses:
         scene = build_scene(model, mode="zero", overrides=pose)
         points.extend(node.translation for node in scene.bodies)
+    if extents:
+        points = _extent_points(model, poses)
     capture = _Capture(viewer, playwright)
     try:
         return _render(
@@ -240,14 +272,16 @@ def _write(name: str, frames: list[Image.Image], out: Path, still: int) -> None:
     print(f"wrote {name}: {', '.join(p.name for p in sorted(out.glob(name + '.*')))}")
 
 
-def _capture(name: str, out: Path, playwright, gif: bool) -> None:
-    model = _compile_file(str(ROOT / "examples" / f"{name}.json"))
+def _capture(demo: str, out: Path, playwright) -> None:
+    document, name, gif = EXAMPLES[demo]
+    model = _compile_file(str(ROOT / "examples" / f"{document}.json"))
     viewer = Viewer(model, port=_free_port())
     try:
         target = initial_state(model)
         ramp = [i / STEPS for i in range(STEPS + 1)] if (gif and target) else [1.0]
         poses = [{k: s * v for k, v in target.items()} for s in ramp]
-        frames = _media(viewer, model, poses, playwright)
+        # a scene with a floor slab and large frames is framed on its bounding boxes
+        frames = _media(viewer, model, poses, playwright, extents=demo != "industrial")
     finally:
         viewer.close()
     _write(name, frames, out, still=-1)
@@ -404,8 +438,9 @@ def main(argv: list[str] | None = None) -> int:
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        if args.only in (None, "industrial"):
-            _capture("industrial_arm", args.out, playwright, gif=True)
+        for demo in EXAMPLES:
+            if args.only in (None, demo):
+                _capture(demo, args.out, playwright)
         if args.only == "ur5e" or (args.only is None and args.ur5e):
             _ur5e(args.out, playwright, args.cache)
         if args.only == "roundtrip" or (args.only is None and args.ur5e):
