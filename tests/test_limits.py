@@ -11,6 +11,7 @@ import pytest
 from kinforge import api
 from kinforge.cli import main
 from kinforge.errors import (
+    MAX_DIAGNOSTICS,
     CompileError,
     Diagnostic,
     KinforgeError,
@@ -78,7 +79,6 @@ def test_defaults_are_the_documented_values():
         max_array_items=100_000,
         max_instances=10_000,
         max_entities=1_000_000,
-        max_diagnostics=100,
     )
 
 
@@ -196,6 +196,37 @@ def test_the_budget_is_checked_before_anything_is_built(tmp_path, monkeypatch):
         compile_with(tmp_path, 3, Limits(max_instances=2))
 
 
+def test_the_budget_is_linear_in_frames_and_placements(tmp_path):
+    """Frames on a body no placement uses are not rescanned for every placement."""
+    import time
+
+    doc = fleet(0, joints=False)
+    doc["model"]["bodies"] = [{"name": "a"}, {"name": "b"}]
+    doc["model"]["frames"] = [
+        {"name": f"f{k}", "attached_to": "b"} for k in range(20_000)
+    ]
+    doc["assemblies"] = [
+        {"name": "A", "root": "a", "bodies": ["a"], "joints": []},
+        {"name": "B", "root": "b", "bodies": ["b"], "joints": []},
+    ]
+    doc["instances"] = [{"name": f"i{k}", "assembly": "A"} for k in range(2_000)]
+    loaded = api.load(write(tmp_path, json.dumps(doc)))
+    from kinforge.compiler.assemblies import resolve_assemblies
+    from kinforge.compiler.compiler_v0 import _build_instances, _check_budget
+
+    assemblies = resolve_assemblies(loaded)
+    instances = _build_instances(loaded.instances, assemblies)
+    started = time.perf_counter()
+    _check_budget(
+        instances,
+        assemblies,
+        {},
+        ({}, {}, {f.name: f for f in loaded.model.frames}),
+        DEFAULT_LIMITS,
+    )
+    assert time.perf_counter() - started < 0.5  # 40 M steps when it was quadratic
+
+
 def test_frames_count_toward_the_entity_budget(tmp_path):
     doc = fleet(2)
     doc["model"]["frames"] = [{"name": "tip", "attached_to": "arm"}]
@@ -214,17 +245,29 @@ def diagnostics(count):
 
 
 def test_an_error_keeps_the_cap_and_counts_the_rest():
-    full = KinforgeError(diagnostics=diagnostics(DEFAULT_LIMITS.max_diagnostics))
-    assert len(full.diagnostics) == DEFAULT_LIMITS.max_diagnostics
+    full = KinforgeError(diagnostics=diagnostics(MAX_DIAGNOSTICS))
+    assert len(full.diagnostics) == MAX_DIAGNOSTICS
     assert all(d.code == "KF103" for d in full.diagnostics)
 
-    over = KinforgeError(diagnostics=diagnostics(DEFAULT_LIMITS.max_diagnostics + 1))
+    over = KinforgeError(diagnostics=diagnostics(MAX_DIAGNOSTICS + 1))
     *kept, last = over.diagnostics
-    assert len(kept) == DEFAULT_LIMITS.max_diagnostics
+    assert len(kept) == MAX_DIAGNOSTICS
     assert kept[0].pointer == "/p/0000" and kept[-1].pointer == "/p/0099"
     assert (last.code, last.pointer) == ("KF100", "")
     assert "1 more diagnostics omitted" in last.message
-    assert len(str(over).splitlines()) == DEFAULT_LIMITS.max_diagnostics + 1
+    assert len(str(over).splitlines()) == MAX_DIAGNOSTICS + 1
+
+
+def test_wrapping_a_capped_error_keeps_one_marker_and_the_count():
+    first = KinforgeError(diagnostics=diagnostics(150))
+    again = CompileError(diagnostics=first.diagnostics)
+    assert again.diagnostics == first.diagnostics  # idempotent
+    third = CompileError(diagnostics=(*again.diagnostics, *diagnostics(500)[400:]))
+    markers = [d for d in third.diagnostics if d.code == "KF100"]
+    assert len(markers) == 1 and third.diagnostics[-1] is markers[0]
+    # 50 omitted before, and 100 new real ones merge with the 100 kept: 100 more cut
+    assert "150 more diagnostics omitted" in markers[0].message
+    assert len(third.diagnostics) == MAX_DIAGNOSTICS + 1
 
 
 def test_to_json_keeps_its_shape_when_capped():
@@ -259,7 +302,7 @@ def test_main_rejects_without_a_traceback_or_output(tmp_path, capsys, name):
     assert main(["build", str(path), "--out", str(out)]) == status
     err = capsys.readouterr().err
     assert code in err and "Traceback" not in err
-    assert len(err.splitlines()) <= DEFAULT_LIMITS.max_diagnostics + 2
+    assert len(err.splitlines()) <= MAX_DIAGNOSTICS + 2
     assert sorted(p.name for p in tmp_path.iterdir()) == ["in.json"]
 
 

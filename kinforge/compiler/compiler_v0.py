@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -238,8 +239,9 @@ def _check_budget(
 ) -> None:
     """Refuse a model that would expand past ``limits`` before building any of it.
 
-    Counts bodies and joints per placement from its assembly and frames from the
-    frame templates attached to those bodies, so nothing has been allocated yet.
+    Counts the bodies, joints and attached frames of each assembly once and
+    multiplies by its placements, so the check is linear in the assemblies plus
+    the placements and nothing has been allocated yet.
     """
     if len(instances) > limits.max_instances:
         raise _over_budget(
@@ -247,15 +249,22 @@ def _check_budget(
             f"maximum ({limits.max_instances})"
         )
     total = 0
+    sizes: dict[str, int] = {}  # entities of one placement of each assembly
+    shared_frames = Counter(getattr(f, "attached_to", None) for f in shared[2].values())
     for inst in instances.values():
-        asm = assemblies[inst.assembly]
-        own = lowered.get(inst.assembly)
-        frames = own.frames if own else shared[2]
-        members = set(asm.bodies)
-        total += len(asm.bodies) + len(asm.joints)
-        total += sum(
-            1 for f in frames.values() if getattr(f, "attached_to", None) in members
-        )
+        size = sizes.get(inst.assembly)
+        if size is None:
+            asm = assemblies[inst.assembly]
+            own = lowered.get(inst.assembly)
+            frames = (
+                Counter(getattr(f, "attached_to", None) for f in own.frames.values())
+                if own
+                else shared_frames
+            )
+            size = len(asm.bodies) + len(asm.joints)
+            size += sum(frames[body] for body in set(asm.bodies))
+            sizes[inst.assembly] = size
+        total += size
         if total > limits.max_entities:
             raise _over_budget(
                 f"the instances expand to more than {limits.max_entities} bodies, "

@@ -70,6 +70,9 @@ pointers in tooling because human messages and remedies can change.
 | KF306 | Declared root cannot reach every assembly member |
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
 | KF308 | A `repeat` count is not an integer from 1 to 1024, or the placements would generate more than 100000 bodies (or one component more than 100000 members); reported at the `count` before anything is generated |
+| KF309 | A placement has `attach` together with `pose` or `repeat` |
+| KF310 | An `attach` parent is not `<instance>/<port or frame>` of an existing placement, or a port or frame name does not exist, or the mated pose overflows to a non-finite number (at `attach/mate`) |
+| KF311 | Attachments form a cycle (the message lists the instances) |
 | KF313 | The placements exceed the instance or entity budget (see [limits](limits.md)) |
 | KF401 | SDF requires an explicit instance |
 | KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
@@ -134,8 +137,9 @@ configuration can disable, re-grade or suppress. Match both families with
 | KFL511 | Warning | A box, sphere or cylinder has an extent along a link axis below `min_dimension` (default 0.001 m) or above `max_dimension` (default 50 m), for example millimetres written as metres. Meshes are skipped |
 | KFL512 | Warning | A visual or collision mesh has no measurable bounds because Kinforge does not read mesh files: the density, extent and dimension checks cannot run on it |
 | KFL513 | Warning | A body with mass has no authored `inertial` (schema 1.1). **Off by default**: most documents carry mass alone, so enable it with `{"rules": {"KFL513": {"enabled": true}}}` |
+| KFL514 | Warning | A placement mated with `attach` hangs from a port that lies below a movable joint: it is positioned once at the initial state and does not follow that joint (see [transforms](transforms.md#mating-placements-by-named-ports)) |
 
-KFL500 to KFL512 are enabled by default; KFL513 is opt-in. Every finding states the measured value
+KFL500 to KFL512 and KFL514 are enabled by default; KFL513 is opt-in. Every finding states the measured value
 and the threshold it was compared with. KFL507, KFL510 and KFL511 take numeric
 `options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
 anything else in `options` is a `KF110` error. Intentional simplified proxies are

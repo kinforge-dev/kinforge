@@ -15,10 +15,13 @@ fails any added fragment with a bad name. Run it locally with
 
 The `Notebooks` job executes every notebook in `notebooks/` with
 `python scripts/run_notebooks.py` after `pip install -e ".[notebooks]"`. It is
-advisory and not in the required checks, because it needs an optional extra and
-the UR5e notebook downloads Universal Robots' description from GitHub; that
-notebook is reported as skipped when the download is unavailable. Notebooks are
-committed without outputs (the `nbstripout` pre-commit hook, and a test).
+part of the required checks: a notebook error is a user-facing break, and the
+merge queue merges changes that were each green alone (two pull requests that
+passed separately once broke notebook 2 together). Notebooks 01 and 03 need no
+network. Notebook 02 downloads Universal Robots' description from GitHub and is
+reported as skipped, with the job still passing, when the download is
+unavailable, unless `KINFORGE_REQUIRE_NETWORK=1`. Notebooks are committed
+without outputs (the `nbstripout` pre-commit hook, and a test).
 
 ## Reproduce locally
 

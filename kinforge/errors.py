@@ -1,6 +1,7 @@
 """Public error types and stable, machine-readable diagnostic records."""
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -29,7 +30,8 @@ def render_text(item: Diagnostic) -> str:
     return line
 
 
-MAX_DIAGNOSTICS = 100  # Limits.max_diagnostics; errors.py cannot import limits
+MAX_DIAGNOSTICS = 100
+_OMITTED = re.compile(r"^(\d+) more diagnostics omitted")
 
 
 class KinforgeError(Exception):
@@ -38,14 +40,20 @@ class KinforgeError(Exception):
     An error keeps at most ``MAX_DIAGNOSTICS`` diagnostics, in sorted order. When
     there are more, one final KF100 record says how many were left out, so a
     model with a hundred thousand faults neither floods the terminal nor
-    exhausts memory in the message.
+    exhausts memory in the message. Wrapping an error that is already capped
+    keeps one KF100 record and adds its count to the new omissions.
     """
 
     def __init__(self, *args: object, diagnostics: tuple[Diagnostic, ...] = ()):
-        kept = sorted(diagnostics)
+        kept = sorted(d for d in diagnostics if d.code != "KF100")
+        omitted = 0
+        for marker in diagnostics:
+            found = _OMITTED.match(marker.message) if marker.code == "KF100" else None
+            omitted += int(found.group(1)) if found else 0
         if len(kept) > MAX_DIAGNOSTICS:
-            omitted = len(kept) - MAX_DIAGNOSTICS
+            omitted += len(kept) - MAX_DIAGNOSTICS
             kept = kept[:MAX_DIAGNOSTICS]
+        if omitted:
             kept.append(
                 Diagnostic(
                     "",

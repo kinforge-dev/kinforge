@@ -1,5 +1,8 @@
 """Resource limits for reading and compiling untrusted input.
 
+The number of diagnostics one error keeps is ``kinforge.errors.MAX_DIAGNOSTICS``,
+a constant, not a ``Limits`` field: errors are built far from any caller's limits.
+
 Every limit has a default that suits ordinary models and is documented in
 docs/limits.md. A caller that knows its inputs can pass its own ``Limits`` to
 ``load_document``, ``compile`` and the other entry points that take ``limits=``.
@@ -8,8 +11,6 @@ docs/limits.md. A caller that knows its inputs can pass its own ``Limits`` to
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
-
-from kinforge.errors import MAX_DIAGNOSTICS
 
 
 @dataclass(frozen=True)
@@ -28,11 +29,6 @@ class Limits:
     """Placements after ``repeat`` and components have expanded."""
     max_entities: int = 1_000_000
     """Bodies, joints and frames in the compiled model, counted before it is built."""
-    max_diagnostics: int = MAX_DIAGNOSTICS
-    """Diagnostics kept in one error; the rest are counted in a final KF100 record.
-
-    Errors apply ``kinforge.errors.MAX_DIAGNOSTICS``; this field records it.
-    """
 
     def __post_init__(self) -> None:
         for field in fields(self):
