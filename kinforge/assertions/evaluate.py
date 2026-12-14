@@ -322,10 +322,11 @@ def _clearance(
     )
     found = between(near)
     closest = min(found, key=lambda f: (f.distance_m, f.a.body, f.b.body), default=None)
-    actual = closest.distance_m if closest is not None else None
+    # round away float noise (0.15000000000000002) so reports are readable and stable
+    actual = round(closest.distance_m, 12) + 0.0 if closest is not None else None
     if short:
         worst = min(short, key=lambda f: (f.distance_m, f.a.body, f.b.body))
-        outcome = replace(outcome, actual=worst.distance_m)
+        outcome = replace(outcome, actual=round(worst.distance_m, 12) + 0.0)
         lines = []
         for finding in sorted(short, key=lambda f: (f.distance_m, f.a.body, f.b.body))[
             :3
