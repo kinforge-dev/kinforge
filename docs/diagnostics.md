@@ -63,7 +63,9 @@ pointers in tooling because human messages and remedies can change.
 | KF213 | A parameter value has the wrong type (a fractional integer, a boolean or string for a number, a number for a boolean) |
 | KF214 | A parameter value or default is outside its declared bounds |
 | KF215 | A required parameter has no value and no default |
-| KF216 | A parameter declaration or a `{"param": ...}` reference is invalid: unit, bounds or type of a declaration, an undeclared parameter, a wrong kind for the position, or a malformed `scale` or `offset` |
+| KF216 | A parameter declaration or a `{"param": ...}` reference is invalid: unit, bounds or type of a declaration, an undeclared parameter, a wrong kind for the position, or a malformed `scale` or `offset`; a malformed or ill-typed expression or constraint |
+| KF217 | A component expression divides by zero or is not finite for the bound values (reported at the expression, with the values) |
+| KF218 | A component constraint fails for the bound values (reported at the constraint, with both sides and the values) |
 | KF301 | A second placement repeats an instance name |
 | KF302 | Placement references an unknown assembly at compile time |
 | KF303 | Two placements produce the same qualified identity |
@@ -93,7 +95,8 @@ pointers in tooling because human messages and remedies can change.
 | KF414 | A body has a mass but no inertia tensor: SDF writes the mass alone; URDF derives an approximate uniform-density tensor from its single primitive geometry, or writes no inertial element (and drops the mass) when it has none |
 
 Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
-and KF4xx for export. A failed validation phase can stop subsequent phases.
+and KF4xx for export. KF209 to KF218 are the component codes (declaration, loading, binding,
+references, expressions and constraints). A failed validation phase can stop subsequent phases.
 
 KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
