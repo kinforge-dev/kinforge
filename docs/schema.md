@@ -365,7 +365,19 @@ The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` an
   `xyz` and `rpy` are zero, as for every pose).
 - `ixx`, `iyy`, `izz` and the products `ixy`, `ixz`, `iyz` (default 0) are in
   kg·m² about the centre of mass, **expressed in the axes of the `pose` frame**
-  (as in URDF `<inertial><origin>`). `ixx`, `iyy` and `izz` are required.
+  (as in URDF `<inertial><origin>`). `ixx`, `iyy` and `izz` are required
+  unless `from` is given.
+- `from` (`"collision"` or `"visual"`) asks for the tensor of a uniform solid
+  with that geometry's shape and the body's `mass`, instead of writing it. The
+  centre of mass and its axes are the geometry's placement in the body (its
+  `origin` when it has one, otherwise the geometry rule), so a rotated box gets
+  its moments about its own axes and `pose` carries the rotation. A tensor
+  written out always wins: `from` next to `ixx`, `iyy` and `izz` has no effect.
+  `pose` and the products of inertia without a tensor are refused. A mesh, a
+  scaled primitive, a missing geometry or missing dimensions is KF310 at
+  `/model/bodies/N/inertial/from`; an unknown value fails the schema. Nothing is
+  derived unless `from` is written; a body with only `mass` keeps its old
+  behaviour (see below).
 - The tensor must be finite, symmetric and positive semidefinite, and its
   principal moments must satisfy the triangle inequalities. A moment of exactly
   zero (a thin rod, a point mass) is accepted. `kinforge.model.inertia.is_valid_inertia`
@@ -375,8 +387,19 @@ The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` an
   KF103 at `/model/bodies/N/inertial/mass`. `Body.mass` stays as authored and is
   never filled in from `inertial`.
 - In the compiled model, `Body.inertial` is a frozen
-  `kinforge.model.inertia.Inertial(mass, ixx, iyy, izz, ixy, ixz, iyz, com)` with
-  `tensor()` and `validate()`. Every instantiated copy of the body gets it.
+  `kinforge.model.inertia.Inertial(mass, ixx, iyy, izz, ixy, ixz, iyz, com, source)` with
+  `tensor()`, `tensor_in_body_axes()` (the tensor turned by `com.rpy`, `R I Rᵀ`,
+  via `rotate_inertia`) and `validate()`. Every instantiated copy of the body
+  gets it. `source` is `"authored"` for written numbers and for a URDF file the
+  reader parsed, and `"computed:collision"` or `"computed:visual"` for a
+  derived tensor. A body whose inertia is unknown has no `Inertial` at all, so
+  unknown stays different from a zero tensor.
+- Frame links. A `frames` entry is written as a link plus a fixed joint. In SDF
+  that link carries a fixed 0.001 kg mass (`DEFAULT_FRAME_MASS`) and no tensor,
+  so libsdformat accepts it as a massless-in-effect marker; the number is a
+  writer default, not authored data, it never appears on a `Body`, and a frame
+  can not carry an `inertial`. In URDF a frame is a link with no `<inertial>`
+  at all.
 
 ### Geometry `origin`
 

@@ -192,10 +192,7 @@
     "inertial": {
       "type": "object",
       "required": [
-        "mass",
-        "ixx",
-        "iyy",
-        "izz"
+        "mass"
       ],
       "properties": {
         "mass": {
@@ -225,8 +222,28 @@
         },
         "iyz": {
           "type": "number"
+        },
+        "from": {
+          "enum": [
+            "collision",
+            "visual"
+          ]
         }
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "ixx",
+            "iyy",
+            "izz"
+          ]
+        },
+        {
+          "required": [
+            "from"
+          ]
+        }
+      ]
     }
   }
 }

@@ -13,8 +13,8 @@ from kinforge.compiler.components import (
     lower_placements,
     synthetic_key,
 )
-from kinforge.errors import CompileError
-from kinforge.model.inertia import Inertial
+from kinforge.errors import CompileError, Diagnostic, pointer
+from kinforge.model.inertia import Inertial, InertialRequest, derive_for
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose
 from kinforge.parser import models_v0
@@ -102,17 +102,43 @@ def _lower_v11(
     }
     origins = geometry_origins(doc.model.bodies)
 
-    def attach(key: str, inertial: Optional[Inertial], placed: dict[str, Pose]) -> None:
+    def attach(
+        key: str,
+        inertial: Optional[Inertial | InertialRequest],
+        placed: dict[str, Pose],
+        where: str,
+    ) -> None:
         body = compiled.bodies[key]
-        if inertial is not None:
-            body = replace(body, inertial=inertial)
         for role, pose in placed.items():
             body = replace(body, **{role: replace(getattr(body, role), origin=pose)})
+        if isinstance(inertial, InertialRequest):  # derived from the primitive
+            try:
+                inertial = derive_for(body, inertial.role, inertial.mass)
+            except ValueError as exc:
+                raise CompileError(
+                    diagnostics=(
+                        Diagnostic(
+                            f"{where}/inertial/from",
+                            "KF310",
+                            f"cannot derive the inertia of body {key!r}: {exc}",
+                            remedy="Write ixx, iyy and izz, or name a box, sphere "
+                            "or cylinder with a mass.",
+                        ),
+                    )
+                ) from exc
+        if inertial is not None:
+            body = replace(body, inertial=inertial)
         compiled.bodies[key] = body
 
     if not compiled.instances:  # an implicit model keeps the local names
+        index = {b.name: i for i, b in enumerate(doc.model.bodies)}
         for local in {*inertials, *origins}:
-            attach(local, inertials.get(local), origins.get(local, {}))
+            attach(
+                local,
+                inertials.get(local),
+                origins.get(local, {}),
+                pointer("model", "bodies", index[local]),
+            )
         for joint in doc.model.joints:
             add_dynamics(joint.name, joint.name)
         return
@@ -127,4 +153,7 @@ def _lower_v11(
             for local, key in compiled.members_for(inst.name).joints.items():
                 add_dynamics(key, local)
         for local, key in compiled.members_for(inst.name).bodies.items():
-            attach(key, own_inertials.get(local), own_origins.get(local, {}))
+            where = (compiled.instances[inst.name].sources or {}).get(
+                f"bodies/{key}", pointer("model", "bodies")
+            )
+            attach(key, own_inertials.get(local), own_origins.get(local, {}), where)

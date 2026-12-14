@@ -23,7 +23,7 @@ SCHEMAS = {
     ),
     "1.1": (
         "v1.1.json",
-        "a2a9a195631da64386e3438390f1a62326ff0aaefead6b20c1dd0e7cb1b3e08e",
+        "4adc6d3a42c14df72ccaf900bbfd270e117bd2e3e4efd86f8b31bf0640b0ab3d",
     ),
 }
 
@@ -157,7 +157,24 @@ def with_inertial(version, inertial=None, **body):
         # A thin rod: one principal moment is exactly zero.
         ({"mass": 1, "ixx": 1, "iyy": 1, "izz": 0}, True, None),
         ({**INERTIA, "izz": None}, False, "/model/bodies/0/inertial/izz"),
-        ({"mass": 2, "ixx": 1, "iyy": 1}, False, "/model/bodies/0/inertial/izz"),
+        ({"mass": 2, "ixx": 1, "iyy": 1}, False, "/model/bodies/0/inertial"),
+        ({"mass": 2}, False, "/model/bodies/0/inertial"),
+        # A derived tensor: from names the geometry, and a written tensor wins.
+        ({"mass": 2, "from": "collision"}, True, None),
+        ({"mass": 2, "from": "visual"}, True, None),
+        ({**INERTIA, "from": "collision"}, True, None),
+        ({"mass": 2, "from": "both"}, False, "/model/bodies/0/inertial/from"),
+        # Draft 7 accepts a pose or products of inertia without a tensor.
+        (
+            {"mass": 2, "from": "collision", "pose": {"xyz": [0, 0, 0.1]}},
+            True,
+            "/model/bodies/0/inertial",
+        ),
+        (
+            {"mass": 2, "from": "collision", "ixy": 0.1},
+            True,
+            "/model/bodies/0/inertial",
+        ),
         ({**INERTIA, "mass": 0}, False, "/model/bodies/0/inertial/mass"),
         ({**INERTIA, "ixx": -1}, False, "/model/bodies/0/inertial"),
         ({**INERTIA, "ixx": "1"}, False, None),

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 from math import isfinite
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from kinforge.model.numeric import check_vector
 from kinforge.model.pose import Pose
@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 
 Vector3 = tuple[float, float, float]
 InertiaTensor = tuple[Vector3, Vector3, Vector3]
+Rotation = tuple[Vector3, Vector3, Vector3]
+InertialSource = Literal["authored", "computed:collision", "computed:visual"]
+SOURCES: tuple[str, ...] = ("authored", "computed:collision", "computed:visual")
 
 
 def _check_positive(**values: float) -> None:
@@ -64,6 +67,35 @@ def parallel_axis_shift(
         (a[0] + yy + zz, a[1] - xy, a[2] - xz),
         (b[0] - xy, b[1] + xx + zz, b[2] - yz),
         (c[0] - xz, c[1] - yz, c[2] + xx + yy),
+    )
+
+
+def rotate_inertia(tensor: InertiaTensor, rotation: Rotation) -> InertiaTensor:
+    """Express a tensor in other axes: ``R @ I @ R.T``.
+
+    ``rotation`` maps the tensor's own axes into the new ones, so a tensor
+    given in a frame whose orientation is ``R`` relative to the body becomes
+    the tensor about the same point in the body's axes.
+    """
+    r = rotation
+    # (R @ I) @ R.T, written out so the result stays exactly symmetric.
+    ri = tuple(
+        tuple(sum(r[i][k] * tensor[k][j] for k in range(3)) for j in range(3))
+        for i in range(3)
+    )
+    out = tuple(
+        tuple(sum(ri[i][k] * r[j][k] for k in range(3)) for j in range(3))
+        for i in range(3)
+    )
+    xy, xz, yz = (
+        (out[0][1] + out[1][0]) / 2,
+        (out[0][2] + out[2][0]) / 2,
+        (out[1][2] + out[2][1]) / 2,
+    )
+    return (
+        (out[0][0], xy, xz),
+        (xy, out[1][1], yz),
+        (xz, yz, out[2][2]),
     )
 
 
@@ -126,6 +158,12 @@ class Inertial:
     expressed in the axes of the centre-of-mass frame ``com``, which is
     relative to the body frame (as in URDF ``<inertial><origin>``). An omitted
     ``com`` is the body frame.
+
+    ``source`` says where the numbers came from: ``"authored"`` for a tensor the
+    author wrote (or a file the reader parsed), ``"computed:collision"`` or
+    ``"computed:visual"`` for a uniform-density tensor derived from that
+    primitive. A body whose inertia is simply not known has no ``Inertial`` at
+    all, so unknown stays distinct from a zero tensor.
     """
 
     mass: float
@@ -136,6 +174,7 @@ class Inertial:
     ixz: float = 0.0
     iyz: float = 0.0
     com: Optional[Pose] = None
+    source: InertialSource = "authored"
 
     def tensor(self) -> InertiaTensor:
         return (
@@ -144,7 +183,18 @@ class Inertial:
             (self.ixz, self.iyz, self.izz),
         )
 
+    def tensor_in_body_axes(self) -> InertiaTensor:
+        """The tensor about the centre of mass, in the axes of the body frame."""
+        from kinforge.model.pose import Transform
+
+        if self.com is None or self.com.rpy is None:
+            return self.tensor()
+        rotation = Transform.from_pose(Pose(xyz=None, rpy=self.com.rpy)).rotation
+        return rotate_inertia(self.tensor(), rotation)
+
     def validate(self) -> None:
+        if self.source not in SOURCES:
+            raise ValueError(f"inertial source must be one of {', '.join(SOURCES)}")
         if not isfinite(self.mass) or self.mass <= 0:
             raise ValueError("inertial mass must be finite and positive")
         if self.com is not None:
@@ -157,44 +207,91 @@ class Inertial:
             )
 
 
-def derive_uniform(body: Body) -> tuple[Inertial, str] | None:
-    """Uniform-density inertial of a body's single primitive geometry, or None.
+@dataclass(frozen=True)
+class InertialRequest:
+    """An ``inertial`` that asks for a tensor derived from a body's primitive.
 
-    The geometry is the collision geometry, or the visual one when the body has
-    no collision geometry. A mesh, a missing geometry or a body without a
-    positive mass gives None. The centre of mass is the geometry centre under
-    the geometry-origin rule: a box or sphere is centred on the link origin and
-    a cylinder starts there and extends along +Z, so its centre is at
-    ``length / 2``. The tensor is about that centre, in the body axes. The
-    second item names the geometry used, for example ``"collision box"``.
+    It is lowered to an ``Inertial`` once the body's geometry (and its origin)
+    is known. See ``derive_for``.
     """
-    role, geometry = (
-        ("collision", body.collision) if body.collision else ("visual", body.visual)
-    )
-    mass = body.mass
-    if geometry is None or mass is None or not mass > 0:
-        return None
-    centre: Vector3 = (0.0, 0.0, 0.0)
+
+    mass: float
+    role: Literal["collision", "visual"]
+
+
+def derive_for(body: Body, role: str, mass: Optional[float] = None) -> Inertial:
+    """Uniform-density inertial of the body's ``role`` primitive.
+
+    The tensor is about the geometry's centre, in the geometry's own axes, and
+    the centre of mass frame is the geometry's placement in the body: its own
+    ``origin`` when it has one, otherwise the geometry rule (a box or sphere
+    centred on the link origin, a cylinder starting there and extending along
+    +Z). Writing the placement as the centre-of-mass pose is exact: the
+    exporters write that pose with the tensor, and ``tensor_in_body_axes``
+    gives the same tensor in the body's axes. Raises ``ValueError`` saying why
+    when the geometry cannot supply a uniform distribution: no geometry in that
+    role, a mesh, a scaled primitive, missing dimensions, or no positive mass.
+    """
+    from kinforge.model.body import geometry_placement
+
+    if role not in ("collision", "visual"):
+        raise ValueError(f"unknown geometry role {role!r}; use collision or visual")
+    geometry = body.collision if role == "collision" else body.visual
+    value = body.mass if mass is None else mass
+    if geometry is None:
+        raise ValueError(f"the body has no {role} geometry to derive from")
+    if value is None or not isfinite(value) or not value > 0:
+        raise ValueError("a uniform tensor needs a positive mass")
+    if geometry.type == "mesh":
+        raise ValueError(
+            f"the {role} geometry is a mesh, whose mass distribution is unknown"
+        )
+    if geometry.scale is not None and tuple(geometry.scale) != (1.0, 1.0, 1.0):
+        raise ValueError(
+            f"the {role} {geometry.type} has a scale, which the exporters ignore"
+        )
     if geometry.type == "box" and geometry.size is not None:
         x, y, z = geometry.size
-        tensor = box(mass, x, y, z)
+        tensor = box(value, x, y, z)
     elif geometry.type == "sphere" and geometry.radius is not None:
-        tensor = solid_sphere(mass, geometry.radius)
+        tensor = solid_sphere(value, geometry.radius)
     elif (
         geometry.type == "cylinder"
         and geometry.radius is not None
         and geometry.length is not None
     ):
-        tensor = solid_cylinder_z(mass, geometry.radius, geometry.length)
-        centre = (0.0, 0.0, geometry.length / 2)
+        tensor = solid_cylinder_z(value, geometry.radius, geometry.length)
     else:
-        return None
+        raise ValueError(f"the {role} {geometry.type} is missing its dimensions")
+    xyz, rpy = geometry_placement(geometry)
     derived = Inertial(
-        mass,
+        value,
         tensor[0][0],
         tensor[1][1],
         tensor[2][2],
-        com=Pose(xyz=centre, rpy=None),
+        com=Pose(xyz=xyz, rpy=rpy if any(rpy) else None),
+        source="computed:collision" if role == "collision" else "computed:visual",
     )
     derived.validate()
+    return derived
+
+
+def derive_uniform(body: Body) -> tuple[Inertial, str] | None:
+    """Uniform-density inertial of a body's single primitive geometry, or None.
+
+    The geometry is the collision geometry, or the visual one when the body has
+    no collision geometry; see ``derive_for`` for how it is placed. A mesh, a
+    scaled primitive, a missing geometry or a body without a positive mass gives
+    None. The second item names the geometry used, for example
+    ``"collision box"``. This is the exporter's fallback for a body that has a
+    mass and no ``inertial``; an author asks for the same calculation, with its
+    provenance recorded, by writing ``"inertial": {"mass": m, "from": "collision"}``.
+    """
+    role = "collision" if body.collision else "visual"
+    try:
+        derived = derive_for(body, role)
+    except ValueError:
+        return None
+    geometry = body.collision if role == "collision" else body.visual
+    assert geometry is not None
     return derived, f"{role} {geometry.type}"
