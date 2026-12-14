@@ -1,20 +1,31 @@
+"""Legacy helpers kept for compatibility; use ``kinforge.load`` instead.
+
+They once accepted only schema 0.1. They now dispatch on the document version
+like ``kinforge.load`` and warn that they are deprecated.
+"""
+
+import warnings
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
-
-from kinforge.errors import SchemaValidationError
-from kinforge.parser.diagnostics import validation_diagnostics
-from kinforge.parser.loader import read_object
-from kinforge.parser.models_v0 import DocumentV0
+from kinforge.parser.loader import DocumentAny, parse_object, read_object
 
 
-def validate_document(data: dict[str, Any]) -> DocumentV0:
-    try:
-        return DocumentV0.model_validate(data)
-    except ValidationError as e:
-        raise SchemaValidationError(diagnostics=validation_diagnostics(e)) from e
+def validate_document(data: dict[str, Any]) -> DocumentAny:
+    """Validate a decoded document of any supported version."""
+    warnings.warn(
+        "validate_document is deprecated; use kinforge.load(mapping)",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return parse_object(data)
 
 
-def load_and_validate(path: Path) -> DocumentV0:
-    return validate_document(read_object(path))
+def load_and_validate(path: Path) -> DocumentAny:
+    """Read and validate a file of any supported version."""
+    warnings.warn(
+        "load_and_validate is deprecated; use kinforge.load(path)",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return parse_object(read_object(path), base_dir=Path(path).resolve().parent)

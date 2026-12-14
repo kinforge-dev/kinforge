@@ -1,7 +1,9 @@
 # Python API
 
 Use Kinforge from Python to validate JSON models, compile them, and export SDF
-or URDF.
+or URDF. Nothing here parses command-line arguments, installs a logging
+handler or prints; `import kinforge` is quiet and loads the compiler and the
+exporters only when you first use them.
 
 ```python
 import kinforge
@@ -10,32 +12,127 @@ document = kinforge.load("examples/simple_arm.json")
 model = kinforge.compile(document)
 xml = kinforge.render(model, target="urdf", robot_name="arm")
 
-kinforge.build("examples/dual_arm.json", "out/cell.sdf")
+# build() returns what it made and writes only when you give it a path
+result = kinforge.build("examples/dual_arm.json", target="sdf")
+print(len(result.xml), sorted(result.joint_states), [d.code for d in result.diagnostics])
+
+kinforge.build("examples/dual_arm.json", "out/cell.sdf")  # also writes the files
 ```
 
-- `load(path)` accepts a string or path-like object and validates either schema
-  version, `0.1` or `1.0`.
-- `compile(document)` returns the compiled model.
+## Loading
+
+`load(source, *, base_dir=None)` validates a `0.1`, `1.0` or `1.1` document:
+
+| `source` | Meaning |
+| --- | --- |
+| a `Path` or other path-like object | a file |
+| a `str` that starts with `{` (after whitespace) | JSON text |
+| any other `str` | a file path |
+| `bytes` | UTF-8 JSON text |
+| a `Mapping` | an already decoded document; it is not changed |
+
+Text, bytes and files get the same size, nesting, duplicate-key and schema
+checks and raise the same diagnostics. A mapping skips the text checks that
+make no sense for decoded data (duplicate keys) and is validated the same way
+otherwise. `base_dir` is the folder that the `components` paths of a `1.1`
+document are relative to; a file uses its own folder, and text or a mapping
+that declares components must pass it.
+
+```python
+document = kinforge.load('{"version": "0.1", "model": {"bodies": []}}')  # text
+document = kinforge.load(json.loads(path.read_text()))                    # mapping
+document = kinforge.load(text, base_dir="models/")                        # with components
+```
+
+## Compiling and rendering
+
+- `compile(document)` returns the compiled model for any schema version.
 - `render(model, target="sdf")` returns UTF-8 XML bytes. SDF accepts
   `world_name` for multi-instance models. URDF accepts `robot_name`, which
   defaults to `"robot"`, and `instance`, which selects the one robot a URDF
   holds. A model with several instances raises `ExportError` (`KF402`)
   without `instance`.
-- `build(path, out, instance=None)` selects the format from the `.sdf` or `.urdf` extension
-  and returns `None`. URDF uses the output filename stem as the robot name.
-  Each instance with initial joint state gets a sibling
-  `<stem>.<instance>.joint_states.json` file.
+
+## Building
+
+`build(source, out=None, *, target=None, instance=None, robot_name=None,
+world_name=None, base_dir=None, strict=False, allow=())` returns a
+`BuildResult`.
+
+- `source` is anything `load` accepts, a loaded document or a compiled model.
+- The format is `target` (`"sdf"` or `"urdf"`) or the `.sdf` or `.urdf` suffix of
+  `out`; with neither it raises `ExportError`.
+- With `out`, the XML and the sibling `<stem>.<instance>.joint_states.json`
+  sidecars are written together and atomically, exactly as `kinforge build`
+  does (the CLI calls this function). Without `out`, nothing touches the disk.
+- `strict=True` raises `ExportError` before writing when a capability finding is
+  not covered by `allow`, as `kinforge build --strict --allow` does.
+- URDF uses `robot_name`, else the stem of `out`, else `"robot"`.
+
+`BuildResult` is a frozen dataclass:
+
+| Field | Meaning |
+| --- | --- |
+| `target` | `"sdf"` or `"urdf"` |
+| `xml` | the document, as UTF-8 bytes |
+| `joint_states` | instance name to the bytes of its `joint_states.json` sidecar |
+| `diagnostics` | the capability findings for this target, in a stable order (what the format cannot carry over exactly; the same as `kinforge check`) |
+| `instance` | the instance a URDF robot was built from, else `None` |
+| `model` | the compiled model |
+
+`result.files("out/cell.sdf")` returns the `{path: bytes}` mapping that `build`
+writes for that path, so you can write, upload or hash the files yourself.
+
+## Errors
 
 Catch `SchemaValidationError`, `CompileError`, or `ExportError` for failures
 during validation, compilation, or export. Catch their base class,
 `KinforgeError`, to handle errors across phases. When available, the
 `diagnostics` tuple contains `Diagnostic` records with machine-readable codes
-and JSON pointers. See [Diagnostics](diagnostics.md).
+and JSON pointers. See [Diagnostics](diagnostics.md). The CLI and the library
+report the same codes for the same input, which a test checks.
 
 ## Stability
 
 The supported package-level API is `load`, `compile`, `render`, `build`,
-`KinforgeError`, `SchemaValidationError`, `CompileError`, `ExportError`,
-`Diagnostic`, and `__version__`. These names are listed in `kinforge.__all__`.
+`BuildResult`, `KinforgeError`, `SchemaValidationError`, `CompileError`,
+`ExportError`, `Diagnostic`, and `__version__`. These names are listed in
+`kinforge.__all__` and a test compares them with a checked-in list.
 `__version__` reads the installed package metadata and falls back to
 `0+unknown` when metadata is unavailable.
+
+What that promises:
+
+- A name in `kinforge.__all__` keeps working with the arguments documented
+  here. New parameters are added as keyword-only parameters with a default, and
+  new fields are added to `BuildResult` at the end, so existing calls and
+  keyword access keep working.
+- Removing or changing a documented behaviour is announced first: the old form
+  keeps working and raises a `DeprecationWarning` for at least one release, and
+  the change is listed under *Changed* or *Removed* in the
+  [changelog](../CHANGELOG.md).
+- Diagnostic codes are stable identifiers; new codes may appear, and a code is
+  not reused for a different meaning.
+- Calls are independent: nothing is cached or shared between two calls in one
+  process, and the same input gives the same bytes.
+- `build` returned `None` before it returned a `BuildResult`; the files it writes
+  are unchanged.
+
+What it does not promise: anything under `kinforge.cli`, the private (underscore)
+names, the exact wording of diagnostic messages, and the fields of the objects
+`load` and `compile` return beyond what the schema documents.
+
+### Older import paths
+
+These keep working for existing code. They are not part of the promise above,
+and new code should use the names above.
+
+| Path | Notes |
+| --- | --- |
+| `kinforge.parser.loader.load_document`, `parse_object` | `load` is the same loader for files |
+| `kinforge.compiler.compile_v0`, `compile_v1` (also in `compiler.compiler_v0` and `compiler_v1`), `CompiledModel`, `CompiledInstance` | `compile` picks the right one |
+| `kinforge.exporters.sdf.render_sdf`, `export_sdf`; `kinforge.exporters.urdf.render_urdf`, `export_urdf` | `render` and `build` call these |
+| `kinforge.parser.validator.validate_document`, `load_and_validate` | deprecated: they now read every schema version and raise a `DeprecationWarning`; use `load` |
+
+The [notebooks](../notebooks/README.md) use this API step by step, and open in
+Colab.

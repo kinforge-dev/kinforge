@@ -12,9 +12,10 @@ from kinforge.errors import (
 )
 
 if TYPE_CHECKING:
-    from kinforge.api import build, compile, load, render
+    from kinforge.api import BuildResult, build, compile, load, render
 
 __all__ = [
+    "BuildResult",
     "CompileError",
     "Diagnostic",
     "ExportError",
@@ -35,7 +36,7 @@ except PackageNotFoundError:
 
 def __getattr__(name: str) -> object:
     """Load the parser, compilers, and exporters on first API access."""
-    if name in {"build", "compile", "load", "render"}:
+    if name in {"BuildResult", "build", "compile", "load", "render"}:
         from kinforge import api
 
         return getattr(api, name)

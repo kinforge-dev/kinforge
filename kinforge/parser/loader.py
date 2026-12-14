@@ -172,6 +172,24 @@ def _object_from_text(text: str) -> dict[str, Any]:
     return data
 
 
+def object_from_bytes(raw: bytes) -> dict[str, Any]:
+    """Parse JSON bytes with the same limits and checks as a file."""
+    if len(raw) > MAX_INPUT_BYTES:
+        _fail_read(
+            f"input size ({len(raw)} bytes) exceeds maximum ({MAX_INPUT_BYTES} bytes)"
+        )
+    return _object_from_text(_decode(raw))
+
+
+def object_from_text(text: str) -> dict[str, Any]:
+    """Parse JSON text with the same limits and checks as a file."""
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError as e:
+        _fail_read(f"text is not valid Unicode ({e})", e)
+    return object_from_bytes(raw)
+
+
 def read_object(path: str | Path) -> dict[str, Any]:
     return _object_from_text(_decode(_read_bytes(Path(path))))
 
