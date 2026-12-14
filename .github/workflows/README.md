@@ -57,6 +57,50 @@ At the KF-004 baseline, 150 tests covered 803 of 851 statements and 252 of
 82% respectively, checked before rounding. Most uncovered paths are in the
 v0 parser, v0 compiler and SDF exporter.
 
+### Current CI baseline
+
+The KF-004 figures above are a historical record. The release report
+(`scripts/release_report.py`, described below) measures the current state; this
+table is its output for one run, copied as it was produced and not edited. It is a
+snapshot, not a target: run 49195334595 on `master` at `c49da21`, 2026-12-14.
+
+| Python | Tests | Failed | Skipped | Statements | Branches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3.10 | 1971 | 0 | 12 | 7403/7705 (96.08%) | 2454/2674 (91.77%) |
+| 3.11 to 3.13 | 1971 | 0 | 11 | 7403/7705 (96.08%) | 2454/2674 (91.77%) |
+| 3.14 and 3.15 | 1971 | 0 | 11 | 7238/7542 (95.97%) | 2453/2674 (91.74%) |
+
+| Scope | Metric | Lowest over the matrix | Floor (enforced) | Target (proposed) |
+| --- | --- | ---: | ---: | ---: |
+| Whole package | statements | 95.97% (3.14) | 94% | 90% |
+| Whole package | branches | 91.74% (3.14) | 82% | 90% |
+| Core | statements | 98.06% (3.14) | 97% | 95% |
+| Core | branches | 95.45% (3.10) | 92% | 95% |
+
+Core is `compiler`, `model` and `parser`. The targets (95% core, 90% overall,
+applied to statements and to branches alike) are proposals from issue #63; they are
+not enforced, and the floors are the gate. Floors are never raised above the lowest
+measured value of the matrix, so a floor change is a deliberate, reviewed step. The
+3.14 and 3.15 rows differ because some code paths exist only on older interpreters.
+Strict typing of the whole package (`python -m mypy --strict kinforge`) is advisory:
+measured on macOS with Python 3.12 it reports 39 errors in 4 files (`cli.py` and the
+exporters are outside the strict set). The simulator, conformance and benchmark rows
+show `missing` until their jobs publish files.
+
+### Release quality report
+
+The `Release quality report` job (advisory, not in the required checks) runs after the
+test, quality and simulator jobs, downloads what they uploaded and runs
+`scripts/release_report.py`. It writes `release-report.md` (also in the run summary) and
+`release-report.json`. Each row is `PASS`, `FAIL` or `missing`; the verdict is `FAIL` when
+any measured row fails (a failed or errored test, a coverage floor not met on any Python
+version, a failing strict type check of the enforced set, a failed conformance case)
+whatever the coverage says, `INCOMPLETE` when nothing failed but the tests or coverage of a
+Python in the matrix are missing, and `PASS` otherwise. A job that did not run or upload
+shows as `missing`; it is never filled in from another run. The quality job uploads
+`mypy-core.txt`, `mypy-whole.txt` (the advisory whole-package run, which never fails the
+job) and `metrics.txt` (radon and line counts) as the `quality-reports` artifact.
+
 Run lint, strict typing and security checks on Python 3.12.
 
 ```bash

@@ -113,7 +113,15 @@ jobs:
           key: pre-commit-${{ runner.os }}-3.12-${{ hashFiles('.pre-commit-config.yaml', '.github/quality.txt') }}
       - run: python -m pip install -e . -r .github/quality.txt
       - run: pre-commit run --all-files --show-diff-on-failure
-      - run: python -m mypy
+      - name: Strict typing of the enforced set
+        run: |
+          mkdir -p reports
+          python -m mypy 2>&1 | tee reports/mypy-core.txt
+      - name: Strict typing of the whole package (advisory)
+        # Not enforced: cli.py and the exporters are outside the strict set. The
+        # error count goes into the release report; the step never fails the job.
+        continue-on-error: true
+        run: python -m mypy --strict kinforge 2>&1 | tee reports/mypy-whole.txt
       - run: python -m unittest discover -s scripts
       - name: Check documentation links
         run: python scripts/check_links.py
@@ -122,9 +130,19 @@ jobs:
       - name: Documentation and metrics
         run: |
           test -s README.md && test -s examples/README.md
-          radon cc kinforge -a -s >> "$GITHUB_STEP_SUMMARY"
-          radon mi kinforge -s >> "$GITHUB_STEP_SUMMARY"
-          git ls-files -z '*.py' | xargs -0 wc -l >> "$GITHUB_STEP_SUMMARY"
+          {
+            radon cc kinforge -a -s
+            radon mi kinforge -s
+            git ls-files -z '*.py' | xargs -0 wc -l
+          } | tee reports/metrics.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the type and metric results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-reports
+          path: reports/
+          retention-days: 14
+          if-no-files-found: warn
 
   package:
     name: Installed artifacts on ${{ matrix.python }}
@@ -418,6 +436,41 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: python scripts/check_changelog_fragment.py "origin/$BASE_REF" --labels-json "$LABELS"
+
+  release-report:
+    # Advisory: not in the required job's needs. It reads what the other jobs
+    # uploaded and never fills a row in from anything else, so a job that did not
+    # run shows as missing.
+    name: Release quality report
+    needs: [test, quality, gazebo, ros-urdf]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Download the reports of every job
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{reports-*,quality-reports,conformance-*}"
+          path: artifacts
+      - name: Build the report
+        run: |
+          mkdir -p artifacts release-report
+          python scripts/release_report.py artifacts --out-dir release-report >> "$GITHUB_STEP_SUMMARY" || echo "::warning::the release report verdict is not PASS"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-report
+          path: release-report/
+          retention-days: 14
+          if-no-files-found: warn
 
   required:
     name: Required checks
