@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from conftest import record_conformance
-from gazebo_harness import GazeboSession, HarnessTimeout, log_tail
+from gazebo_harness import GazeboSession, HarnessTimeout, joint_positions, log_tail
 
 from kinforge.cli import main
 from kinforge.compiler.compiler_v1 import compile_v1
@@ -29,19 +29,38 @@ DUAL_ARM = ROOT / "examples" / "dual_arm.json"
 GRAVITY = 9.81
 FIRST_STEP_TOLERANCE = 1e-4  # metres and radians, plus free fall over one step
 MANY_STEPS = 200
+JOINT_PLUGIN = (
+    "gz-sim-joint-state-publisher-system",
+    "gz::sim::systems::JointStatePublisher",
+)
+# A joint may overshoot its limit slightly while a free link falls; a value
+# further out than this is a modelling error, not simulation noise.
+LIMIT_SLACK = 0.1
 
 
-def build_world(source: Path, directory: Path, gravity: bool = True) -> Path:
-    """Build ``source`` to SDF; without ``gravity`` the test copy gets zero gravity.
+def build_world(
+    source: Path,
+    directory: Path,
+    joint_state: bool = False,
+    gravity: bool = True,
+) -> Path:
+    """Build ``source`` to SDF for a test.
 
-    The exporter writes no physics settings, so the zero-gravity world exists only
-    in the temporary copy a test runs.
+    ``joint_state`` adds the joint-state publisher plugin to each model and
+    ``gravity=False`` gives the world zero gravity. Both change only this test
+    copy: the exporter writes no plugins and no physics settings.
     """
     world = directory / f"{source.stem}.sdf"
     assert main(["build", str(source), "--out", str(world)]) == 0
-    if not gravity:
+    if joint_state or not gravity:
         tree = ET.parse(world)  # nosec B314 - reads the file this test wrote
-        tree.getroot().find("world").insert(0, _gravity_element())
+        if joint_state:
+            for model in tree.getroot().iter("model"):
+                ET.SubElement(
+                    model, "plugin", filename=JOINT_PLUGIN[0], name=JOINT_PLUGIN[1]
+                )
+        if not gravity:
+            tree.getroot().find("world").insert(0, _gravity_element())
         tree.write(world, encoding="utf-8", xml_declaration=True)
     return world
 
@@ -107,6 +126,11 @@ def world_poses(message, owner):
         )
         result[key] = parent.compose(local)
     return result
+
+
+def instance_names() -> list[str]:
+    """The model name of each placement in the reference world."""
+    return sorted(compile_v1(load_document(DUAL_ARM)).instances)
 
 
 @pytest.fixture
@@ -201,6 +225,73 @@ def test_state_after_many_steps_is_finite_advances_and_drift_is_bounded(
     )
     record_property("max_drift_m", round(drift, 6))
     record_property("sim_seconds", round(elapsed, 4))
+
+
+@pytest.fixture
+def joint_session(tmp_path):
+    world = build_world(DUAL_ARM, tmp_path, joint_state=True)
+    live = GazeboSession(world, tmp_path, joint_models=instance_names())
+    try:
+        yield live
+    finally:
+        live.close()
+        assert not live.group.group_alive(), "server processes survived teardown"
+
+
+def test_every_instance_root_is_present_and_stays_within_free_fall(
+    session, record_property
+):
+    """Both placements load, and each assembly root moves no more than gravity allows."""
+    names = instance_names()
+    assert len(names) == 2, names
+    session.wait_ready()
+    session.wait_models(names)
+    _, poses = session.step(MANY_STEPS)
+    elapsed = sim_seconds(poses)
+    bound = FIRST_STEP_TOLERANCE + 1.5 * 0.5 * GRAVITY * elapsed**2
+    model = compile_v1(load_document(DUAL_ARM))
+    want, owner = reference()
+    got = world_poses(poses, owner)
+    drift = {}
+    for name in names:
+        root = model.instances[name].root_body
+        assert root in got, f"root {root} of {name} is missing from the pose stream"
+        assert all(math.isfinite(v) for v in got[root].translation), root
+        drift[name] = math.dist(got[root].translation, want[root].translation)
+        assert drift[name] <= bound, (root, drift[name], bound)
+    for name, value in drift.items():
+        record_property(f"root_drift_m_{name}", round(value, 6))
+
+
+def test_joint_states_are_finite_named_and_inside_their_limits(
+    joint_session, record_property
+):
+    names = instance_names()
+    joint_session.wait_ready()
+    joint_session.wait_models(names)
+    joint_session.step(1)
+    joint_session.step(MANY_STEPS)
+    model = compile_v1(load_document(DUAL_ARM))
+    worst = 0.0
+    for name in names:
+        expected = model.members_for(name).joints  # local name -> compiled key
+        # The exporter may add fixed joints for frames, and a name may carry a
+        # namespace prefix; compare the last path component.
+        got = {
+            joint.rsplit("/", 1)[-1]: position
+            for joint, position in joint_positions(joint_session.joints[name]).items()
+        }
+        assert set(expected) <= set(got), (name, sorted(expected), sorted(got))
+        for local, key in expected.items():
+            position = got[local]
+            assert math.isfinite(position), (name, local)
+            limits = model.joints[key].limits
+            if limits is not None and limits.lower is not None:
+                assert position >= limits.lower - LIMIT_SLACK, (name, local, position)
+            if limits is not None and limits.upper is not None:
+                assert position <= limits.upper + LIMIT_SLACK, (name, local, position)
+            worst = max(worst, abs(position))
+    record_property("max_abs_joint_position", round(worst, 6))
 
 
 def test_missing_mesh_is_reported_within_the_timeout(tmp_path):

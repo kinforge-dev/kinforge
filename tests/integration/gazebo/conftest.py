@@ -17,12 +17,6 @@ import pytest
 CONFORMANCE: dict[str, dict[str, object]] = {}
 
 
-def pytest_configure(config):
-    config.addinivalue_line(
-        "markers", "gazebo: needs a headless Gazebo Harmonic server (advisory CI job)"
-    )
-
-
 def _missing() -> str | None:
     if shutil.which("gz") is None:
         return "the 'gz' command is not installed"

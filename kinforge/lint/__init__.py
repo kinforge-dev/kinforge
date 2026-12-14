@@ -161,6 +161,31 @@ def _massless_moving_body(model: CompiledModel) -> Iterator[Match]:
             )
 
 
+def _attached_below_movable_joint(model: CompiledModel) -> Iterator[Match]:
+    """A mated placement stays where it was mated when its parent port can move."""
+    parent_of = {j.child: (key, j) for key, j in model.joints.items()}
+    for name, inst in model.instances.items():
+        port = inst.attached_to
+        if port is None:
+            continue
+        body = model.frames[port].attached_to if port in model.frames else port
+        movable = None
+        while body in parent_of:
+            key, joint = parent_of[body]
+            if joint.type != "fixed":
+                movable = key
+                break
+            body = joint.parent
+        if movable is not None:
+            yield (
+                "bodies",
+                inst.root_body,
+                f"Placement {name!r} is mated to {port!r}, which moves with joint "
+                f"{movable!r}; the placement is positioned once at the initial "
+                "state and does not follow that joint",
+            )
+
+
 def _case_only_frame_name(model: CompiledModel) -> Iterator[Match]:
     bodies: dict[tuple[str, str], list[str]] = defaultdict(list)
     for key in model.bodies:
@@ -271,6 +296,13 @@ RULES: Mapping[str, Rule] = MappingProxyType(
                 "Add an inertial (schema 1.1), or suppress with a reason.",
                 physical.inertia_unavailable,
                 default_enabled=False,
+            ),
+            _rule(
+                "KFL514",
+                "warning",
+                "A mated placement does not follow a parent port that moves.",
+                "Mate to a port above every movable joint, or suppress with a reason.",
+                _attached_below_movable_joint,
             ),
         )
     }
