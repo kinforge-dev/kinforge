@@ -17,6 +17,7 @@ from kinforge.errors import (
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf, select_robot
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.loader import DocumentAny, load_document
 from kinforge.parser.models_v0 import DocumentV0
 
@@ -25,6 +26,7 @@ __all__ = [
     "Diagnostic",
     "ExportError",
     "KinforgeError",
+    "Limits",
     "SchemaValidationError",
     "build",
     "compile",
@@ -33,16 +35,23 @@ __all__ = [
 ]
 
 
-def load(path: str | PathLike[str]) -> DocumentAny:
-    """Read and validate a version 0.1, 1.0 or 1.1 JSON document."""
-    return load_document(Path(path))
+def load(path: str | PathLike[str], *, limits: Limits = DEFAULT_LIMITS) -> DocumentAny:
+    """Read and validate a version 0.1, 1.0 or 1.1 JSON document.
+
+    ``limits`` bounds the file size, nesting, integer and array sizes
+    (see docs/limits.md).
+    """
+    return load_document(Path(path), limits)
 
 
-def compile(document: DocumentAny) -> CompiledModel:
-    """Compile a validated document with the compiler for its schema version."""
+def compile(document: DocumentAny, *, limits: Limits = DEFAULT_LIMITS) -> CompiledModel:
+    """Compile a validated document with the compiler for its schema version.
+
+    ``limits`` bounds the number of placements and expanded entities.
+    """
     if isinstance(document, DocumentV0):
-        return compile_v0(document)
-    return compile_v1(document)
+        return compile_v0(document, limits)
+    return compile_v1(document, limits)
 
 
 @overload

@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from kinforge.errors import Diagnostic, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.model.inertia import Inertial
 from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
@@ -135,6 +136,19 @@ class RepeatSpec(BaseModel):
     spacing: Tuple[FiniteFloat, FiniteFloat, FiniteFloat]
 
 
+class AttachSpec(BaseModel):
+    """Place a placement so that its ``port`` meets ``parent`` (``instance/name``).
+
+    ``mate`` is the pose of the child port in the parent port's basis.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    parent: str
+    port: str
+    mate: Optional[Pose] = None
+
+
 class InstanceV11(InstanceV1):
     # The instance never moves in simulation.
     static: StrictBool = False
@@ -144,6 +158,8 @@ class InstanceV11(InstanceV1):
     parameters: Dict[str, Any] = Field(default_factory=dict)
     # Expands to ``<name>_0000`` ... each offset by ``index * spacing``.
     repeat: Optional[RepeatSpec] = None
+    # Mate a port of this placement to a port or frame of another placement.
+    attach: Optional[AttachSpec] = None
 
 
 class DocumentV11(BaseModel):
@@ -164,10 +180,12 @@ class DocumentV11(BaseModel):
         """Component files read when the document was loaded, by (name, version)."""
         return self._loaded
 
-    def attach_components(self, base_dir: Path | None) -> None:
+    def attach_components(
+        self, base_dir: Path | None, limits: Limits = DEFAULT_LIMITS
+    ) -> None:
         from kinforge.parser.components import load_components
 
-        self._loaded = load_components(self.components, base_dir)
+        self._loaded = load_components(self.components, base_dir, limits)
 
     @model_validator(mode="after")
     def _basic_checks(self) -> "DocumentV11":

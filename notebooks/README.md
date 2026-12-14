@@ -5,7 +5,7 @@ and installs Kinforge from this repository when it is missing.
 
 | Notebook | What you do | Needs |
 | --- | --- | --- |
-| [`01_quickstart.ipynb`](01_quickstart.ipynb) | Load an example, validate it, inspect frames, build SDF and URDF. Has a placeholder for `kinforge forge` (coming next). | nothing beyond Kinforge |
+| [`01_quickstart.ipynb`](01_quickstart.ipynb) | Load an example, validate it, inspect frames, build SDF and URDF, forge a robot from a mesh. Forges a bracket from a built-in mesh with `kinforge forge` and reads its mass properties back. | nothing beyond Kinforge |
 | [`02_urdf_roundtrip.ipynb`](02_urdf_roundtrip.ipynb) | Read the UR5e URDF, drive its joints, re-export it, check the link poses against an independent loader and view it in 3D. | network once (about 20 MB, pinned commit and SHA-256), the `notebooks` extra |
 | [`03_review.ipynb`](03_review.ipynb) | `diff`, `lint` and `test` two revisions of the demo workcell. | nothing beyond Kinforge |
 

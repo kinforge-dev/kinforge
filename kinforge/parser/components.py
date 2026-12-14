@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from kinforge.errors import Diagnostic, SchemaValidationError, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.diagnostics import ReferenceIssues, validation_diagnostics
 
 FORMAT = "kinforge.component/1"
@@ -503,7 +504,7 @@ def _is_file(path: Path) -> bool:
 
 
 def load_components(
-    refs: Sequence[Any], base_dir: Path | None
+    refs: Sequence[Any], base_dir: Path | None, limits: Limits = DEFAULT_LIMITS
 ) -> dict[tuple[str, str], LoadedComponent]:
     """Read and validate every declared component file once.
 
@@ -543,7 +544,7 @@ def load_components(
             continue
         relpath = resolved.relative_to(base).as_posix()
         try:
-            data, digest = read_object_with_digest(resolved)
+            data, digest = read_object_with_digest(resolved, limits)
         except SchemaValidationError as exc:
             if not _is_file(resolved):
                 issues.append(

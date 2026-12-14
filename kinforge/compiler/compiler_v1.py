@@ -5,6 +5,7 @@ from typing import Callable, Optional, Union
 
 from pydantic import ValidationError
 
+from kinforge.compiler.attachments import attachment_issues, resolve_attachments
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import _compile
 from kinforge.compiler.components import (
@@ -15,6 +16,7 @@ from kinforge.compiler.components import (
 )
 from kinforge.compiler.repeat import Placement, expand_placements, remap_pointer
 from kinforge.errors import CompileError, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.model.inertia import Inertial
 from kinforge.model.joint import JointLimits
 from kinforge.model.pose import Pose
@@ -25,7 +27,9 @@ from kinforge.parser.models_v1 import DocumentV1
 from kinforge.parser.models_v1_1 import DocumentV11, InstanceV11
 
 
-def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
+def compile_v1(
+    doc: Union[DocumentV1, DocumentV11], limits: Limits = DEFAULT_LIMITS
+) -> CompiledModel:
     """Compile a 1.0 or 1.1 document (1.1 only adds fields that lower afterwards)."""
     # Compile using v0 logic by converting doc shape:
     # (The ModelDef/Assembly/Joint/Body are identical. Only Instance differs.)
@@ -46,7 +50,14 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
         inst for inst in v0_like.get("instances", []) if inst.get("component") is None
     ]
     for inst in v0_like["instances"]:
-        for key in ("initial_joints", "static", "component", "parameters", "repeat"):
+        for key in (
+            "initial_joints",
+            "static",
+            "component",
+            "parameters",
+            "repeat",
+            "attach",
+        ):
             inst.pop(key, None)
 
     try:
@@ -59,9 +70,12 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     if isinstance(doc, DocumentV11) and any(i.component for i in doc.instances):
         lowered = lower_placements(doc)
     if isinstance(doc, DocumentV11) and any(
-        i.component or i.repeat for i in doc.instances
+        i.component or i.repeat or i.attach for i in doc.instances
     ):
         placed = expand_placements(doc, _sizer(doc, lowered))
+        problems = attachment_issues(placed)
+        if problems:
+            raise CompileError(diagnostics=tuple(problems))
         placements = [
             models_v0.Instance(
                 name=item.instance.name,
@@ -79,7 +93,7 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     else:
         states = {inst.name: inst.initial_joints for inst in doc.instances}
     try:
-        compiled = _compile(validated, states, placements, lowered)
+        compiled = _compile(validated, states, placements, lowered, limits)
     except CompileError as exc:
         if not any(item.repeat_index is not None for item in placed):
             raise
@@ -96,6 +110,15 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     if isinstance(doc, DocumentV11):
         compiled.version = doc.version
         _lower_v11(compiled, doc, lowered, placed)
+        resolve_attachments(
+            compiled,
+            placed,
+            {
+                item.instance.name: lowered[synthetic_key(item.authored)].ports
+                for item in placed
+                if item.authored.component
+            },
+        )
     return compiled
 
 

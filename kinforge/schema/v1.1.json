@@ -165,6 +165,25 @@
                 }
               }
             }
+          },
+          "attach": {
+            "type": "object",
+            "required": [
+              "parent",
+              "port"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "parent": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              },
+              "mate": {
+                "$ref": "v0.json#/definitions/pose"
+              }
+            }
           }
         },
         "oneOf": [
