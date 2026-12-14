@@ -86,8 +86,10 @@ the parameters typed:
 | --- | --- | --- |
 | length | `xyz` of poses and joint origins, geometry `size`, `radius`, `length`, prismatic joint limits | `length` |
 | angle | `rpy`, revolute joint limits | `angle` |
+| mass | a body's `mass` and `inertial.mass` | `mass` |
+| inertia | `inertial` `ixx`, `iyy`, `izz`, `ixy`, `ixz`, `iyz` | none directly; build it, for example `mass * radius * radius` |
 | count | `count` of a repeat group (a reference or an integer expression) | `integer` |
-| none | `mass`, `inertial`, joint `axis`, mesh `scale`, `scale` and `offset` of a reference | not allowed |
+| none | joint `axis`, mesh `scale`, `scale` and `offset` of a reference | not allowed |
 
 A mismatch (a `length` in `rpy`, an `angle` in `size`, any reference in a "none"
 position) is KF216, and `scale` stays dimensionless. `boolean` parameters are
@@ -110,14 +112,16 @@ It is still data: a closed set of operators, no variables, loops, functions,
 conditionals or strings, evaluated once when a placement binds. Plain numbers and the
 affine references above work unchanged and may appear anywhere inside an expression.
 
-- **Typing.** Operands are typed by the parameter kinds (length, angle, integer). `add`
-  and `sub` need equal kinds; a plain number adopts the kind of its neighbour (like the
-  `offset` of a reference). A length or angle times or over a dimensionless value (a plain
-  number or an integer parameter) keeps its kind; a length over a length is dimensionless;
-  a length times a length, a length over an angle and boolean parameters are rejected
-  (`KF216`, at the position, naming the problem). A position takes the kind it always
-  took: a length expression where a length goes, an integer expression for a repeat
-  `count`.
+- **Typing.** Operands are typed by dimensional analysis over length, mass and angle.
+  Parameter types are `length` (m), `angle` (rad), `integer`, `mass` (kg), `density`
+  (kg/m^3) and `boolean` (not numeric). `add` and `sub` need equal dimensions; `mul` and
+  `div` add and subtract them, so `density * pi * r * r * length` is a mass and
+  `mass / 12 * (w * w + h * h)` is a moment of inertia (kg*m^2). A plain number adopts the
+  kind of its neighbour (like the `offset` of a reference). A position takes the
+  dimensions it is documented to take (table above): a length expression where a length
+  goes, a mass for `mass`, a moment of inertia for the tensor, an integer expression for a
+  repeat `count`. Anything else, a malformed tree and a boolean parameter are `KF216`, at
+  the position, naming the kinds ("takes a mass, the expression is a length").
 - **Guards.** Division by zero, and any intermediate or final value that is not finite,
   is `KF217` at the expression with the bound values (`count=5`) and the binding
   pointers, never an internal error. An expression nests at most 8 levels and has at most
@@ -137,6 +141,34 @@ affine references above work unchanged and may appear anywhere inside an express
 - **Schemas.** Expressions and constraints live in component files, so
   `component-v1.json` is extended (`constraints`, and an expression is accepted wherever a
   number or reference is); documents (`v1.1.json`) are unchanged.
+
+### Parametric mass and inertia
+
+A component's `inertial` (and a body's `mass`) may use parameters and expressions, so the
+mass properties follow the geometry. Two ways, which give the same numbers:
+
+- **Derived (`from`), the usual way.** `{"mass": <expression>, "from": "collision"}` asks
+  for the tensor of a uniform solid with the geometry's shape. The mass is an expression
+  over the parameters (`roller_density * pi * r * r * L`); the tensor, and the centre of
+  mass and its axes, come from the geometry, which already follows the parameters. This is
+  what the conveyor example uses for its frame (a box) and its rollers (cylinders).
+- **Written out.** When the geometry is not a primitive, or the body is not a uniform
+  solid, write the tensor with expressions. For the roller (a cylinder of radius `r` and
+  length `L`, axis +Z, the geometry rule):
+
+| Field | Expression |
+| --- | --- |
+| `mass` | `roller_density * pi * r * r * L` |
+| `pose.xyz` | `[0, 0, L / 2]` (the centre of mass, half a length along +Z) |
+| `ixx`, `iyy` | `mass / 12 * (3 * r * r + L * L)` |
+| `izz` | `mass * r * r / 2` |
+
+`tests/test_inertial_params.py` builds the conveyor both ways and requires equal mass,
+tensor and centre of mass to 1e-12 for three parameter sets. The densities are parameters
+(`kg/m^3`, with bounds). A written tensor is checked after binding, so an impossible one
+(the triangle inequality) or a non-positive mass is a located `KF103` at the field with the
+parameter pointers as related locations; a derived tensor reports `KF312` where the geometry
+cannot be derived from (a mesh, a scaled primitive).
 
 ## Referencing components from a 1.1 document
 

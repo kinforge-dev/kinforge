@@ -135,9 +135,13 @@ ports `entry`, `exit` and `surface` (the centre of the transport surface).
 | `end_margin` | length (m) | 0.1 | 0 to 2 | distance from each end to the nearest roller |
 | `roller_radius` | length (m) | 0.04 | 0.01 to 0.2 | roller radius |
 | `roller_count` | integer | 13 | 2 to 200 | number of rollers |
+| `frame_density` | density (kg/m^3) | 400 | 50 to 8000 | equivalent density of the frame box (a hollow frame is far lighter than solid steel) |
+| `roller_density` | density (kg/m^3) | 2000 | 50 to 8000 | density of a roller cylinder |
 
 The pitch is derived, with the closed expression layer: `pitch = (length - 2 * end_margin)
 / (roller_count - 1)`, so 5 m with 0.1 m margins and 13 rollers gives a 4.8 m span and a
 0.4 m pitch. A single roller is rejected at the `roller_count` bound, and a pitch below
 one roller diameter (`pitch >= 2 * roller_radius`) is a constraint error (`KF218`) that
-prints the bound values. See [the design record](../docs/design/components.md#expressions-and-constraints).
+prints the bound values. The masses follow the geometry: a roller weighs
+`roller_density * pi * roller_radius^2 * (width - 0.04)` and the frame `frame_density * length * width * height`,
+with box and cylinder inertia tensors derived from the geometry (`"from": "collision"`, 5.63 kg per default roller). See [the design record](../docs/design/components.md#expressions-and-constraints).

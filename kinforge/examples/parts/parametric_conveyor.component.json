@@ -43,6 +43,20 @@
       "default": 13,
       "minimum": 2,
       "maximum": 200
+    },
+    "frame_density": {
+      "type": "density",
+      "unit": "kg/m^3",
+      "default": 400.0,
+      "minimum": 50.0,
+      "maximum": 8000.0
+    },
+    "roller_density": {
+      "type": "density",
+      "unit": "kg/m^3",
+      "default": 2000.0,
+      "minimum": 50.0,
+      "maximum": 8000.0
     }
   },
   "constraints": [
@@ -99,7 +113,6 @@
     "bodies": [
       {
         "name": "frame",
-        "mass": 40.0,
         "visual": {
           "type": "box",
           "size": [
@@ -127,6 +140,36 @@
               "param": "height"
             }
           ]
+        },
+        "inertial": {
+          "mass": {
+            "op": "mul",
+            "args": [
+              {
+                "op": "mul",
+                "args": [
+                  {
+                    "op": "mul",
+                    "args": [
+                      {
+                        "param": "frame_density"
+                      },
+                      {
+                        "param": "length"
+                      }
+                    ]
+                  },
+                  {
+                    "param": "width"
+                  }
+                ]
+              },
+              {
+                "param": "height"
+              }
+            ]
+          },
+          "from": "collision"
         }
       }
     ],
@@ -293,7 +336,6 @@
       "bodies": [
         {
           "name": "roller_{i}",
-          "mass": 0.5,
           "visual": {
             "type": "cylinder",
             "radius": {
@@ -323,6 +365,48 @@
                 0.04
               ]
             }
+          },
+          "inertial": {
+            "mass": {
+              "op": "mul",
+              "args": [
+                {
+                  "op": "mul",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "param": "roller_density"
+                        },
+                        3.141592653589793
+                      ]
+                    },
+                    {
+                      "op": "mul",
+                      "args": [
+                        {
+                          "param": "roller_radius"
+                        },
+                        {
+                          "param": "roller_radius"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "width"
+                    },
+                    0.04
+                  ]
+                }
+              ]
+            },
+            "from": "collision"
           }
         }
       ],
