@@ -241,9 +241,34 @@ def test_a_derived_inertial_is_known_so_neither_target_reports_it():
         assert preflight(single(known), target) == []
 
 
-def test_unknown_inertia_remedy_points_at_from():
-    (finding,) = preflight(single(Body("a", mass=1.0)), "sdf")
-    assert finding.code == "KF414" and '"from"' in finding.remedy
+def test_unknown_inertia_remedy_is_a_document_that_compiles(tmp_path):
+    """The remedy's snippet, pasted into a mass-only body, clears the finding."""
+    import json
+
+    from kinforge import api
+
+    def build(inertial=None):
+        body = {"name": "a", "collision": {"type": "sphere", "radius": 0.5}}
+        body.update({"inertial": inertial} if inertial else {"mass": 2.0})
+        path = tmp_path / "m.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "version": "1.1",
+                    "model": {"bodies": [body]},
+                    "assemblies": [{"name": "x", "root": "a", "bodies": ["a"]}],
+                    "instances": [{"name": "i", "assembly": "x"}],
+                }
+            )
+        )
+        return api.compile(api.load(path))
+
+    for target in ("sdf", "urdf"):
+        (finding,) = preflight(build(), target)
+        assert finding.code == "KF414"
+        assert '"inertial": {"mass": <kg>, "from": "collision"}' in finding.remedy
+        assert '"visual"' in finding.remedy
+        assert preflight(build({"mass": 2.0, "from": "collision"}), target) == []
 
 
 def test_an_inertial_replaces_the_missing_mass_and_unknown_inertia_findings():

@@ -85,5 +85,5 @@ Capabilities table version 1. Each row says how an exporter carries one feature 
 
 ### `unknown-inertia` (KF414)
 
-- SDF, approximated: A body with a mass but no inertia tensor is written with the mass alone, so the simulator chooses the inertia. Give the body an inertial (schema 1.1), or write "from": "collision" in it to derive one.
-- URDF, approximated: urdfdom needs an inertia tensor with the mass, so a body with a mass but no inertia tensor gets an approximate uniform-density tensor of its single primitive geometry, or no inertial element at all. Give the body an inertial (schema 1.1), or write "from": "collision" in it to derive one.
+- SDF, approximated: A body with a mass but no inertia tensor is written with the mass alone, so the simulator chooses the inertia. Give the body an inertial (schema 1.1), or derive one with "inertial": {"mass": <kg>, "from": "collision"} (or "visual").
+- URDF, approximated: urdfdom needs an inertia tensor with the mass, so a body with a mass but no inertia tensor gets an approximate uniform-density tensor of its single primitive geometry, or no inertial element at all. Give the body an inertial (schema 1.1), or derive one with "inertial": {"mass": <kg>, "from": "collision"} (or "visual").
