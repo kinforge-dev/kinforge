@@ -2,9 +2,10 @@
 
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
-from gazebo_harness import HarnessTimeout, ProcessGroup
+from gazebo_harness import HarnessTimeout, ProcessGroup, joint_positions, model_names
 
 
 def sleeper(tmp_path):
@@ -50,3 +51,17 @@ def test_ready_returns_the_elapsed_time(tmp_path):
     finally:
         group.stop(grace=2)
     assert not group.group_alive()
+
+
+def test_joint_positions_and_model_names_read_the_message_fields():
+    model = SimpleNamespace(
+        joint=[
+            SimpleNamespace(name="shoulder", axis1=SimpleNamespace(position=0.25)),
+            SimpleNamespace(name="elbow", axis1=SimpleNamespace(position=-1.0)),
+        ]
+    )
+    assert joint_positions(model) == {"shoulder": 0.25, "elbow": -1.0}
+    poses = SimpleNamespace(
+        pose=[SimpleNamespace(name="left"), SimpleNamespace(name="a")]
+    )
+    assert model_names(poses) == {"left", "a"}

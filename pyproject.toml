@@ -49,7 +49,8 @@ ignore_missing_imports = true
 omit = ["kinforge/viewer/viser_app.py"]
 
 [tool.pytest.ini_options]
-addopts = '-m "not ros"'
+addopts = '-m "not ros and not gazebo"'
 markers = [
+    "gazebo: needs a headless Gazebo Harmonic server (advisory CI job; set KINFORGE_REQUIRE_GAZEBO=1 to fail instead of skip)",
     "ros: compares URDF output with urdfdom and Pinocchio; needs check_urdf and pin (set KINFORGE_REQUIRE_ROS=1 to fail instead of skip)",
 ]
