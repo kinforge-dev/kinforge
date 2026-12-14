@@ -24,6 +24,7 @@ def test_public_imports() -> None:
         "Diagnostic",
         "ExportError",
         "KinforgeError",
+        "Limits",
         "SchemaValidationError",
         "__version__",
         "build",
