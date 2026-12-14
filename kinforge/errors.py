@@ -29,11 +29,33 @@ def render_text(item: Diagnostic) -> str:
     return line
 
 
+MAX_DIAGNOSTICS = 100  # Limits.max_diagnostics; errors.py cannot import limits
+
+
 class KinforgeError(Exception):
-    """Base class for all Kinforge errors."""
+    """Base class for all Kinforge errors.
+
+    An error keeps at most ``MAX_DIAGNOSTICS`` diagnostics, in sorted order. When
+    there are more, one final KF100 record says how many were left out, so a
+    model with a hundred thousand faults neither floods the terminal nor
+    exhausts memory in the message.
+    """
 
     def __init__(self, *args: object, diagnostics: tuple[Diagnostic, ...] = ()):
-        self.diagnostics = tuple(sorted(diagnostics))
+        kept = sorted(diagnostics)
+        if len(kept) > MAX_DIAGNOSTICS:
+            omitted = len(kept) - MAX_DIAGNOSTICS
+            kept = kept[:MAX_DIAGNOSTICS]
+            kept.append(
+                Diagnostic(
+                    "",
+                    "KF100",
+                    f"{omitted} more diagnostics omitted; the first "
+                    f"{MAX_DIAGNOSTICS} are shown",
+                    remedy="Fix these and run the command again.",
+                )
+            )
+        self.diagnostics = tuple(kept)
         if self.diagnostics:
             args = ("\n".join(map(render_text, self.diagnostics)),)
         super().__init__(*args)

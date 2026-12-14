@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from kinforge.errors import Diagnostic, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.model.inertia import Inertial
 from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
@@ -164,10 +165,12 @@ class DocumentV11(BaseModel):
         """Component files read when the document was loaded, by (name, version)."""
         return self._loaded
 
-    def attach_components(self, base_dir: Path | None) -> None:
+    def attach_components(
+        self, base_dir: Path | None, limits: Limits = DEFAULT_LIMITS
+    ) -> None:
         from kinforge.parser.components import load_components
 
-        self._loaded = load_components(self.components, base_dir)
+        self._loaded = load_components(self.components, base_dir, limits)
 
     @model_validator(mode="after")
     def _basic_checks(self) -> "DocumentV11":

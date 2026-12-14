@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from kinforge.compiler.assemblies import resolve_assemblies
 from kinforge.compiler.compiled import CompiledInstance, CompiledModel, InstanceMembers
 from kinforge.errors import CompileError, Diagnostic, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body, Geometry
 from kinforge.model.frame import Frame
@@ -193,11 +194,13 @@ def _member_sources(
     return found
 
 
-def compile_v0(doc: DocumentV0) -> CompiledModel:
+def compile_v0(doc: DocumentV0, limits: Limits = DEFAULT_LIMITS) -> CompiledModel:
     """
     Compile a v0 input document into a flattened canonical model.
+
+    ``limits`` bounds the number of placements and of expanded entities (KF313).
     """
-    return _compile(doc)
+    return _compile(doc, limits=limits)
 
 
 def _compile(
@@ -205,11 +208,12 @@ def _compile(
     states: dict[str, dict[str, float]] | None = None,
     placements: List[models_v0.Instance] | None = None,
     lowered: Mapping[str, Any] | None = None,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> CompiledModel:
     try:
         # Check source references before filtering frames by assembly membership.
         doc.validate_body_references()
-        model = _expand(doc, placements, lowered)
+        model = _expand(doc, placements, lowered, limits)
         if states is not None:
             model.version = "1.0"
             for name, inst in model.instances.items():
@@ -225,10 +229,59 @@ def _compile(
     return model
 
 
+def _check_budget(
+    instances: Mapping[str, Instance],
+    assemblies: Mapping[str, Assembly],
+    lowered: Mapping[str, Any],
+    shared: tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]],
+    limits: Limits,
+) -> None:
+    """Refuse a model that would expand past ``limits`` before building any of it.
+
+    Counts bodies and joints per placement from its assembly and frames from the
+    frame templates attached to those bodies, so nothing has been allocated yet.
+    """
+    if len(instances) > limits.max_instances:
+        raise _over_budget(
+            f"the document places {len(instances)} instances, more than the "
+            f"maximum ({limits.max_instances})"
+        )
+    total = 0
+    for inst in instances.values():
+        asm = assemblies[inst.assembly]
+        own = lowered.get(inst.assembly)
+        frames = own.frames if own else shared[2]
+        members = set(asm.bodies)
+        total += len(asm.bodies) + len(asm.joints)
+        total += sum(
+            1 for f in frames.values() if getattr(f, "attached_to", None) in members
+        )
+        if total > limits.max_entities:
+            raise _over_budget(
+                f"the instances expand to more than {limits.max_entities} bodies, "
+                f"joints and frames (counted up to instance {inst.name!r})"
+            )
+
+
+def _over_budget(message: str) -> CompileError:
+    return CompileError(
+        diagnostics=(
+            Diagnostic(
+                "/instances",
+                "KF313",
+                message,
+                remedy="Split the model, or pass larger kinforge.limits.Limits "
+                "if the input is trusted.",
+            ),
+        )
+    )
+
+
 def _expand(
     doc: DocumentV0,
     placements_in: List[models_v0.Instance] | None = None,
     lowered: Mapping[str, Any] | None = None,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> CompiledModel:
     """Expand placements into one flat model.
 
@@ -249,6 +302,13 @@ def _expand(
     placed = placements_in if placements_in is not None else doc.instances
     instances_in = _build_instances(placed, assemblies)
 
+    _check_budget(
+        instances_in,
+        assemblies,
+        lowered,
+        (body_templates, joint_templates, frame_templates),
+        limits,
+    )
     if not instances_in:
         return _compile_implicit(body_templates, joint_templates, frame_templates)
 
