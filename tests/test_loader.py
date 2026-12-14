@@ -322,6 +322,48 @@ class TestLoaderHardening:
         assert len(found) == 101 and found[-1].code == "KF100"
         assert all(d.pointer == "/a" for d in found[:-1])
 
+    def test_locating_many_repeats_in_a_large_file_is_linear(self, tmp_path):
+        """A multi-megabyte file with 1000 repeats must not rescan the text per report."""
+        import time
+
+        lines = [
+            '  "pad%d": "%s",' % (i, "x" * 60) for i in range(80_000)
+        ]  # about 6 MB
+        body = "\n".join(lines)
+        repeats = ",\n  ".join(['"dup": 1'] * 1001)
+        doc_path = tmp_path / "dup_large.json"
+        doc_path.write_text("{\n" + body + "\n  " + repeats + "\n}\n", encoding="utf-8")
+        assert doc_path.stat().st_size > 5_000_000
+        started = time.perf_counter()
+        with pytest.raises(SchemaValidationError) as exc:
+            read_object(doc_path)
+        elapsed = time.perf_counter() - started
+        found = exc.value.diagnostics
+        assert len(found) == 101 and found[-1].code == "KF100"
+        messages = [d.message for d in found[:-1]]
+        assert all("the first is at line 80002, column 3" in m for m in messages)
+        assert any(
+            "at line 80003, column 3;" in m for m in messages
+        )  # the first repeat
+        assert elapsed < 5  # per-report rescans of 6 MB would take minutes
+
+    def test_line_and_column_lookup(self):
+        from kinforge.parser.loader import _line_column, _line_starts
+
+        text = "ab\ncde\n\nf"
+        starts = _line_starts(text)
+        assert starts == [0, 3, 7, 8]
+        assert [_line_column(starts, i) for i in (0, 1, 2, 3, 6, 7, 8, 9)] == [
+            (1, 1),
+            (1, 2),
+            (1, 3),
+            (2, 1),
+            (2, 4),
+            (3, 1),
+            (4, 1),
+            (4, 2),
+        ]
+
     def test_strings_that_look_like_keys_are_not_mistaken_for_them(self, tmp_path):
         """Braces, commas and quoted key-like text inside strings do not move the scan."""
         doc_path = tmp_path / "dup_strings.json"

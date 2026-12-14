@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import codecs
 import hashlib
 import json
@@ -194,9 +195,19 @@ def _key_positions(text: str) -> dict[tuple[tuple[str | int, ...], str], list[in
     return found
 
 
-def _line_column(text: str, offset: int) -> tuple[int, int]:
-    line = text.count("\n", 0, offset) + 1
-    return line, offset - (text.rfind("\n", 0, offset) + 1) + 1
+def _line_starts(text: str) -> list[int]:
+    """Offsets at which each line starts, found once for every report that follows."""
+    starts = [0]
+    at = text.find("\n")
+    while at != -1:
+        starts.append(at + 1)
+        at = text.find("\n", at + 1)
+    return starts
+
+
+def _line_column(starts: list[int], offset: int) -> tuple[int, int]:
+    line = bisect.bisect_right(starts, offset)
+    return line, offset - starts[line - 1] + 1
 
 
 MAX_DUPLICATE_REPORTS = 1000  # more are not built; the error keeps 100 of these anyway
@@ -210,6 +221,7 @@ def _duplicate_key_issues(
     Each names where the first occurrence is, so the author can see which value won.
     """
     positions = _key_positions(text)
+    starts = _line_starts(text)
     issues: set[Diagnostic] = set()
     stack: list[tuple[tuple[str | int, ...], Any]] = [((), root)]
     while stack:
@@ -225,11 +237,11 @@ def _duplicate_key_issues(
                         )
                     )
                     continue
-                first = _line_column(text, offsets[0])
+                first = _line_column(starts, offsets[0])
                 for later in offsets[1:]:
                     if len(issues) >= MAX_DUPLICATE_REPORTS:
                         return tuple(issues)
-                    line, column = _line_column(text, later)
+                    line, column = _line_column(starts, later)
                     issues.add(
                         Diagnostic(
                             pointer(*path, key),
