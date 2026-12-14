@@ -13,7 +13,7 @@
 
 <div align="center">
 
-![The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e.gif)
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e.gif" width="720" alt="The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics">
 
 *The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics. Rendered from Universal Robots' BSD-3 licensed description: see the [third-party notices](https://github.com/kinforge-dev/kinforge/blob/master/docs/third-party-notices.md).*
 
@@ -85,9 +85,16 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 `kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints` and opens directly in a browser. See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
 
-![The industrial arm example moving from zero to its initial joint positions](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif)
-
-![Two arms from examples/dual_arm.json, one per instance](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png)
+<table>
+<tr>
+<td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif" width="380" alt="The industrial arm example moving from zero to its initial joint positions"></td>
+<td align="center" width="50%"><img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png" width="380" alt="Two arms from examples/dual_arm.json, one per instance"></td>
+</tr>
+<tr>
+<td align="center"><sub><code>examples/industrial_arm.json</code>: the joints move from zero to their <code>initial_joints</code>.</sub></td>
+<td align="center"><sub><code>examples/dual_arm.json</code>: two instances of one arm, each with its own pose and colour.</sub></td>
+</tr>
+</table>
 
 ## Quick start
 
