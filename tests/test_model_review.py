@@ -418,3 +418,141 @@ def test_the_summary_is_capped_below_the_step_summary_limit(
     commit(repo, {"cell/dual_arm.json": moved(right_moved)})
     status, summary, _ = run(repo, tmp_path)
     assert status == 0 and "summary truncated" in summary and len(summary) < 800
+
+
+# --- files that use features the pull request itself adds -----------------------------------
+
+SCHEMA_FILE = "kinforge/parser/models_v1.py"
+
+
+def with_unknown_field(data):
+    data["components"] = [{"name": "x"}]  # a field the base schema does not know
+
+
+def test_a_file_using_new_schema_features_is_not_reviewed_and_does_not_fail(
+    repo, tmp_path
+):
+    commit(repo, {SCHEMA_FILE: "# the pull request extends the schema\n"})
+    commit(repo, {"cell/dual_arm.json": moved(with_unknown_field)})
+    status, summary, out = run(repo, tmp_path)
+    assert status == 0
+    assert "**Not reviewed:** uses features this pull request adds" in summary
+    assert "the base branch's Kinforge cannot read it" in summary
+    assert "cell/dual\\_arm.json (modified, not reviewed)" in summary
+    assert "1 model file(s) changed, 0 failing, 1 not reviewed." in summary
+    (item,) = json.loads((out / "review.json").read_text())["files"]
+    assert item["ok"] is True and item["reviewed"] is False
+    junit = (out / "junit.xml").read_text()
+    assert "<skipped" in junit and "<failure" not in junit and 'skipped="1"' in junit
+
+
+def test_the_same_file_without_a_schema_change_still_fails(repo, tmp_path):
+    commit(repo, {"cell/dual_arm.json": moved(with_unknown_field)})
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 1
+    assert "**Invalid model**" in summary and "Not reviewed" not in summary
+
+
+def test_a_real_error_fails_even_when_the_schema_changed(repo, tmp_path):
+    def duplicate(data):
+        data["model"]["bodies"].append(dict(data["model"]["bodies"][0]))
+
+    commit(repo, {SCHEMA_FILE: "# schema\n", "cell/dual_arm.json": moved(duplicate)})
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 1 and "**Invalid model**" in summary
+
+
+def test_a_new_feature_mixed_with_a_real_error_fails(repo, tmp_path):
+    def both(data):
+        with_unknown_field(data)
+        data["model"]["bodies"][0]["mass"] = -1.0  # reported in the same pass
+
+    commit(repo, {SCHEMA_FILE: "# schema\n", "cell/dual_arm.json": moved(both)})
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 1 and "Not reviewed" not in summary
+
+
+def test_an_added_file_and_an_unknown_version_are_not_reviewed(repo, tmp_path):
+    def newer_version(data):
+        data["version"] = "9.9"
+
+    commit(
+        repo,
+        {
+            SCHEMA_FILE: "# schema\n",
+            "cell/new.json": moved(with_unknown_field),
+            "cell/future.json": moved(newer_version),
+        },
+    )
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 0
+    assert summary.count("**Not reviewed:**") == 2
+    assert "cell/new.json (added, not reviewed)" in summary
+    assert "cell/future.json (added, not reviewed)" in summary
+
+
+def test_a_schema_change_with_a_failing_test_naming_the_file_still_fails(
+    repo, tmp_path
+):
+    commit(repo, {SCHEMA_FILE: "# schema\n"})
+    commit(repo, {"cell/dual_arm.json": moved(with_unknown_field)})
+    junit = tmp_path / "tests.xml"
+    junit.write_text(
+        '<testsuite><testcase classname="t" name="b">'
+        '<failure message="expected 2.0 in cell/dual_arm.json"/></testcase></testsuite>'
+    )
+    status, summary, _ = run(repo, tmp_path, "--tests-junit", str(junit))
+    assert status == 1 and "failing test" in summary
+
+
+def test_the_not_reviewed_message_is_escaped(repo, tmp_path):
+    hostile = "x](https://evil.example/phish) <img src=x> *b*"
+
+    def odd_field(data):
+        data[hostile] = 1
+
+    commit(repo, {SCHEMA_FILE: "# schema\n", "cell/dual_arm.json": moved(odd_field)})
+    status, summary, _ = run(repo, tmp_path)
+    assert status == 0 and "Not reviewed" in summary
+    body = summary.split("Not reviewed:**")[1]
+    for char in ("<", ">", "]", "*"):
+        assert not re.search(r"(?<!\\)" + re.escape(char), body.split("\n")[0])
+
+
+@pytest.mark.parametrize(
+    "diagnostics, expected",
+    [
+        ((("KF103", "Extra inputs are not permitted"),), True),
+        ((("KF103", "Input should be 'box', 'sphere' or 'mesh'"),), True),
+        ((("KF102", "Unsupported version '9.9'"),), True),
+        ((("KF103", "Extra inputs are not permitted"), ("KF205", "Duplicate")), False),
+        ((("KF201", "Unknown body"),), False),
+        ((("KF103", "Input should be greater than 0"),), False),
+        ((), False),
+    ],
+)
+def test_only_unknown_fields_values_and_versions_look_like_a_newer_schema(
+    diagnostics, expected
+):
+    from kinforge.errors import Diagnostic, KinforgeError
+
+    exc = KinforgeError(
+        diagnostics=tuple(
+            Diagnostic("/x", code, message) for code, message in diagnostics
+        )
+    )
+    assert review.looks_like_a_newer_schema(exc) is expected
+
+
+def test_adds_schema_features_looks_at_old_and_new_paths():
+    change = review.FileChange
+    assert review.adds_schema_features(
+        [change("modified", "kinforge/schema/v1.2.json")]
+    )
+    assert review.adds_schema_features(
+        [change("renamed", "x/y.py", "kinforge/parser/a.py")]
+    )
+    assert not review.adds_schema_features(
+        [change("modified", "kinforge/exporters/sdf.py")]
+    )
+    assert not review.adds_schema_features([])

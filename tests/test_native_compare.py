@@ -61,9 +61,8 @@ def test_identical_and_reordered_urdf(tmp_path: Path) -> None:
     """Ignore XML element order and preserve coverage for identical models."""
     same = compare_urdf(SIMPLE_ARM, SIMPLE_ARM)
     assert same.changes == ()
-    assert (
-        same.equivalent is None
-    )  # The golden includes unsupported effort and velocity.
+    # Effort and velocity are read now, so the exported golden is fully covered.
+    assert same.equivalent is True
     robot = fromstring(SIMPLE_ARM.read_text())
     robot[:] = reversed(list(robot))
     reordered = tmp_path / "reordered.urdf"
@@ -97,20 +96,13 @@ def test_coverage_distinguishes_inconclusive_from_equivalent(tmp_path: Path) -> 
     assert data["coverage"]["base"] == {"status": "complete", "diagnostics": []}
     assert compare_urdf(partial, complete).coverage.base.diagnostics == (warning,)
 
-    golden = read_urdf(SIMPLE_ARM)
-    assert golden.coverage
+    held = read_urdf(partial)
+    assert held.coverage == (warning,)
+    twice = compare_urdf(partial, partial)
+    assert twice.coverage.base.diagnostics == held.coverage
+    assert twice.coverage.head.diagnostics == held.coverage
     assert (
-        compare_urdf(SIMPLE_ARM, SIMPLE_ARM).coverage.base.diagnostics
-        == golden.coverage
-    )
-    assert (
-        compare_urdf(SIMPLE_ARM, SIMPLE_ARM).coverage.head.diagnostics
-        == golden.coverage
-    )
-    assert (
-        compare_models(
-            golden.model, golden.model, base_coverage=golden.coverage
-        ).equivalent
+        compare_models(held.model, held.model, base_coverage=held.coverage).equivalent
         is None
     )
 

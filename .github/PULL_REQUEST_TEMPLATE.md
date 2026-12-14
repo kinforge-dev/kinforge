@@ -6,6 +6,10 @@
 
 <!-- For example: Closes #123 or Refs #123 -->
 
+## Changelog
+
+<!-- Add changelog.d/<number>.<added|changed|fixed|removed|security>.md for a user-visible change (see CONTRIBUTING.md); do not edit CHANGELOG.md. Say "None" for tests, docs or CI only, or ask for the `no changelog` label. -->
+
 ## Checks Run
 
 - [ ] `python -m pytest tests -q`

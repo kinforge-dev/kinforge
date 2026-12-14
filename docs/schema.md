@@ -398,6 +398,26 @@ URDF as `<origin>`; the world bounds apply it. MJCF cannot place a geometry, so
 that exporter refuses a body whose geometry has one. `0.1` and `1.0` documents
 reject the field with KF103.
 
+### Joint limits `effort` and `velocity`
+
+```json
+{ "name": "shoulder", "type": "revolute", "parent": "base", "child": "arm_link",
+  "axis": [0, 0, 1],
+  "limits": { "lower": -3.14, "upper": 3.14, "effort": 30.0, "velocity": 2.0 } }
+```
+
+- `effort` is in N·m for a revolute joint and N for a prismatic one; `velocity`
+  is in rad/s or m/s. Both are optional, finite numbers greater than or equal to
+  zero (a string or boolean is rejected with `KF103` at
+  `/model/joints/N/limits/effort`).
+- Both are lowered onto `JointLimits.effort` and `.velocity` of every instance of
+  the joint. `0.1` and `1.0` still reject them with `KF103`.
+- URDF writes them in `<limit>`, SDF in `<axis><limit>`. URDF requires both, so
+  one that is missing is written as the placeholder `1.0` and reported as `KF409`;
+  SDF writes only what is given. The URDF reader reads them back, so a file
+  that Kinforge exported has no coverage gap. `kinforge diff` compares them
+  (`limits/effort`, `limits/velocity`, in `N*m` or `N` and `rad/s` or `m/s`).
+
 ### Instance `static`
 
 `"static": true` marks an instance that never moves in simulation. It must be a

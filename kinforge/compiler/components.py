@@ -20,7 +20,7 @@ from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body
 from kinforge.model.frame import Frame
 from kinforge.model.inertia import Inertial
-from kinforge.model.joint import Joint
+from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.numeric import check_state
 from kinforge.model.pose import Pose
 from kinforge.parser import models_v0
@@ -274,6 +274,9 @@ def lower_component(
         for role in ("visual", "collision"):
             if body.get(role):
                 body[role].pop("origin", None)
+    for joint in v0_model["joints"]:
+        for name in ("effort", "velocity"):
+            (joint.get("limits") or {}).pop(name, None)
     mini_data: dict[str, Any] = {
         "version": "0.1",
         "model": v0_model,
@@ -312,11 +315,26 @@ def lower_component(
         for kind in ("bodies", "joints", "frames")
         for i, item in enumerate(getattr(model, kind))
     }
+    joint_templates = _build_joint_templates(mini.model.joints)
+    for joint in model.joints:  # schema 1.1 effort and velocity limits
+        limits = joint.limits
+        if limits is not None and (
+            limits.effort is not None or limits.velocity is not None
+        ):
+            template = joint_templates[joint.name]
+            joint_templates[joint.name] = replace(
+                template,
+                limits=replace(
+                    template.limits or JointLimits(),
+                    effort=limits.effort,
+                    velocity=limits.velocity,
+                ),
+            )
     return LoweredComponent(
         comp.key,
         assembly,
         _build_body_templates(mini.model.bodies),
-        _build_joint_templates(mini.model.joints),
+        joint_templates,
         _build_frame_templates(mini.model.frames),
         inertials,
         sources,

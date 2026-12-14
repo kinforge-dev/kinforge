@@ -10,7 +10,8 @@ Adding a subcommand takes two edits in this module:
 
 Handlers return the exit status. ``main`` owns logging, error mapping and the
 exit-code table (0 ok, 1 invalid model or export failure, 2 usage error,
-3 internal error, 4 diff found changes, 5 assertions failed, 6 no tests collected).
+3 internal error, 4 diff found changes, 5 assertions failed, 6 no tests collected,
+7 diff inconclusive).
 """
 
 import argparse
@@ -47,7 +48,12 @@ from kinforge.parser.loader import load_document
 from kinforge.review.diff import DiffResult, Tolerance, compare
 from kinforge.review.impact import ImpactResult, analyze
 from kinforge.review.query import inspect_model, render_text
-from kinforge.review.report import DEFAULT_LIMIT, render_json, render_markdown
+from kinforge.review.report import (
+    DEFAULT_LIMIT,
+    is_partial,
+    render_json,
+    render_markdown,
+)
 from kinforge.review.report import render_text as render_diff_text
 
 logger = getLogger(__name__)
@@ -59,6 +65,7 @@ EXIT_INTERNAL = 3
 EXIT_CHANGES = 4  # diff found changes matching --fail-on
 EXIT_TESTS_FAILED = 5  # test: an assertion failed
 EXIT_NO_TESTS = 6  # test: nothing was collected
+EXIT_PARTIAL = 7  # diff: nothing matched, but an input was only partly read
 
 
 class UsageError(Exception):
@@ -322,6 +329,42 @@ def _run_init(args) -> int:
     return EXIT_OK
 
 
+# --- example ---------------------------------------------------------------
+
+
+def _add_example(sub) -> None:
+    e = sub.add_parser(
+        "example",
+        help="List the packaged examples, or copy one into a directory",
+        parents=[_common()],
+    )
+    e.add_argument(
+        "name", nargs="?", help="Example to copy (omit to list them)", metavar="NAME"
+    )
+    e.add_argument(
+        "--out", default=".", metavar="DIR", help="Target folder (default .)"
+    )
+    e.add_argument("--force", action="store_true", help="Overwrite existing files")
+    e.set_defaults(func=_run_example)
+
+
+def _run_example(args) -> int:
+    from kinforge import examples
+
+    if args.name is None:
+        for name in examples.names():
+            print(f"{name:24} {examples.summary(name)}")
+        return EXIT_OK
+    if args.name not in examples.names():
+        raise UsageError(
+            f"unknown example {args.name!r}; choose one of "
+            f"{', '.join(examples.names())}"
+        )
+    for path in examples.copy(args.name, args.out, force=args.force):
+        print(f"Wrote {path}")
+    return EXIT_OK
+
+
 # --- diff ------------------------------------------------------------------
 
 
@@ -341,8 +384,22 @@ def _add_diff(sub) -> None:
         help="Compare two models and report direct edits and derived motion",
         parents=[_common()],
     )
-    d.add_argument("base", metavar="BASE", help="Base JSON file")
-    d.add_argument("head", metavar="HEAD", help="Head (candidate) JSON file")
+    d.add_argument("base", metavar="BASE", help="Base JSON file or .urdf file")
+    d.add_argument("head", metavar="HEAD", help="Head (candidate) file, same format")
+    d.add_argument(
+        "--from",
+        dest="source_format",
+        choices=["json", "urdf"],
+        help="Input format (default: from the file suffixes, which must agree)",
+    )
+    d.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="For URDF: import joints outside the subset with a warning",
+    )
+    d.add_argument(
+        "--out", metavar="PATH", help="Also write the report to PATH (else nothing)"
+    )
     d.add_argument("--format", choices=["text", "markdown", "json"], default="text")
     d.add_argument(
         "--units",
@@ -378,8 +435,25 @@ def _fails(fail_on: str, diff: DiffResult, impact: ImpactResult) -> bool:
     return {"direct": direct, "derived": derived, "any": direct or derived}[fail_on]
 
 
+def _diff_format(args) -> str:
+    if args.source_format:
+        return args.source_format
+    kinds = {Path(p).suffix.lower() == ".urdf" for p in (args.base, args.head)}
+    if len(kinds) > 1:
+        raise UsageError("BASE and HEAD must be the same format; pass --from")
+    return "urdf" if kinds == {True} else "json"
+
+
 def _run_diff(args) -> int:
-    diff = compare(args.base, args.head, Tolerance(args.length_tol, args.angle_tol))
+    tolerance = Tolerance(args.length_tol, args.angle_tol)
+    if _diff_format(args) == "urdf":
+        from kinforge.review.native import compare_urdf
+
+        diff: DiffResult = compare_urdf(
+            args.base, args.head, tolerance=tolerance, allow_partial=args.allow_partial
+        )
+    else:
+        diff = compare(args.base, args.head, tolerance)
     impact = analyze(diff)
     if args.format == "json":
         out = render_json(diff, impact)
@@ -390,8 +464,12 @@ def _run_diff(args) -> int:
         out = render_diff_text(
             diff, impact, units=args.units, limit=args.limit, color=color
         )
+    if args.out:
+        write_artifacts({Path(args.out): out.encode("utf-8")})
     print(out, end="" if out.endswith("\n") else "\n")
-    return EXIT_CHANGES if _fails(args.fail_on, diff, impact) else EXIT_OK
+    if _fails(args.fail_on, diff, impact):
+        return EXIT_CHANGES
+    return EXIT_PARTIAL if is_partial(diff) else EXIT_OK
 
 
 # --- test ------------------------------------------------------------------
@@ -673,6 +751,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_test,
     _add_inspect,
     _add_init,
+    _add_example,
     _add_diff,
     _add_view,
     _add_completion,

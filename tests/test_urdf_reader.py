@@ -90,7 +90,16 @@ def test_golden_round_trip(golden: Path) -> None:
             source.child,
         )
         assert joint.axis == source.axis
-        assert joint.limits == source.limits
+        # URDF needs effort and velocity, so the exporter wrote placeholders (KF409)
+        # for the ones the source lacks, and the reader reads them back as given.
+        want = source.limits
+        if want is not None:
+            want = replace(
+                want,
+                effort=1.0 if want.effort is None else want.effort,
+                velocity=1.0 if want.velocity is None else want.velocity,
+            )
+        assert joint.limits == want
         assert Transform.from_pose(joint.origin) == Transform.from_pose(source.origin)
     assert model.frames.keys() == expected.frames.keys()
     for name, frame in model.frames.items():
@@ -218,8 +227,6 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
             "/robot/gazebo",
             "/robot/transmission",
             "/robot/link[1]/visual[2]",
-            "/robot/joint[1]/limit/@effort",
-            "/robot/joint[1]/limit/@velocity",
             "/robot/joint[1]/mimic",
             "/robot/joint[1]/safety_controller",
             "/robot/joint[1]/calibration",
