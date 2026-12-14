@@ -30,6 +30,7 @@ def test_public_imports() -> None:
         "build",
         "compile",
         "load",
+        "loads",
         "render",
     }
     for name in api.__all__:
@@ -205,8 +206,13 @@ def test_urdf_of_several_instances_needs_a_selection(tmp_path: Path) -> None:
 def test_text_bytes_and_mapping_load_the_same_model_as_the_file(source: Path) -> None:
     text = source.read_text(encoding="utf-8")
     want = kinforge.render(kinforge.compile(kinforge.load(source)))
-    for given in (text, "  \n" + text, text.encode(), json.loads(text)):
-        assert kinforge.render(kinforge.compile(kinforge.load(given))) == want
+    for document in (
+        kinforge.loads(text),
+        kinforge.loads("  \n" + text),
+        kinforge.loads(text.encode()),
+        kinforge.load(json.loads(text)),
+    ):
+        assert kinforge.render(kinforge.compile(document)) == want
 
 
 def test_a_mapping_is_not_changed_and_may_be_read_only() -> None:
@@ -232,7 +238,7 @@ def test_text_gets_the_same_checks_and_diagnostics_as_a_file(tmp_path: Path) -> 
         with pytest.raises(kinforge.SchemaValidationError) as from_file:
             kinforge.load(file)
         with pytest.raises(kinforge.SchemaValidationError) as from_text:
-            kinforge.load(text)
+            kinforge.loads(text)
         assert [(d.code, d.pointer) for d in from_text.value.diagnostics] == [
             (d.code, d.pointer) for d in from_file.value.diagnostics
         ], text
@@ -240,7 +246,7 @@ def test_text_gets_the_same_checks_and_diagnostics_as_a_file(tmp_path: Path) -> 
         kinforge.load({"version": 3})
     assert raised.value.diagnostics[0].code == "KF102"
     with pytest.raises(kinforge.SchemaValidationError) as raised:
-        kinforge.load(b"\xff\xfe{}")
+        kinforge.loads(b"\xff\xfe{}")
     assert raised.value.diagnostics[0].code == "KF101"
 
 
@@ -254,8 +260,8 @@ def test_components_in_text_need_a_base_dir() -> None:
     source = ROOT / "examples" / "conveyor_component.json"
     text = source.read_text(encoding="utf-8")
     with pytest.raises(kinforge.SchemaValidationError):
-        kinforge.load(text)
-    document = kinforge.load(text, base_dir=source.parent)
+        kinforge.loads(text)
+    document = kinforge.loads(text, base_dir=source.parent)
     assert kinforge.compile(document).instances
 
 
@@ -273,7 +279,9 @@ def test_build_without_out_returns_the_bytes_and_writes_nothing(
     assert json.loads(result.joint_states["right"])
     assert result.instance is None
     assert {d.code for d in result.diagnostics} >= {"KF405", "KF406"}
-    again = kinforge.build(DUAL_ARM.read_text(encoding="utf-8"), target="sdf")
+    again = kinforge.build(
+        kinforge.loads(DUAL_ARM.read_text(encoding="utf-8")), target="sdf"
+    )
     assert again.xml == result.xml and again.diagnostics == result.diagnostics
 
 
@@ -299,13 +307,13 @@ def test_build_with_out_writes_and_also_returns(tmp_path: Path) -> None:
     ).read_bytes() == result.joint_states["right"]
 
 
-def test_build_accepts_text_a_document_and_a_compiled_model() -> None:
+def test_build_accepts_a_path_a_mapping_a_document_and_a_compiled_model() -> None:
     text = SIMPLE_ARM.read_text(encoding="utf-8")
-    document = kinforge.load(text)
+    document = kinforge.loads(text)
     model = kinforge.compile(document)
     xmls = {
         kinforge.build(given, target="sdf").xml
-        for given in (SIMPLE_ARM, text, json.loads(text), document, model)
+        for given in (SIMPLE_ARM, str(SIMPLE_ARM), json.loads(text), document, model)
     }
     assert len(xmls) == 1
 
@@ -313,6 +321,10 @@ def test_build_accepts_text_a_document_and_a_compiled_model() -> None:
 def test_build_checks_its_arguments(tmp_path: Path) -> None:
     with pytest.raises(kinforge.ExportError, match="Unknown output format"):
         kinforge.build(SIMPLE_ARM)  # neither out nor target
+    with pytest.raises(TypeError, match="base_dir"):
+        kinforge.build(
+            SIMPLE_ARM, target="sdf", base_dir=tmp_path
+        )  # a file has its folder
     with pytest.raises(kinforge.ExportError, match="is SDF but target is 'urdf'"):
         kinforge.build(SIMPLE_ARM, tmp_path / "a.sdf", target="urdf")
     with pytest.raises(TypeError, match="only supported for SDF"):
@@ -415,3 +427,55 @@ def test_two_builds_in_one_process_do_not_share_state() -> None:
     other = kinforge.build(SIMPLE_ARM, target="urdf").xml
     assert kinforge.build(DUAL_ARM, target="sdf").xml == first
     assert kinforge.build(SIMPLE_ARM, target="urdf").xml == other
+
+
+# --- a path is always a path -------------------------------------------------------
+
+
+def test_a_str_is_always_a_path_even_when_it_looks_like_json(tmp_path: Path) -> None:
+    odd = tmp_path / "{arm}.json"
+    odd.write_bytes(SIMPLE_ARM.read_bytes())
+    for given in (odd, str(odd)):
+        assert kinforge.load(given).version == "0.1"
+    with pytest.raises(kinforge.SchemaValidationError) as raised:
+        kinforge.load(
+            '{"version": "0.1"}'
+        )  # text is a path here, and no such file exists
+    assert raised.value.diagnostics[0].code == "KF101"
+    assert kinforge.loads('{"version": "0.1", "model": {"bodies": []}}')
+
+
+def test_the_cli_takes_a_file_named_like_json(tmp_path: Path) -> None:
+    odd = tmp_path / "{arm}.json"
+    odd.write_bytes(SIMPLE_ARM.read_bytes())
+    out = tmp_path / "arm.sdf"
+    assert main(["validate", str(odd)]) == 0
+    assert main(["build", str(odd), "--out", str(out)]) == 0
+    assert out.read_bytes() == kinforge.build(SIMPLE_ARM, target="sdf").xml
+
+
+def test_a_file_with_base_dir_is_a_type_error() -> None:
+    with pytest.raises(TypeError, match="uses its own folder"):
+        kinforge.load(SIMPLE_ARM, base_dir=ROOT)
+
+
+def test_build_loads_the_source_before_it_checks_the_format(tmp_path: Path) -> None:
+    with pytest.raises(kinforge.SchemaValidationError) as raised:
+        kinforge.build(tmp_path / "missing.json", tmp_path / "x.txt")
+    assert raised.value.diagnostics[0].code == "KF101"
+    with pytest.raises(kinforge.ExportError, match="Unknown output format"):
+        kinforge.build(SIMPLE_ARM, tmp_path / "x.txt")
+
+
+def test_a_document_without_a_version_is_kf102_even_from_the_legacy_helper() -> None:
+    from kinforge.parser.validator import validate_document
+
+    with pytest.raises(kinforge.SchemaValidationError) as raised:
+        kinforge.load({"model": {"bodies": []}})
+    assert raised.value.diagnostics[0].code == "KF102"
+    with (
+        pytest.warns(DeprecationWarning),
+        pytest.raises(kinforge.SchemaValidationError) as legacy,
+    ):
+        validate_document({"model": {"bodies": []}})
+    assert legacy.value.diagnostics[0].code == "KF102"

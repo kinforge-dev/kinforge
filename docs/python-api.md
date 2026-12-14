@@ -21,27 +21,30 @@ kinforge.build("examples/dual_arm.json", "out/cell.sdf")  # also writes the file
 
 ## Loading
 
-`load(source, *, base_dir=None)` validates a `0.1`, `1.0` or `1.1` document:
+`load(source, *, base_dir=None)` validates a `0.1`, `1.0` or `1.1` document from a
+file or a mapping, and `loads(text, *, base_dir=None)` validates JSON text, the
+same split as `json.load` and `json.loads`:
 
-| `source` | Meaning |
-| --- | --- |
-| a `Path` or other path-like object | a file |
-| a `str` that starts with `{` (after whitespace) | JSON text |
-| any other `str` | a file path |
-| `bytes` | UTF-8 JSON text |
-| a `Mapping` | an already decoded document; it is not changed |
+| Call | `source` | Meaning |
+| --- | --- | --- |
+| `load` | a `str` or any path-like object | a file path, **always**: a `str` is never read as JSON, whatever it contains, so a file named `{arm}.json` loads |
+| `load` | a `Mapping` | an already decoded document; it is not changed |
+| `loads` | a `str` | JSON text |
+| `loads` | `bytes` | UTF-8 JSON text |
 
-Text, bytes and files get the same size, nesting, duplicate-key and schema
-checks and raise the same diagnostics. A mapping skips the text checks that
-make no sense for decoded data (duplicate keys) and is validated the same way
-otherwise. `base_dir` is the folder that the `components` paths of a `1.1`
-document are relative to; a file uses its own folder, and text or a mapping
-that declares components must pass it.
+Text and bytes get the same size, nesting, duplicate-key and schema checks as a
+file and raise the same diagnostics. A mapping is validated the same way, except
+that decoded data cannot repeat a key. `base_dir` is the folder that the
+`components` paths of a `1.1` document are relative to: a file uses its own
+folder (passing `base_dir` with a path is a `TypeError`), and text or a mapping
+that declares components must pass it. A document with no `version`, or an
+unknown one, raises `KF102`.
 
 ```python
-document = kinforge.load('{"version": "0.1", "model": {"bodies": []}}')  # text
-document = kinforge.load(json.loads(path.read_text()))                    # mapping
-document = kinforge.load(text, base_dir="models/")                        # with components
+document = kinforge.load("models/arm.json")                                    # a file
+document = kinforge.load(json.loads(path.read_text()))                         # a mapping
+document = kinforge.loads('{"version": "0.1", "model": {"bodies": []}}')       # text
+document = kinforge.loads(text, base_dir="models/")                            # with components
 ```
 
 ## Compiling and rendering
@@ -59,7 +62,7 @@ document = kinforge.load(text, base_dir="models/")                        # with
 world_name=None, base_dir=None, strict=False, allow=())` returns a
 `BuildResult`.
 
-- `source` is anything `load` accepts, a loaded document or a compiled model.
+- `source` is a file path, a decoded mapping, a loaded document or a compiled model (for JSON text, pass `loads(text)`). The source is loaded before the format is checked, so a bad source is reported first.
 - The format is `target` (`"sdf"` or `"urdf"`) or the `.sdf` or `.urdf` suffix of
   `out`; with neither it raises `ExportError`.
 - With `out`, the XML and the sibling `<stem>.<instance>.joint_states.json`
@@ -78,7 +81,7 @@ world_name=None, base_dir=None, strict=False, allow=())` returns a
 | `joint_states` | instance name to the bytes of its `joint_states.json` sidecar |
 | `diagnostics` | the capability findings for this target, in a stable order (what the format cannot carry over exactly; the same as `kinforge check`) |
 | `instance` | the instance a URDF robot was built from, else `None` |
-| `model` | the compiled model |
+| `model` | the compiled model; left out of `==` and `repr`, so two results compare by what they contain |
 
 `result.files("out/cell.sdf")` returns the `{path: bytes}` mapping that `build`
 writes for that path, so you can write, upload or hash the files yourself.
@@ -97,7 +100,7 @@ Colab.
 
 ## Stability
 
-The supported package-level API is `load`, `compile`, `render`, `build`,
+The supported package-level API is `load`, `loads`, `compile`, `render`, `build`,
 `BuildResult`, `KinforgeError`, `SchemaValidationError`, `CompileError`,
 `ExportError`, `Diagnostic`, and `__version__`. These names are listed in
 `kinforge.__all__` and a test compares them with a checked-in list.
@@ -135,7 +138,7 @@ and new code should use the names above.
 | `kinforge.parser.loader.load_document`, `parse_object` | `load` is the same loader for files |
 | `kinforge.compiler.compile_v0`, `compile_v1` (also in `compiler.compiler_v0` and `compiler_v1`), `CompiledModel`, `CompiledInstance` | `compile` picks the right one |
 | `kinforge.exporters.sdf.render_sdf`, `export_sdf`; `kinforge.exporters.urdf.render_urdf`, `export_urdf` | `render` and `build` call these |
-| `kinforge.parser.validator.validate_document`, `load_and_validate` | deprecated: they now read every schema version and raise a `DeprecationWarning`; use `load` |
+| `kinforge.parser.validator.validate_document`, `load_and_validate` | deprecated: they now read every schema version and raise a `DeprecationWarning`; use `load`. A document with no `version` now gives `KF102` (it gave `KF103`) |
 
 The [notebooks](../notebooks/README.md) use this API step by step, and open in
 Colab.

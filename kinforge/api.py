@@ -44,10 +44,11 @@ __all__ = [
     "build",
     "compile",
     "load",
+    "loads",
     "render",
 ]
 
-Source = str | bytes | PathLike[str] | Mapping[str, Any]
+Source = str | PathLike[str] | Mapping[str, Any]
 
 
 def load(
@@ -55,27 +56,44 @@ def load(
     *,
     base_dir: str | PathLike[str] | None = None,
 ) -> DocumentAny:
-    """Validate a version 0.1, 1.0 or 1.1 document from a path, JSON text or a mapping.
+    """Validate a version 0.1, 1.0 or 1.1 document from a file or a mapping.
 
-    * A ``Path`` or other path-like object, or a ``str`` that does not start with
-      ``{``, is a file path.
-    * A ``str`` that starts with ``{`` (after whitespace) is JSON text, and
-      ``bytes`` are UTF-8 JSON text.
+    * A ``str`` or path-like object is **always a file path**, whatever its
+      characters (a file named ``{arm}.json`` is a path). Use ``loads`` for JSON
+      text, as with ``json.load`` and ``json.loads``.
     * A ``Mapping`` is an already decoded document; it is not changed.
 
-    Text and mappings are held to the same size, depth, duplicate-key and schema
-    checks as a file, and raise the same ``SchemaValidationError`` diagnostics.
-    ``base_dir`` is the folder that the ``components`` paths of a 1.1 document are
-    relative to; a file uses its own folder, and text or a mapping with components
-    must pass it.
+    A mapping is validated like a file: the same schema checks and the same
+    ``SchemaValidationError`` diagnostics. ``base_dir`` is the folder that the
+    ``components`` paths of a 1.1 document are relative to. A file uses its own
+    folder, so passing ``base_dir`` with a path is a ``TypeError``; a mapping that
+    declares components must pass it.
     """
     if isinstance(source, Mapping):
         return parse_object(dict(source), base_dir=base_dir)
-    if isinstance(source, bytes):
-        return parse_object(object_from_bytes(source), base_dir=base_dir)
-    if isinstance(source, str) and source.lstrip().startswith("{"):
-        return parse_object(object_from_text(source), base_dir=base_dir)
+    if base_dir is not None:
+        raise TypeError(
+            "base_dir applies to a mapping or text; a file uses its own folder"
+        )
     return load_document(Path(source))
+
+
+def loads(
+    text: str | bytes,
+    *,
+    base_dir: str | PathLike[str] | None = None,
+) -> DocumentAny:
+    """Validate a document from JSON text (``str``, or UTF-8 ``bytes``).
+
+    The text gets the same size, nesting, duplicate-key and schema checks as a
+    file and raises the same diagnostics. ``base_dir`` is the folder that the
+    ``components`` paths of a 1.1 document are relative to; text that declares
+    components must pass it.
+    """
+    data = (
+        object_from_bytes(text) if isinstance(text, bytes) else object_from_text(text)
+    )
+    return parse_object(data, base_dir=base_dir)
 
 
 def compile(document: DocumentAny) -> CompiledModel:
@@ -145,6 +163,8 @@ class BuildResult:
     that has initial joint positions. ``diagnostics`` are the capability findings
     for this target (what the format cannot carry over exactly), in a stable
     order. ``instance`` is the instance a URDF robot was built from, else ``None``.
+    ``model`` is the compiled model; it is left out of ``==`` and ``repr`` so that
+    two results compare by what they contain (the bytes), not by object identity.
     """
 
     target: Literal["sdf", "urdf"]
@@ -189,9 +209,9 @@ def build(
 ) -> BuildResult:
     """Build SDF or URDF and return a ``BuildResult``; write files when ``out`` is given.
 
-    ``source`` is anything ``load`` accepts, a loaded document or a compiled
-    model. The format is ``target``, or the ``.sdf`` or ``.urdf`` suffix of
-    ``out``; with neither it is an error. With ``out``, the XML and any
+    ``source`` is a file path, a decoded mapping, a loaded document or a compiled
+    model (for JSON text, pass ``loads(text)``). The format is ``target``, or the
+    ``.sdf`` or ``.urdf`` suffix of ``out``; with neither it is an error. With ``out``, the XML and any
     ``<stem>.<instance>.joint_states.json`` sidecars are written together and
     atomically, as ``kinforge build`` does. Without ``out`` nothing touches the
     disk and ``robot_name`` defaults to ``"robot"``.
@@ -201,6 +221,9 @@ def build(
     ``kinforge check``) does not cover. ``instance`` selects the robot a URDF
     holds and is an error for SDF.
     """
+    # Load and compile first, so a bad source is reported before a bad format,
+    # as it always was.
+    model = _model(source, base_dir)
     output = Path(out) if out is not None else None
     suffix = output.suffix.lstrip(".").lower() if output is not None else None
     chosen = target or suffix
@@ -210,7 +233,6 @@ def build(
         raise ExportError(
             f"Output {output} is {suffix.upper()} but target is {target!r}"
         )
-    model = _model(source, base_dir)
     selection = None
     if chosen == "sdf":
         if instance is not None:
@@ -248,14 +270,6 @@ def build(
         model,
     )
     if output is not None:
-        guard = (
-            Path(source)
-            if isinstance(source, (str, PathLike)) and _is_path(source)
-            else None
-        )
+        guard = Path(source) if isinstance(source, (str, PathLike)) else None
         write_artifacts(result.files(output), source=guard)
     return result
-
-
-def _is_path(source: object) -> bool:
-    return not (isinstance(source, str) and source.lstrip().startswith("{"))
