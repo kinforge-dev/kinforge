@@ -71,7 +71,8 @@ def _eval_error(
 
 def _with_values(names: Sequence[str], values: Mapping[str, Any]) -> str:
     return (
-        ", ".join(f"{n}={values[n]!r}" for n in names if n in values) or "no parameters"
+        ", ".join(f"{n}={expressions.short(values[n])}" for n in names if n in values)
+        or "no parameters"
     )
 
 

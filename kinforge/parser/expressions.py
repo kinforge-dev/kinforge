@@ -51,12 +51,20 @@ class ExprError(Exception):
         self.params = tuple(params)
 
 
+def short(value: object, width: int = 40) -> str:
+    """``repr`` cut to ``width`` so a hostile value cannot flood a message."""
+    text = repr(value)
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
 def is_number(value: object) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    """A finite JSON number; a boolean is never a number, nor is an int too large."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def is_expression(node: object) -> bool:
@@ -106,7 +114,7 @@ def _kind(node: Any, parameters: Mapping[str, Any]) -> str:
         return _reference_kind(node, parameters)
     if not is_expression(node):
         raise ValueError(
-            f"an operand is a number, a parameter reference or an operator, got {node!r}"
+            f"an operand is a number, a parameter reference or an operator, got {short(node)}"
         )
     extra = set(node) - {"op", "args"}
     op = node.get("op")
@@ -215,17 +223,33 @@ def parameters_in(node: Any) -> List[str]:
 
 
 def evaluate(node: Any, values: Mapping[str, Any], _depth: int = 0) -> float:
-    """The value of a number, reference or expression; ``ExprError`` when not finite."""
+    """The value of a number, reference or expression; ``ExprError`` when not finite.
+
+    It raises nothing else: a malformed node, a number too large for a float and a
+    non-finite literal (a repeat offset that overflowed) are ``ExprError`` too.
+    """
     if _depth > _EVAL_DEPTH:
-        raise ExprError("expression nests too deeply", parameters_in(node))
+        raise ExprError("expression nests too deeply")
     if is_number(node):
         return float(node)
+    if isinstance(node, (int, float)) and not isinstance(node, bool):
+        raise ExprError(f"{short(node)} is not a finite number")
     if _is_reference(node):
-        result = float(values[node["param"]]) * node.get("scale", 1) + node.get(
-            "offset", 0
-        )
+        try:
+            result = float(values[node["param"]]) * node.get("scale", 1) + node.get(
+                "offset", 0
+            )
+        except (OverflowError, KeyError, TypeError, ValueError):
+            raise ExprError(
+                f"the value of {node.get('param')!r} cannot be used as a number",
+                parameters_in(node),
+            ) from None
         return _finite(result, node)
-    op, args = node["op"], node["args"]
+    if not is_expression(node):
+        raise ExprError("an operand is not a number, a reference or an operator")
+    op, args = node["op"], node.get("args")
+    if op not in OPERATORS or not isinstance(args, list) or len(args) != OPERATORS[op]:
+        raise ExprError("malformed operator node")
     operands = [evaluate(arg, values, _depth + 1) for arg in args]
     if op == "neg":
         result = -operands[0]

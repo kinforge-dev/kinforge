@@ -487,3 +487,82 @@ def test_the_cli_never_exits_with_an_internal_error_on_hostile_expressions(tmp_p
         )
     )
     assert main(["validate", str(path)]) == 1
+
+
+# --- hostile values never reach exit status 3 ------------------------------------------
+
+
+def run_validate(tmp_path, component, parameters=None, capsys=None):
+    path = project(tmp_path, component, parameters)
+    return main(["validate", str(path)])
+
+
+def test_an_expression_error_in_model_validation_keeps_its_pointer_and_binding(
+    tmp_path,
+):
+    # 2 - 10 is negative: the model check, not the evaluator, rejects it
+    component = edited(
+        lambda c: c["model"]["bodies"][0]["collision"].update(
+            size=[op("sub", P("length"), 10), 0.1, 0.1]
+        )
+    )
+    ((code, ptr, _, related),) = failures(project(tmp_path, component))
+    assert code == "KF103"
+    assert ptr == "parts/bar.component.json#/model/bodies/0/collision/size/0"
+    assert related == ("parts/bar.component.json#/parameters/length/default",)
+    assert (
+        run_validate(tmp_path / "x", component) == 1
+        if (tmp_path / "x").mkdir() is None
+        else 1
+    )
+
+
+def test_an_overflowing_shifted_expression_origin_is_kf217(tmp_path, capsys):
+    component = repeating(P("count"), [1e306, 0, 0])
+    component["parameters"]["count"]["maximum"] = 2000
+    component["repeats"][0]["joints"][0]["origin"] = {
+        "xyz": [op("mul", 2, P("length")), 0, 0]
+    }
+    path = project(tmp_path, component, {"count": 1024})
+    ((code, ptr, message, _),) = failures(path)
+    assert code == "KF217" and ptr.endswith("#/repeats/0/joints/0/origin/xyz/0")
+    assert main(["validate", str(path)]) == 1
+
+
+def test_integers_too_large_for_a_float_are_diagnostics_not_crashes(tmp_path, capsys):
+    huge = 10**400
+    literal = edited(
+        lambda c: c["model"]["bodies"][0]["collision"].update(
+            size=[op("add", huge, P("length")), 0.1, 0.1]
+        )
+    )
+    (a,) = failures(
+        project(tmp_path / "a", literal) if (tmp_path / "a").mkdir() is None else None
+    )
+    assert a[0] == "KF216" and len(a[2]) < 300  # the number is not echoed in full
+    (b,) = failures(
+        project(tmp_path / "b", BASE, {"count": huge})
+        if (tmp_path / "b").mkdir() is None
+        else None
+    )
+    assert b[0] == "KF217" and "cannot be used as a number" in b[2] and len(b[2]) < 300
+    path = tmp_path / "b" / "cell.json"
+    assert main(["validate", str(path)]) == 1
+    assert "internal error" not in capsys.readouterr().err
+
+
+def test_evaluate_only_ever_raises_expr_error():
+    for node in (
+        math.inf,
+        float("nan"),
+        10**400,
+        None,
+        "x",
+        [],
+        {"op": "nope"},
+        {"op": "add", "args": 3},
+        {"param": "ghost"},
+        {"param": "count", "scale": "x"},
+    ):
+        with pytest.raises(ex.ExprError):
+            ex.evaluate(node, {"count": 4})

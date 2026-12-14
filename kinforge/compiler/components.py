@@ -315,7 +315,11 @@ def lower_component(
     def related_for(ptr: str) -> tuple[str, ...]:
         for ref_ptr, node in refs.items():
             if ptr == ref_ptr or ptr.startswith(ref_ptr + "/"):
-                return (bound.bindings[node["param"]].pointer,)
+                return tuple(
+                    bound.bindings[name].pointer
+                    for name in expressions.parameters_in(node)
+                    if name in bound.bindings
+                )
         return ()
 
     def mapped(items: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
