@@ -133,10 +133,25 @@ def resolve_attachments(
         parent_port = parent_pose.compose(in_root)
         child_port, _ = root_port(name, spec.port, f"{here}/port")
         mate = Transform.from_pose(_pose(spec.mate))
-        world = parent_port.compose(mate).compose(child_port.inverse())
+        try:
+            world = parent_port.compose(mate).compose(child_port.inverse())
+            pose = _snap(world.to_pose())
+        except ValueError as exc:  # an offset that overflows to infinity
+            raise CompileError(
+                diagnostics=(
+                    Diagnostic(
+                        f"{here}/mate",
+                        "KF310",
+                        f"{name!r} cannot be placed: the mated pose is not finite "
+                        f"({exc})",
+                        related=(f"{here}/parent",),
+                        remedy="Use a smaller mate or parent offset.",
+                    ),
+                )
+            ) from exc
         resolved[name] = world
         model.instances[name] = replace(
-            model.instances[name], pose=_snap(world.to_pose()), attached_to=parent_key
+            model.instances[name], pose=pose, attached_to=parent_key
         )
 
 

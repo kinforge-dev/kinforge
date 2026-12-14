@@ -383,3 +383,31 @@ def test_lint_warns_when_the_parent_port_is_below_a_movable_joint():
     (found,) = findings("out")  # 'out' hangs from 'arm', below the swing joint
     assert "swing" in found.message and "'b'" in found.message
     assert findings("in") == []  # 'in' is on the base, above every joint
+
+
+# --- overflow ----------------------------------------------------------------------
+
+
+def test_a_mate_that_overflows_is_a_located_diagnostic_not_an_internal_error(
+    tmp_path, capsys
+):
+    from kinforge.cli import main
+
+    data = doc(
+        {"name": "a", "assembly": "unit", "pose": {"xyz": [1e308, 0, 0]}},
+        attach("b", "a/in", mate={"xyz": [1e308, 0, 0]}),
+    )
+    assert issues(data) == [("KF310", "/instances/1/attach/mate")]
+    path = tmp_path / "overflow.json"
+    path.write_text(json.dumps(data))
+    assert main(["validate", str(path)]) == 1
+    assert "not finite" in capsys.readouterr().err
+
+
+def test_a_chain_reports_the_mate_that_first_overflows():
+    data = doc(
+        {"name": "a", "assembly": "unit"},
+        attach("b", "a/in", mate={"xyz": [1e308, 0, 0]}),  # 1e308 is still finite
+        attach("c", "b/in", mate={"xyz": [1e308, 0, 0]}),  # 2e308 is not
+    )
+    assert issues(data) == [("KF310", "/instances/2/attach/mate")]

@@ -67,7 +67,7 @@ pointers in tooling because human messages and remedies can change.
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
 | KF308 | A `repeat` count is not an integer from 1 to 1024, or the placements would generate more than 100000 bodies (or one component more than 100000 members); reported at the `count` before anything is generated |
 | KF309 | A placement has `attach` together with `pose` or `repeat` |
-| KF310 | An `attach` parent is not `<instance>/<port or frame>` of an existing placement, or a port or frame name does not exist |
+| KF310 | An `attach` parent is not `<instance>/<port or frame>` of an existing placement, or a port or frame name does not exist, or the mated pose overflows to a non-finite number (at `attach/mate`) |
 | KF311 | Attachments form a cycle (the message lists the instances) |
 | KF401 | SDF requires an explicit instance |
 | KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
