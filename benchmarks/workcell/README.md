@@ -67,3 +67,7 @@ check_urdf "$out/dual_arm.urdf"
 ```
 
 When `xacro` is importable in Python, `python -m pytest tests/test_benchmark_fixtures.py -q` automatically expands `xacro/dual_arm.urdf.xacro` and verifies its kinematic chain against the same `1e-9` m reference coordinates; otherwise that test skips cleanly with a reason.
+
+## Results
+
+No real trial has run. See [`RESULTS.md`](RESULTS.md) for the status, how to record and analyse trials with [`scripts/analyze_benchmark.py`](../../scripts/analyze_benchmark.py), and what still needs real reviewers.
