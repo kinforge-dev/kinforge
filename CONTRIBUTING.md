@@ -33,6 +33,10 @@ python -m pip install build twine
 bash scripts/check-distributions.sh
 ```
 
+To verify archives built elsewhere (the release candidate), set `DIST_DIR` to an absolute
+path holding one wheel and one sdist; the script then builds nothing and writes
+`SHA256SUMS`. See [docs/releasing.md](docs/releasing.md).
+
 ### 4. Check the documentation
 
 ```bash
