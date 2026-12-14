@@ -12,8 +12,10 @@ kinforge lock cell.json            # writes cell.lock.json
 kinforge build cell.json --out cell.sdf --frozen
 ```
 
-The file is named after the document (`cell.json` gives `cell.lock.json`) so that a
-directory with several documents has several locks; `--lock PATH` chooses another place
+The file is named after the document (`cell.json` gives `cell.lock.json`): one lock per
+document, because several documents can share a directory. (The roadmap issue #51 said
+`kinforge.lock.json`; one fixed name per directory would make two documents overwrite
+each other's lock, so this format deliberately differs.) `--lock PATH` chooses another place
 (paths inside the lock are then relative to that file's directory).
 
 ## Format (`kinforge.lock/1`)
