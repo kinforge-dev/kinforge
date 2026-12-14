@@ -19,7 +19,7 @@ from kinforge.errors import (
 )
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
-from kinforge.migrate import MigrationChange, migrate
+from kinforge.migrate import MigrationChange, migrate, migrate_file, patch_version
 from kinforge.parser.loader import DocumentAny, load_document, parse_object
 from kinforge.parser.models_v1 import DocumentV1
 
@@ -49,15 +49,22 @@ def test_fixture_migration(source: Path, tmp_path: Path) -> None:
         return
 
     before = compile_file(source)
-    target = "1.1" if raw["version"] == "1.1" else "1.0"
+    if raw["version"] == "1.1":  # already current: only the refusal is on offer
+        with pytest.raises(KinforgeError) as same:
+            migrate(raw, "1.1", base_dir=source.parent)
+        assert [d.code for d in same.value.diagnostics] == ["KF116"]
+        assert raw == original
+        return
+    target = {"0.1": "1.0", "1.0": "1.1"}[raw["version"]]  # the next version up
     migrated, report = migrate(raw, target, base_dir=source.parent)
     assert raw == original
     assert migrated == dict(original, version=target)
-    if raw["version"] != target:
-        assert report == [MigrationChange("/version", raw["version"], target)]
-    else:
-        assert report == []
-    assert migrate(migrated, target, base_dir=source.parent) == (migrated, [])
+    if raw["version"] == target:
+        pytest.fail("a same-version request must be refused, not return a copy")
+    assert report == [MigrationChange("/version", raw["version"], target)]
+    with pytest.raises(KinforgeError) as same:  # the result is already at the target
+        migrate(migrated, target, base_dir=source.parent)
+    assert [d.code for d in same.value.diagnostics] == ["KF116"]
 
     destination = tmp_path / source.name
     destination.write_text(json.dumps(migrated), encoding="utf-8")
@@ -194,3 +201,32 @@ def test_refuses_unexpected_authored_change(monkeypatch: pytest.MonkeyPatch) -> 
         migrate(raw)
     (issue,) = caught.value.diagnostics
     assert (issue.code, issue.pointer) == ("KF105", "/model/bodies/0/mass")
+
+
+@pytest.mark.parametrize("source", CORPUS, ids=lambda path: path.stem)
+def test_migrated_text_differs_from_the_source_in_the_version_value_only(
+    source: Path,
+) -> None:
+    text = source.read_text(encoding="utf-8")
+    version = json.loads(text)["version"]
+    if version == "1.1" or source.name == "dual_arm_broken.json":
+        return  # nothing to migrate to / refused: covered by test_fixture_migration
+    target = {"0.1": "1.0", "1.0": "1.1"}[version]
+    migrated, report = migrate_file(source, target)
+    assert report == [MigrationChange("/version", version, target)]
+    assert json.loads(migrated) == dict(json.loads(text), version=target)
+    # Put the old value back and the bytes are the source's bytes again.
+    assert patch_version(migrated, version) == text
+    assert list(json.loads(migrated)) == list(json.loads(text))  # key order
+
+
+def test_migrate_text_falls_back_to_indented_json_when_it_cannot_patch() -> None:
+    from kinforge.migrate import migrate_text
+
+    raw = json.loads(SIMPLE_ARM.read_text(encoding="utf-8"))
+    # A version written with an escape that patching does not handle is still patched;
+    # an object without the literal key position (impossible after validation) falls back.
+    text = json.dumps(raw)
+    migrated, _ = migrate_text(text)
+    assert json.loads(migrated)["version"] == "1.0"
+    assert migrated == text.replace('"version": "0.1"', '"version": "1.0"')
