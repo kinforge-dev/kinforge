@@ -329,6 +329,42 @@ def _run_init(args) -> int:
     return EXIT_OK
 
 
+# --- example ---------------------------------------------------------------
+
+
+def _add_example(sub) -> None:
+    e = sub.add_parser(
+        "example",
+        help="List the packaged examples, or copy one into a directory",
+        parents=[_common()],
+    )
+    e.add_argument(
+        "name", nargs="?", help="Example to copy (omit to list them)", metavar="NAME"
+    )
+    e.add_argument(
+        "--out", default=".", metavar="DIR", help="Target folder (default .)"
+    )
+    e.add_argument("--force", action="store_true", help="Overwrite existing files")
+    e.set_defaults(func=_run_example)
+
+
+def _run_example(args) -> int:
+    from kinforge import examples
+
+    if args.name is None:
+        for name in examples.names():
+            print(f"{name:24} {examples.summary(name)}")
+        return EXIT_OK
+    if args.name not in examples.names():
+        raise UsageError(
+            f"unknown example {args.name!r}; choose one of "
+            f"{', '.join(examples.names())}"
+        )
+    for path in examples.copy(args.name, args.out, force=args.force):
+        print(f"Wrote {path}")
+    return EXIT_OK
+
+
 # --- diff ------------------------------------------------------------------
 
 
@@ -715,6 +751,7 @@ SUBCOMMANDS: Sequence[Callable] = (
     _add_test,
     _add_inspect,
     _add_init,
+    _add_example,
     _add_diff,
     _add_view,
     _add_completion,
