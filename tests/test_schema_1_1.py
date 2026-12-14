@@ -93,7 +93,11 @@ def test_every_entry_point_accepts_a_1_1_document(tmp_path, capsys):
         pytest.approx((2, 0, 0.25))
     )
     result = compare(DUAL_ARM, path)
-    assert [(c.kind, c.field) for c in result.changes] == [("document", "version")]
+    # the 1.1 document adds an inertial to a body, which the diff now reports
+    assert [(c.kind, c.field) for c in result.changes] == [
+        ("body", "inertial"),
+        ("document", "version"),
+    ]
     assert result.head.instances["right"].static is True
 
 
