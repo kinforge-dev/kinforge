@@ -20,6 +20,16 @@ STEP_TIMEOUT = 20.0
 TERM_GRACE = 5.0
 
 
+def joint_positions(message) -> dict[str, float]:
+    """Joint name to first-axis position from a ``gz.msgs.Model`` joint-state message."""
+    return {joint.name: joint.axis1.position for joint in message.joint}
+
+
+def model_names(message) -> set[str]:
+    """Names in a ``gz.msgs.Pose_V`` message."""
+    return {pose.name for pose in message.pose}
+
+
 class HarnessTimeout(AssertionError):
     """A bounded wait ran out; the message carries the server log tail."""
 
@@ -105,7 +115,14 @@ class ProcessGroup:
 class GazeboSession:
     """One paused ``gz sim -s`` server plus a transport node that reads it."""
 
-    def __init__(self, world: Path, workdir: Path, world_name: str = "generated"):
+    def __init__(
+        self,
+        world: Path,
+        workdir: Path,
+        world_name: str = "generated",
+        joint_models: Sequence[str] = (),
+    ):
+        from gz.msgs10.model_pb2 import Model
         from gz.msgs10.pose_v_pb2 import Pose_V
         from gz.msgs10.world_stats_pb2 import WorldStatistics  # noqa: F401
         from gz.transport13 import Node
@@ -115,6 +132,9 @@ class GazeboSession:
         self.stats = None
         self.poses = None
         self.pose_count = 0
+        self.joint_models = tuple(joint_models)
+        self.joints: dict[str, object] = {}
+        self.joint_counts = dict.fromkeys(self.joint_models, 0)
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(workdir / "home"),
@@ -131,6 +151,12 @@ class GazeboSession:
         self.node.subscribe(
             WorldStatistics, f"/world/{world_name}/stats", self._on_stats
         )
+        for name in self.joint_models:  # needs the JointStatePublisher plugin
+            self.node.subscribe(
+                Model,
+                f"/world/{world_name}/model/{name}/joint_state",
+                lambda msg, name=name: self._on_joints(name, msg),
+            )
         self.group = ProcessGroup(
             ["gz", "sim", "-s", "-v", "3", str(world)], env, workdir / "server.log"
         )
@@ -138,6 +164,10 @@ class GazeboSession:
     def _on_pose(self, msg) -> None:
         self.poses = msg
         self.pose_count += 1
+
+    def _on_joints(self, name: str, msg) -> None:
+        self.joints[name] = msg
+        self.joint_counts[name] += 1
 
     def _on_stats(self, msg) -> None:
         self.stats = msg
@@ -168,6 +198,17 @@ class GazeboSession:
             )
         return seconds
 
+    def wait_models(
+        self, names: Sequence[str], timeout: float = READY_TIMEOUT
+    ) -> float:
+        """Seconds until a pose message names every model in ``names``."""
+        wanted = set(names)
+        return self._wait(
+            lambda: self.poses is not None and wanted <= model_names(self.poses),
+            timeout,
+            f"models {sorted(wanted)} in the pose stream",
+        )
+
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> float:
         try:
             return self.group.wait_for(ready, timeout, what)
@@ -181,6 +222,7 @@ class GazeboSession:
 
         done = (self.stats.iterations if self.stats else 0) + count
         seen = self.pose_count
+        seen_joints = dict(self.joint_counts)
         request = WorldControl()
         request.multi_step = count
         ok, reply = self.node.request(
@@ -194,9 +236,11 @@ class GazeboSession:
             raise HarnessTimeout(f"step request failed\n{self.diagnostics()}")
         self._wait(
             lambda: (self.stats is not None and self.stats.iterations >= done)
-            and self.pose_count > seen,
+            and self.pose_count > seen
+            and all(self.joint_counts[m] > seen_joints[m] for m in self.joint_models),
             timeout,
-            f"iteration {done} and a pose message",
+            f"iteration {done}, a pose message and a joint state for each of "
+            f"{list(self.joint_models)}",
         )
         return self.stats, self.poses
 

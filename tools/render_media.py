@@ -37,6 +37,7 @@ import socket
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -65,7 +66,7 @@ GIF_COLORS = 64
 GIF_FRAME_MS = 60
 GIF_BYTES = 600_000  # frames are dropped until a GIF is under this
 EXAMPLES = {"industrial": "industrial_arm"}
-DEMOS = [*EXAMPLES, "ur5e"]
+DEMOS = [*EXAMPLES, "ur5e", "roundtrip"]
 
 
 def _free_port() -> int:
@@ -166,38 +167,44 @@ def _to_canvas(
     return page.resize(CANVAS, Image.Resampling.LANCZOS)
 
 
+def _render(capture, camera, poses, apply, set_grid) -> list[Image.Image]:
+    """Render ``poses`` framed on the union of all of them, at CANVAS size.
+
+    ``apply(pose)`` poses the scene and ``set_grid(visible)`` shows or hides the
+    floor grid, which is left out of the framing pass.
+    """
+    # The first renders can come back before lights and meshes settle.
+    for _ in range(3):
+        capture.render(camera, PREVIEW)
+    set_grid(False)
+    boxes = []
+    for pose in poses:
+        apply(pose)
+        boxes.append(_drawn(capture.render(camera, PREVIEW)))
+    box = _canvas_box(_union(boxes), PREVIEW)
+    scale = RENDER[0] / PREVIEW[0]
+    big = tuple(v * scale for v in box)
+    set_grid(True)
+    frames = []
+    for pose in poses:
+        apply(pose)
+        frames.append(_to_canvas(capture.render(camera, RENDER), big))
+    return frames
+
+
 def _media(
-    viewer: Viewer,
-    model,
-    poses: list[dict[str, float]],
-    playwright,
-    origins=None,
+    viewer: Viewer, model, poses: list[dict[str, float]], playwright
 ) -> list[Image.Image]:
-    """Render ``poses`` framed on the union of all of them, at CANVAS size."""
+    """Render a viewer's ``poses`` (qualified joint positions) at CANVAS size."""
     points = []
     for pose in poses:
-        scene = build_scene(model, mode="zero", overrides=pose, origins=origins)
+        scene = build_scene(model, mode="zero", overrides=pose)
         points.extend(node.translation for node in scene.bodies)
-    camera = _camera(points)
     capture = _Capture(viewer, playwright)
     try:
-        # The first renders can come back before lights and meshes settle.
-        for _ in range(3):
-            capture.render(camera, PREVIEW)
-        viewer.set_grid_visible(False)
-        boxes = []
-        for pose in poses:
-            viewer.apply(pose)
-            boxes.append(_drawn(capture.render(camera, PREVIEW)))
-        box = _canvas_box(_union(boxes), PREVIEW)
-        scale = RENDER[0] / PREVIEW[0]
-        big = tuple(v * scale for v in box)
-        viewer.set_grid_visible(True)
-        frames = []
-        for pose in poses:
-            viewer.apply(pose)
-            frames.append(_to_canvas(capture.render(camera, RENDER), big))
-        return frames
+        return _render(
+            capture, _camera(points), poses, viewer.apply, viewer.set_grid_visible
+        )
     finally:
         capture.close()
 
@@ -267,9 +274,7 @@ def _ur5e(out: Path, playwright, cache: Path | None) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         urdf, packages = ur5e.prepare(cache or Path(scratch))
         view = load_urdf(urdf, packages)
-        viewer = Viewer(
-            view.model, port=_free_port(), origins=view.origins, resolver=view.resolver
-        )
+        viewer = Viewer(view.model, port=_free_port(), resolver=view.resolver)
         try:
             poses = []
             for i in range(UR5E_FRAMES):
@@ -282,10 +287,101 @@ def _ur5e(out: Path, playwright, cache: Path | None) -> None:
                         for joint, (low, high, phase) in UR5E_MOTION.items()
                     }
                 )
-            frames = _media(viewer, view.model, poses, playwright, origins=view.origins)
+            frames = _media(viewer, view.model, poses, playwright)
         finally:
             viewer.close()
     _write("ur5e", frames, out, still=UR5E_FRAMES // 4)
+
+
+ROUNDTRIP_POSE = {
+    "shoulder_pan_joint": 0.3,
+    "shoulder_lift_joint": -1.4,
+    "elbow_joint": 1.5,
+    "wrist_1_joint": -1.7,
+    "wrist_2_joint": -1.57,
+    "wrist_3_joint": 0.6,
+}
+ROUNDTRIP_GAP = 1.1  # metres between the two robots
+
+
+def _roundtrip(out: Path, playwright, cache: Path | None) -> None:
+    """The UR5e as read (left) and as Kinforge exports it (right), both drawn by
+    viser's own URDF loader, so neither is drawn by Kinforge's scene."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import numpy
+    import roundtrip
+    import ur5e
+    import viser
+    from PIL import ImageDraw
+    from viser.extras import ViserUrdf
+
+    with tempfile.TemporaryDirectory() as scratch:
+        urdf, packages = ur5e.prepare(cache or Path(scratch))
+        again = roundtrip.reexport(urdf, urdf.with_name("ur5e_kinforge.urdf"))
+        server = viser.ViserServer(host="127.0.0.1", port=_free_port(), verbose=False)
+        server.scene.set_up_direction("+z")
+        server.gui.configure_theme(show_logo=False, show_share_button=False)
+        server.scene.configure_default_lights(cast_shadow=False)
+        grid = server.scene.add_grid(
+            "/ground",
+            width=3.0,
+            height=3.0,
+            cell_size=0.25,
+            position=(
+                ROUNDTRIP_GAP / 2 * math.cos(AZIMUTH),
+                -ROUNDTRIP_GAP / 2 * math.sin(AZIMUTH),
+                0.0,
+            ),
+            cell_color=(215, 222, 231),
+            section_color=(177, 188, 202),
+        )
+        robots, points = [], []
+        for i, path in enumerate((urdf, again)):
+            # Along the screen's horizontal, so the two robots sit side by side.
+            offset = (
+                ROUNDTRIP_GAP * i * math.cos(AZIMUTH),
+                -ROUNDTRIP_GAP * i * math.sin(AZIMUTH),
+                0.0,
+            )
+            server.scene.add_frame(f"/r{i}", show_axes=False, position=offset)
+            robot = roundtrip.load(path, packages, meshes=True)
+            robots.append((ViserUrdf(server, robot, root_node_name=f"/r{i}"), robot))
+            robot.update_cfg(
+                numpy.array([ROUNDTRIP_POSE[n] for n in robot.actuated_joint_names])
+            )
+            for link in robot.link_map:
+                x, y, z = robot.get_transform(link)[:3, 3]
+                points.append((x + offset[0], y + offset[1], z + offset[2]))
+
+        def apply(pose: dict[str, float]) -> None:
+            # Kinforge exports joints sorted by name, so set them by name.
+            for drawn, robot in robots:
+                drawn.update_cfg(
+                    numpy.array([pose[n] for n in robot.actuated_joint_names])
+                )
+
+        def set_grid(visible: bool) -> None:
+            grid.visible = visible
+
+        shim = types.SimpleNamespace(
+            url=f"http://127.0.0.1:{server.get_port()}", server=server
+        )
+        capture = _Capture(shim, playwright)
+        try:
+            (image,) = _render(
+                capture, _camera(points), [ROUNDTRIP_POSE], apply, set_grid
+            )
+        finally:
+            capture.close()
+            server.stop()
+    draw = ImageDraw.Draw(image)
+    draw.text(
+        (16, 12),
+        "original URDF (left)  |  re-exported by Kinforge (right)",
+        fill=(60, 60, 60),
+    )
+    image.save(out / "ur5e_roundtrip.png", optimize=True)
+    print("wrote ur5e_roundtrip.png")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -312,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
             _capture("industrial_arm", args.out, playwright, gif=True)
         if args.only == "ur5e" or (args.only is None and args.ur5e):
             _ur5e(args.out, playwright, args.cache)
+        if args.only == "roundtrip" or (args.only is None and args.ur5e):
+            _roundtrip(args.out, playwright, args.cache)
     if args.html:
         model = _compile_file(str(ROOT / "examples" / "industrial_arm.json"))
         export_html(model, args.out / "industrial_arm.html")
