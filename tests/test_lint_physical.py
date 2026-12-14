@@ -1,6 +1,8 @@
 """Mass, scale and visual-versus-collision lint rules with measured evidence."""
 
 import json
+from dataclasses import replace
+from math import pi
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,8 @@ from kinforge import api
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.errors import SchemaValidationError
 from kinforge.lint import RULES, run_rules
+from kinforge.model.body import Geometry
+from kinforge.model.pose import Pose
 from kinforge.parser.models_v0 import DocumentV0
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -199,8 +203,6 @@ def test_json_report_carries_the_measurements():
 
 
 def test_a_body_with_an_inertial_and_no_mass_uses_the_inertial_mass():
-    from dataclasses import replace
-
     from kinforge.model.inertia import Inertial
 
     def with_inertial(mass):
@@ -302,8 +304,6 @@ def test_missing_inertia_is_off_by_default_and_opt_in():
 
 
 def test_inertia_rule_skips_massless_bodies_and_bodies_with_an_inertial():
-    from dataclasses import replace
-
     from kinforge.model.inertia import Inertial
 
     assert findings(model_with([body(mass=0.0, collision=BOX)]), "KFL513", ON) == []
@@ -319,3 +319,69 @@ def test_opt_in_rule_can_take_a_severity_without_being_enabled():
     assert findings(model, "KFL513", config) == []
     both = {"rules": {"KFL513": {"enabled": True, "severity": "error"}}}
     assert findings(model, "KFL513", both)[0].severity == "error"
+
+
+# --- KFL515 visual versus collision centre offset -----------------------------
+
+
+def test_center_offset_reports_millimetres_and_limit():
+    cylinder = {"type": "cylinder", "radius": 0.1, "length": 0.29}
+    model = model_with([body(visual=cylinder, collision=BOX)])
+    (finding,) = findings(model, "KFL515")
+    assert finding.pointer == "/bodies/b"
+    assert finding.severity == "warning"
+    assert finding.message == (
+        "Body 'b' visual and collision centres are 145 mm apart in the body frame, "
+        "above the limit 0.1 m"
+    )
+    relaxed = {"rules": {"KFL515": {"options": {"max_center_offset": 0.15}}}}
+    assert findings(model, "KFL515", relaxed) == []
+
+
+@pytest.mark.parametrize("offset", [0.099, 0.1])
+def test_center_offset_at_or_below_limit_passes(offset):
+    cylinder = {"type": "cylinder", "radius": 0.1, "length": 2 * offset}
+    assert findings(model_with([body(visual=cylinder, collision=BOX)]), "KFL515") == []
+
+
+def test_co_centered_primitives_with_different_bases_pass():
+    model = model_with([body(visual=BOX, collision=BOX)])
+    model.bodies["b"] = replace(
+        model.bodies["b"],
+        visual=Geometry(
+            "cylinder",
+            radius=0.1,
+            length=0.29,
+            origin=Pose((0.3, 0, 0), (pi / 2, 0, 0)),
+        ),
+        collision=Geometry("box", size=(1, 1, 1), origin=Pose(xyz=(0.3, 0, 0))),
+    )
+    assert findings(model, "KFL515") == []
+
+
+def test_mesh_center_is_unavailable():
+    mesh = {"type": "mesh", "uri": "m.stl"}
+    cylinder = {"type": "cylinder", "radius": 0.1, "length": 0.29}
+    model = model_with([body(visual=mesh, collision=cylinder)])
+    assert findings(model, "KFL515") == []
+    assert "KFL515" in findings(model, "KFL512")[0].message
+
+
+def test_offset_suppression_is_scoped_to_the_intentional_proxy():
+    cylinder = {"type": "cylinder", "radius": 0.1, "length": 0.29}
+    model = model_with(
+        [body(name, visual=cylinder, collision=BOX) for name in ("guard", "arm")],
+        [{"name": "mount", "type": "fixed", "parent": "guard", "child": "arm"}],
+    )
+    config = {
+        "suppressions": [
+            {
+                "code": "KFL515",
+                "selector": "guard",
+                "reason": "The simplified collision box covers the lower contact zone.",
+            }
+        ]
+    }
+    assert len(findings(model, "KFL515")) == 2
+    (finding,) = findings(model, "KFL515", config)
+    assert finding.pointer == "/bodies/arm"

@@ -2,17 +2,17 @@
 
 Each check yields ``(kind, key, message)`` and every message states the
 measured value and the threshold it was compared with. Nothing here reads
-mesh files or geometry origins: a mesh has no measurable bounds, so the checks
+mesh files: a mesh has no measurable bounds, so the checks
 that would need them skip it, and ``mesh_bounds_unavailable`` says so for each
 mesh instead of staying silent. Dimensions are measured in the link frame, in
 metres, as the exporters write them.
 """
 
 from collections.abc import Iterator, Mapping
-from math import isclose, pi
+from math import dist, isclose, pi
 
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.model.body import Geometry
+from kinforge.model.body import Geometry, geometry_placement
 
 Match = tuple[str, str, str]
 Options = Mapping[str, float]
@@ -20,6 +20,7 @@ Options = Mapping[str, float]
 DENSITY_OPTIONS: Options = {"min_density": 50.0, "max_density": 25000.0}
 EXTENT_OPTIONS: Options = {"max_extent_ratio": 1.5}
 DIMENSION_OPTIONS: Options = {"min_dimension": 0.001, "max_dimension": 50.0}
+OFFSET_OPTIONS: Options = {"max_center_offset": 0.1}
 _AXES = ("x", "y", "z")
 
 
@@ -134,6 +135,27 @@ def mismatched_visual_collision(
             )
 
 
+def visual_collision_offset(model: CompiledModel, options: Options) -> Iterator[Match]:
+    """Compare primitive centres using the exporters' body-frame placements."""
+    limit = options["max_center_offset"]
+    for key, body in model.bodies.items():
+        visual, collision = body.visual, body.collision
+        if visual is None or collision is None:
+            continue
+        if visual.type == "mesh" or collision.type == "mesh":
+            continue  # a mesh origin need not be its centre
+        visual_center, _ = geometry_placement(visual)
+        collision_center, _ = geometry_placement(collision)
+        offset = dist(visual_center, collision_center)
+        if offset > limit:
+            yield (
+                "bodies",
+                key,
+                f"Body {key!r} visual and collision centres are {offset * 1000:.4g} mm "
+                f"apart in the body frame, above the limit {limit:g} m",
+            )
+
+
 def implausible_dimension(model: CompiledModel, options: Options) -> Iterator[Match]:
     """A primitive extent below ``min_dimension`` or above ``max_dimension``, in m."""
     low, high = options["min_dimension"], options["max_dimension"]
@@ -174,8 +196,9 @@ def mesh_bounds_unavailable(model: CompiledModel) -> Iterator[Match]:
                 "bodies",
                 key,
                 f"Body {key!r} {' and '.join(roles)} mesh has no measurable bounds "
-                "(Kinforge does not read mesh files), so the density, extent and "
-                "dimension checks (KFL507, KFL510, KFL511) cannot run on it; "
+                "(Kinforge does not read mesh files), so the density, extent, "
+                "dimension and centre-offset checks (KFL507, KFL510, KFL511, KFL515) "
+                "cannot run on it; "
                 "its size and placement are unverified",
             )
 
