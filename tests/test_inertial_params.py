@@ -305,3 +305,112 @@ def test_every_component_schema_case_for_the_new_types_agrees():
     wrong = json.loads(json.dumps(BASE))
     wrong["parameters"]["mass"]["unit"] = "g"
     assert not validator.is_valid(wrong)
+
+
+# --- derived (`from`) against the hand-written expressions --------------------------------
+
+
+def written_out(component):
+    """The conveyor with every `from` replaced by the explicit expression formulas."""
+    import copy
+
+    out = copy.deepcopy(component)
+    frame = out["model"]["bodies"][0]
+    mass = frame["inertial"]["mass"]
+    length, width, height = P("length"), P("width"), P("height")
+
+    def sq(x):
+        return op("mul", x, x)
+
+    def box(a, b):
+        return op("mul", op("div", mass, 12), op("add", sq(a), sq(b)))
+
+    frame["inertial"] = {
+        "mass": mass,
+        "ixx": box(width, height),
+        "iyy": box(length, height),
+        "izz": box(length, width),
+    }
+    roller = out["repeats"][0]["bodies"][0]
+    m = roller["inertial"]["mass"]
+    long = op("sub", width, 0.04)
+    side = op(
+        "mul",
+        op("div", m, 12),
+        op("add", op("mul", 3, sq(P("roller_radius"))), sq(long)),
+    )
+    roller["inertial"] = {
+        "mass": m,
+        "pose": {"xyz": [0, 0, op("mul", 0.5, long)]},
+        "ixx": side,
+        "iyy": side,
+        "izz": op("mul", op("div", m, 2), sq(P("roller_radius"))),
+    }
+    return out
+
+
+def test_the_conveyor_derives_its_inertia_from_the_geometry(tmp_path):
+    model = build(cell(tmp_path))
+    for key in ("infeed/frame", "infeed/roller_0003", "outfeed/roller_0000"):
+        assert model.bodies[key].inertial.source == "computed:collision"
+
+
+@pytest.mark.parametrize(
+    "infeed",
+    [
+        {},
+        {"roller_radius": 0.07, "width": 0.9, "roller_count": 5},
+        {
+            "length": 9.0,
+            "height": 0.5,
+            "frame_density": 1200.0,
+            "roller_density": 900.0,
+        },
+    ],
+)
+def test_derived_inertia_equals_the_written_out_expressions(tmp_path, infeed):
+    derived_dir, written_dir = tmp_path / "derived", tmp_path / "written"
+    derived_dir.mkdir()
+    written_dir.mkdir()
+    derived = build(cell(derived_dir, infeed))
+    path = cell(written_dir, infeed)
+    part = path.parent / "parts" / "parametric_conveyor.component.json"
+    part.write_text(json.dumps(written_out(json.loads(part.read_text()))))
+    written = build(path)
+    assert set(derived.bodies) == set(written.bodies)
+    for key, body in derived.bodies.items():
+        a, b = body.inertial, written.bodies[key].inertial
+        assert b.source == "authored" and a.source == "computed:collision"
+        assert a.mass == pytest.approx(b.mass, rel=1e-12)
+        for field in ("ixx", "iyy", "izz", "ixy", "ixz", "iyz"):
+            assert getattr(a, field) == pytest.approx(
+                getattr(b, field), rel=1e-12, abs=1e-12
+            )
+        assert (a.com.xyz if a.com else (0, 0, 0)) == pytest.approx(
+            b.com.xyz if b.com else (0, 0, 0), abs=1e-12
+        )
+
+
+def test_a_derived_mass_still_follows_the_parameters_and_is_validated(tmp_path):
+    component = json.loads(
+        (ROOT / "examples/parts/parametric_conveyor.component.json").read_text()
+    )
+    component["repeats"][0]["bodies"][0]["inertial"]["mass"] = op(
+        "sub", P("roller_radius"), 1
+    )
+    # a length is not a mass: the dimension check names the position
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts/parametric_conveyor.component.json").write_text(
+        json.dumps(component)
+    )
+    data = json.loads(CELL.read_text())
+    path = tmp_path / "cell.json"
+    path.write_text(json.dumps(data))
+    found = failures_of(path)
+    assert found[0][0] == "KF216" and "takes a mass" in found[0][2]
+
+
+def failures_of(path):
+    with pytest.raises(KinforgeError) as caught:
+        build(path)
+    return [(d.code, d.pointer, d.message) for d in caught.value.diagnostics]

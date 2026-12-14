@@ -145,8 +145,16 @@ affine references above work unchanged and may appear anywhere inside an express
 ### Parametric mass and inertia
 
 A component's `inertial` (and a body's `mass`) may use parameters and expressions, so the
-mass properties follow the geometry. The roller of the conveyor example is a cylinder of
-radius `r` and length `L` whose axis is the link's +Z (the geometry rule), so:
+mass properties follow the geometry. Two ways, which give the same numbers:
+
+- **Derived (`from`), the usual way.** `{"mass": <expression>, "from": "collision"}` asks
+  for the tensor of a uniform solid with the geometry's shape. The mass is an expression
+  over the parameters (`roller_density * pi * r * r * L`); the tensor, and the centre of
+  mass and its axes, come from the geometry, which already follows the parameters. This is
+  what the conveyor example uses for its frame (a box) and its rollers (cylinders).
+- **Written out.** When the geometry is not a primitive, or the body is not a uniform
+  solid, write the tensor with expressions. For the roller (a cylinder of radius `r` and
+  length `L`, axis +Z, the geometry rule):
 
 | Field | Expression |
 | --- | --- |
@@ -155,12 +163,12 @@ radius `r` and length `L` whose axis is the link's +Z (the geometry rule), so:
 | `ixx`, `iyy` | `mass / 12 * (3 * r * r + L * L)` |
 | `izz` | `mass * r * r / 2` |
 
-and the frame is a box with the same derivation. The densities are parameters (`kg/m^3`,
-with bounds); the tensor is checked after binding, so an impossible one (the triangle
-inequality) or a non-positive mass is a located `KF103` at the field with the parameter
-pointers as related locations. Deriving the whole tensor from the geometry by name
-(`from`) will replace the hand-written formulas once it lands (#173); the expressions
-stay the escape hatch.
+`tests/test_inertial_params.py` builds the conveyor both ways and requires equal mass,
+tensor and centre of mass to 1e-12 for three parameter sets. The densities are parameters
+(`kg/m^3`, with bounds). A written tensor is checked after binding, so an impossible one
+(the triangle inequality) or a non-positive mass is a located `KF103` at the field with the
+parameter pointers as related locations; a derived tensor reports `KF312` where the geometry
+cannot be derived from (a mesh, a scaled primitive).
 
 ## Referencing components from a 1.1 document
 

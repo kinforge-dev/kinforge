@@ -130,4 +130,4 @@ The pitch is derived, with the closed expression layer: `pitch = (length - 2 * e
 one roller diameter (`pitch >= 2 * roller_radius`) is a constraint error (`KF218`) that
 prints the bound values. The masses follow the geometry: a roller weighs
 `roller_density * pi * roller_radius^2 * (width - 0.04)` and the frame `frame_density * length * width * height`,
-with box and cylinder inertia tensors derived from the same parameters (5.63 kg per default roller). See [the design record](../docs/design/components.md#expressions-and-constraints).
+with box and cylinder inertia tensors derived from the geometry (`"from": "collision"`, 5.63 kg per default roller). See [the design record](../docs/design/components.md#expressions-and-constraints).
