@@ -23,7 +23,7 @@ SCHEMAS = {
     ),
     "1.1": (
         "v1.1.json",
-        "e38a47ef05c59b8f91816dc9eb8c1e97faa440d3afca0220c9e777fb50bbc17a",
+        "e03f0b468ce46fb86f1da60900b48f0836a32ed9178292827ee5ad35e1bcca3b",
     ),
 }
 

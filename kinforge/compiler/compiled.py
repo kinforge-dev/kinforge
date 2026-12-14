@@ -54,6 +54,9 @@ class CompiledInstance:
     # pointer and the index of this copy.
     source: Optional[str] = None
     repeat_index: Optional[int] = None
+    # Qualified key of the parent port (a frame or body) this instance is mated to;
+    # its pose was computed from that port at the initial state.
+    attached_to: Optional[str] = None
 
     def __post_init__(self) -> None:
         if self.parameters is not None:

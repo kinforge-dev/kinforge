@@ -395,6 +395,14 @@ def _compare_repeat(c: _Compare, b: Any, h: Any) -> None:
         )
 
 
+def _compare_attach(c: _Compare, b: Any, h: Any) -> None:
+    c.value(
+        ("attach", "parent"), getattr(b, "parent", None), getattr(h, "parent", None)
+    )
+    c.value(("attach", "port"), getattr(b, "port", None), getattr(h, "port", None))
+    c.pose(("attach", "mate"), getattr(b, "mate", None), getattr(h, "mate", None))
+
+
 def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.value(("assembly",), b.assembly, h.assembly)
     c.value(
@@ -404,6 +412,7 @@ def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.value(("namespace",), b.namespace, h.namespace)
     c.pose(("pose",), b.pose, h.pose)
     _compare_repeat(c, getattr(b, "repeat", None), getattr(h, "repeat", None))
+    _compare_attach(c, getattr(b, "attach", None), getattr(h, "attach", None))
     before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
     after = dict(getattr(h, "initial_joints", {}))
     assert c.base is not None and c.head is not None
