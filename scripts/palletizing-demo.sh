@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # The palletizing cell demo: a baseline, a deliberate regression and its repair.
 #
-# Needs an installed `kinforge` and `python` on PATH. It copies examples/palletizing_cell
-# into a fresh directory whose name contains a space, then builds all three cells, runs their
-# test suites, prints the semantic change from the baseline to the regression and from the
-# regression to the repair, and locks and rebuilds the baseline. Every exit status, number
-# and diagnostic is asserted, not only printed. Set DEMO_DIR to keep the files.
+# Needs an installed `kinforge`, `python` and `git` on PATH, and runs from a checkout (it uses
+# scripts/model_review.py). It copies examples/palletizing_cell into a fresh directory whose
+# name contains a space, then builds all three cells, runs their test suites, prints the
+# semantic change from the baseline to the regression and from the regression to the repair,
+# summarizes each edit the way the pull request job does (scripts/model_review.py on a
+# scratch git repository), and locks and rebuilds the baseline. Every exit status, number and
+# diagnostic is asserted, not only printed. Set DEMO_DIR to keep the files.
 set -euo pipefail
 unset PYTHONPATH PYTHONHOME
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -94,6 +96,45 @@ PY
 
 step "diff: the regression against the repair moves the outfeed back 55 mm"
 expect 4 kinforge diff cell_bad.json cell_fixed.json --units mm | head -3
+
+step "model review: the pull request summary of each edit (scripts/model_review.py on a scratch git repository)"
+review="$here/model_review.py"
+command -v git >/dev/null || { echo "FAIL: the model review step needs git on PATH" >&2; exit 1; }
+test -f "$review" || { echo "FAIL: $review not found (run the demo from a checkout)" >&2; exit 1; }
+repo="$work/review repo"
+mkdir -p "$repo/cell"
+cp -R parts "$repo/cell/parts"
+git -C "$repo" init -q
+commit() {
+    cp "$1" "$repo/cell/cell.json"
+    git -C "$repo" add -A
+    git -C "$repo" -c user.name=demo -c user.email=demo@example.invalid commit -q -m "$2"
+}
+commit cell.json "the baseline cell"
+commit cell_bad.json "slide the outfeed 120 mm"
+commit cell_fixed.json "repair the clearance"
+expect 0 python "$review" HEAD~2 HEAD~1 review-bad --repo "$repo"
+expect 0 python "$review" HEAD~1 HEAD review-fixed --repo "$repo"
+head -17 review-bad/summary.md
+python -I - <<'PY'
+import json
+
+for name, before, after in (
+    ("review-bad", "0 -\\> -0.12 m", None),
+    ("review-fixed", "-0.12 -\\> -0.065 m", None),
+):
+    summary = open(f"{name}/summary.md").read()
+    assert "1 model file(s) changed, 0 failing." in summary, summary[:200]
+    assert "### cell/cell.json (modified, ok)" in summary
+    row = f"| instance | outfeed | change | attach/mate/xyz/1 | {before} | /instances/3/attach/mate/xyz/1 |"
+    assert row in summary, row
+    data = json.load(open(f"{name}/review.json"))
+    (file,) = data["files"]
+    assert file["path"] == "cell/cell.json" and file["ok"] is True, file
+    moved = {i["instance"] for i in file["report"]["impact"]["impacts"] if i["status"] == "moved"}
+    assert moved == {"outfeed"}, moved
+print("the summaries name the outfeed and /instances/3/attach/mate/xyz/1")
+PY
 
 step "lock and frozen build: the baseline's components are pinned"
 expect 0 kinforge lock cell.json

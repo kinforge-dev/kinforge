@@ -27,7 +27,10 @@ def tool_dir(tmp_path: Path, broken: str | None = None) -> Path:
             f'{env}{python} -m kinforge.cli "$@"; status=$?\n'
             f'if [ "$1" = {broken} ]; then exit 0; fi\nexit $status'
         )
-    for name, text in (("kinforge", body), ("python", f'exec {python} "$@"')):
+    for name, text in (
+        ("kinforge", body),
+        ("python", f'exec {env}{python} "$@"'),
+    ):
         path = folder / name
         path.write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
@@ -59,6 +62,8 @@ def test_the_demo_passes_in_a_directory_with_a_space(tmp_path):
     )
     assert "attach/mate/xyz/1: 0 -> -120 mm" in out
     assert "attach/mate/xyz/1: -120 -> -65 mm" in out
+    assert "### cell/cell.json (modified, ok)" in out
+    assert "the summaries name the outfeed and /instances/3/attach/mate/xyz/1" in out
     assert "palletizing demo passed" in out
     assert not list(tmp_path.glob("tmp*/cell workspace"))  # cleaned up
 

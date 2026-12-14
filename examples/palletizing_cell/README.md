@@ -93,7 +93,7 @@ the placements to edit (`/instances/6` and `/instances/3`) and the smallest repa
 
 ## The demo: a regression caught, located and repaired
 
-`scripts/palletizing-demo.sh` (it needs only an installed `kinforge`) copies this folder
+`scripts/palletizing-demo.sh` (it needs an installed `kinforge` and `git`, and runs from a checkout because step 5 uses `scripts/model_review.py`) copies this folder
 into a directory with a space in its name, runs everything below and asserts every exit
 status, number and diagnostic code, not only the output. The excerpts here are its real
 output.
@@ -154,7 +154,37 @@ PASS — 5 tests, 5 passed, 0 failed, 0 errors, 0 skipped        (exit 0)
 Every transform of both arms is identical in all three variants (`forward_kinematics` in
 `tests/test_palletizing_demo.py`), so the repair did not trade one problem for another.
 
-**5. Pin the parts.** `kinforge lock cell.json` writes `cell.lock.json` with the digests of
+**5. The pull request summary.** The CI job (`scripts/model_review.py`, #46) turns the same edit
+into the Markdown a reviewer sees on a pull request. The demo reproduces it on a scratch git
+repository holding the three cells as consecutive commits, and asserts that the summary names the
+edited placement and its pointer for both the regression and the repair:
+
+```text
+$ python scripts/model_review.py HEAD~2 HEAD~1 review-bad --repo "review repo"      (exit 0)
+## Kinforge model review
+
+1 model file(s) changed, 0 failing.
+
+### cell/cell.json (modified, ok)
+
+#### Kinforge diff
+
+1 direct change(s), 16 derived (lengths in m).
+
+##### Direct changes
+
+| Kind | Identity | Op | Field | Before -> after | Pointer |
+| --- | --- | --- | --- | --- | --- |
+| instance | outfeed | change | attach/mate/xyz/1 | 0 -\> -0.12 m | /instances/3/attach/mate/xyz/1 |
+
+##### Derived motion: outfeed
+...
+```
+
+The summary is information, not failure: a valid change exits 0 (the failing clearance is the
+job of `kinforge test`, step 3).
+
+**6. Pin the parts.** `kinforge lock cell.json` writes `cell.lock.json` with the digests of
 the five component files, and `kinforge build cell.json --out cell.sdf --frozen` refuses to
 build if any of them changed ([the lock format](../../docs/lock.md)).
 
