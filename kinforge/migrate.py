@@ -15,8 +15,8 @@ from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.loader import (
     DocumentAny,
     _decode,
-    _object_from_text,
     _read_bytes,
+    object_from_text,
     parse_object,
 )
 from kinforge.parser.models_v0 import DocumentV0
@@ -191,7 +191,7 @@ def migrate_text(
     be patched in place, the migrated object is written with two-space indentation
     instead. ``source`` names the text in diagnostics.
     """
-    data = _object_from_text(text, source, limits)
+    data = object_from_text(text, source, limits)
     result, changes = migrate(data, target, base_dir=base_dir)
     patched = patch_version(text, result["version"])
     if patched is None:
