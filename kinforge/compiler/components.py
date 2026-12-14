@@ -21,8 +21,9 @@ from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body
 from kinforge.model.frame import Frame
 from kinforge.model.inertia import Inertial
-from kinforge.model.joint import Joint
+from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.numeric import check_state
+from kinforge.model.pose import Pose
 from kinforge.parser import models_v0
 from kinforge.parser.components import LoadedComponent, ParameterDef, file_pointer
 from kinforge.parser.components import substitute as substitute_model
@@ -57,6 +58,21 @@ class BoundComponent:
         return {name: b.value for name, b in self.bindings.items()}
 
 
+def geometry_origins(bodies: Any) -> Dict[str, Dict[str, Pose]]:
+    """Each body's visual and collision ``origin``, for bodies that have one."""
+    found: Dict[str, Dict[str, Pose]] = {}
+    for body in bodies:
+        for role in ("visual", "collision"):
+            geometry = getattr(body, role)
+            origin = getattr(geometry, "origin", None)
+            if origin is not None:
+                found.setdefault(body.name, {})[role] = Pose(
+                    xyz=tuple(origin.xyz) if origin.xyz is not None else None,
+                    rpy=tuple(origin.rpy) if origin.rpy is not None else None,
+                )
+    return found
+
+
 @dataclass
 class LoweredComponent:
     """One placement's templates, ready for the assembly instantiation."""
@@ -70,6 +86,8 @@ class LoweredComponent:
     sources: Dict[str, str]
     values: Dict[str, Value]
     ports: Dict[str, str]
+    # body -> "visual" or "collision" -> the geometry's own origin (schema 1.1)
+    origins: Dict[str, Dict[str, Pose]] = field(default_factory=dict)
     # "<kind>/<name>" of a generated member -> (template pointer, repeat index)
     provenance: Dict[str, tuple[str, int]] = field(default_factory=dict)
 
@@ -267,6 +285,12 @@ def lower_component(
     v0_model = model.model_dump()
     for body in v0_model["bodies"]:
         body.pop("inertial", None)
+        for role in ("visual", "collision"):
+            if body.get(role):
+                body[role].pop("origin", None)
+    for joint in v0_model["joints"]:
+        for name in ("effort", "velocity"):
+            (joint.get("limits") or {}).pop(name, None)
     mini_data: dict[str, Any] = {
         "version": "0.1",
         "model": v0_model,
@@ -321,16 +345,32 @@ def lower_component(
                     ),
                 )
             )
+    joint_templates = _build_joint_templates(mini.model.joints)
+    for joint in model.joints:  # schema 1.1 effort and velocity limits
+        limits = joint.limits
+        if limits is not None and (
+            limits.effort is not None or limits.velocity is not None
+        ):
+            template = joint_templates[joint.name]
+            joint_templates[joint.name] = replace(
+                template,
+                limits=replace(
+                    template.limits or JointLimits(),
+                    effort=limits.effort,
+                    velocity=limits.velocity,
+                ),
+            )
     return LoweredComponent(
         comp.key,
         assembly,
         _build_body_templates(mini.model.bodies),
-        _build_joint_templates(mini.model.joints),
+        joint_templates,
         _build_frame_templates(mini.model.frames),
         inertials,
         sources,
         values,
         dict(definition.ports),
+        geometry_origins(model.bodies),
         {
             key: (file_pointer(relpath, ptr), index)
             for key, (ptr, index) in expansion.provenance.items()

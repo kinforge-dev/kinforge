@@ -3,7 +3,7 @@
 import re
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from io import BytesIO
 from os import PathLike
@@ -158,34 +158,24 @@ def _vector(node: _Node, name: str, *, required: bool = False) -> Vec3 | None:
     return x, y, z
 
 
-def _consume_rule_origin(appearance: _Node, geom: Geometry | None) -> None:
-    """Accept a geometry ``<origin>`` that is Kinforge's own placement rule.
+def _placement(appearance: _Node, geom: Geometry) -> Pose | None:
+    """The geometry's own ``<origin>``, unless it is exactly Kinforge's rule.
 
-    The exporters write the offset of a cylinder (centre ``length / 2`` up the
-    link's +Z). Reading it back loses nothing, so it is not a coverage gap. Any
-    other origin cannot be represented and is still reported.
+    The rule (a cylinder centred ``length / 2`` up the link's +Z, everything
+    else centred) is what a geometry with no origin gets, so an origin that
+    equals it loses nothing and is not stored. URDF centres every primitive,
+    so a cylinder with no ``<origin>`` is stored with an identity origin.
     """
-    origin = appearance.element.find("origin")
-    if origin is None or geom is None:
-        return
-    offset = geometry_origin(geom) or (0.0, 0.0, 0.0)
-    try:
-        xyz = tuple(float(v) for v in origin.get("xyz", "0 0 0").split())
-        rpy = tuple(float(v) for v in origin.get("rpy", "0 0 0").split())
-    except ValueError:
-        return
-    if (
-        len(xyz) == 3
-        and len(rpy) == 3
-        and all(
-            abs(a - b) <= 1e-9
-            for a, b in zip((*xyz, *rpy), (*offset, 0, 0, 0), strict=True)
-        )
-    ):
-        node = appearance.child("origin")
-        if node is not None:
-            node.attr("xyz")
-            node.attr("rpy")
+    node = appearance.child("origin")
+    if node is None:
+        return Pose(xyz=(0.0, 0.0, 0.0)) if geom.type == "cylinder" else None
+    xyz = _vector(node, "xyz")
+    rpy = _vector(node, "rpy")
+    wanted = geometry_origin(geom) or (0.0, 0.0, 0.0)
+    given = (*(xyz or (0.0, 0.0, 0.0)), *(rpy or (0.0, 0.0, 0.0)))
+    if all(abs(a - b) <= 1e-9 for a, b in zip(given, (*wanted, 0, 0, 0), strict=True)):
+        return None
+    return Pose(xyz, rpy)
 
 
 def _geometry(link: _Node, role: str) -> Geometry | None:
@@ -193,8 +183,9 @@ def _geometry(link: _Node, role: str) -> Geometry | None:
     if appearance is None:
         return None
     geom = _shape(appearance)
-    _consume_rule_origin(appearance, geom)
-    return geom
+    if geom is None:
+        return None
+    return replace(geom, origin=_placement(appearance, geom))
 
 
 def _shape(appearance: _Node) -> Geometry | None:
@@ -303,7 +294,12 @@ def _joint(
     if source_type in ("revolute", "prismatic"):
         limit = node.child("limit")
         if limit is not None:
-            limits = JointLimits(_number(limit, "lower"), _number(limit, "upper"))
+            limits = JointLimits(
+                _number(limit, "lower"),
+                _number(limit, "upper"),
+                _number(limit, "effort"),
+                _number(limit, "velocity"),
+            )
     return Joint(name, joint_type, parent, child, pose, axis, limits)
 
 
