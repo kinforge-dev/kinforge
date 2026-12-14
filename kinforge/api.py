@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from logging import getLogger
 from os import PathLike
+from os.path import relpath
 from pathlib import Path
 from typing import Any, Literal, overload
 
+from kinforge.assets import bundle_assets, resolve_assets
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import compile_v0
 from kinforge.compiler.compiler_v1 import compile_v1
@@ -17,6 +20,7 @@ from kinforge.errors import (
     ExportError,
     KinforgeError,
     SchemaValidationError,
+    render_text,
 )
 from kinforge.exporters.artifacts import state_bytes, write_artifacts
 from kinforge.exporters.capabilities import preflight, violations
@@ -24,6 +28,7 @@ from kinforge.exporters.sdf import external_base_for, render_sdf
 from kinforge.exporters.urdf import _in_scope as _urdf_in_scope
 from kinforge.exporters.urdf import render_urdf, select_robot
 from kinforge.limits import DEFAULT_LIMITS, Limits
+from kinforge.model.body import Geometry
 from kinforge.parser.loader import (
     DocumentAny,
     check_object,
@@ -35,6 +40,8 @@ from kinforge.parser.loader import (
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.parser.models_v1 import DocumentV1
 from kinforge.parser.models_v1_1 import DocumentV11
+
+logger = getLogger(__name__)
 
 __all__ = [
     "BuildResult",
@@ -217,6 +224,28 @@ def _model(
     return compile(load(source, base_dir=base_dir, limits=limits), limits=limits)
 
 
+def _rewrite_meshes(model: CompiledModel, rewrites: Mapping[str, str]) -> CompiledModel:
+    def rewritten(geometry: Geometry | None) -> Geometry | None:
+        if (
+            geometry is not None
+            and geometry.type == "mesh"
+            and geometry.uri is not None
+            and geometry.uri in rewrites
+        ):
+            return replace(geometry, uri=rewrites[geometry.uri])
+        return geometry
+
+    return replace(
+        model,
+        bodies={
+            name: replace(
+                body, visual=rewritten(body.visual), collision=rewritten(body.collision)
+            )
+            for name, body in model.bodies.items()
+        },
+    )
+
+
 def build(
     source: Source | DocumentAny | CompiledModel,
     out: str | PathLike[str] | None = None,
@@ -229,6 +258,8 @@ def build(
     strict: bool = False,
     allow: Iterable[str] = (),
     limits: Limits = DEFAULT_LIMITS,
+    bundle: str | PathLike[str] | None = None,
+    packages: Mapping[str, Path] | None = None,
 ) -> BuildResult:
     """Build SDF or URDF and return a ``BuildResult``; write files when ``out`` is given.
 
@@ -243,6 +274,9 @@ def build(
     capability findings include one that ``allow`` (feature names, see
     ``kinforge check``) does not cover. ``instance`` selects the robot a URDF
     holds and is an error for SDF. ``limits`` is passed to loading and compiling.
+    For file inputs with an output path, mesh findings warn unless strict.
+    ``packages`` maps package names to explicit roots. ``bundle`` stages local
+    meshes and a manifest with the XML and requires both input and output paths.
     """
     # Load and compile first, so a bad source is reported before a bad format,
     # as it always was.
@@ -266,7 +300,34 @@ def build(
         if world_name is not None:
             raise TypeError("world_name is only supported for SDF")
         selection = select_robot(model, instance)
-    findings = preflight(model, chosen)  # type: ignore[arg-type]
+    source_path = Path(source) if isinstance(source, (str, PathLike)) else None
+    if bundle is not None and (source_path is None or output is None):
+        raise ExportError("Bundling requires input and output paths")
+    artifacts: dict[Path, bytes] = {}
+    render_model = model
+    if source_path is not None and output is not None:
+        records, diagnostics = resolve_assets(model, source_path, packages=packages)
+        if strict and diagnostics:
+            raise ExportError(diagnostics=diagnostics)
+        if bundle is not None:
+            invalid = tuple(
+                item for item in diagnostics if item.code in ("KF106", "KF107", "KF108")
+            )
+            if invalid:
+                raise ExportError(diagnostics=invalid)
+            bundle_path = Path(bundle)
+            paths = bundle_assets(records, bundle_path, artifacts=artifacts)
+            rewrites = {
+                uri: Path(
+                    relpath((bundle_path / path).resolve(), output.parent.resolve())
+                ).as_posix()
+                for uri, path in paths.items()
+            }
+            if rewrites:
+                render_model = _rewrite_meshes(model, rewrites)
+        for diagnostic in diagnostics:
+            logger.warning("%s", render_text(replace(diagnostic, severity="warning")))
+    findings = preflight(render_model, chosen)  # type: ignore[arg-type]
     if selection is not None:
         findings = _urdf_in_scope(findings, model, selection)
     if strict:
@@ -277,10 +338,10 @@ def build(
         base = ""
         if output is not None and isinstance(source, (str, PathLike)):
             base = external_base_for(Path(source), output)
-        xml = render_sdf(model, world_name=world_name, external_base=base)
+        xml = render_sdf(render_model, world_name=world_name, external_base=base)
     else:
         name = robot_name or (output.stem if output is not None else "robot")
-        xml = render_urdf(model, robot_name=name, instance=selection.instance)
+        xml = render_urdf(render_model, robot_name=name, instance=selection.instance)
     chosen_instance = selection.instance if selection is not None else None
     states = {
         name: state_bytes(inst.initial_joints)
@@ -296,6 +357,11 @@ def build(
         model,
     )
     if output is not None:
-        guard = Path(source) if isinstance(source, (str, PathLike)) else None
-        write_artifacts(result.files(output), source=guard)
+        outputs = result.files(output)
+        if artifacts.keys() & outputs.keys():
+            raise ExportError("Build output conflicts with a bundled asset or manifest")
+        artifacts.update(outputs)
+        write_artifacts(
+            artifacts, source=source_path, multiple_directories=bundle is not None
+        )
     return result
