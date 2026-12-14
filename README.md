@@ -131,6 +131,40 @@ error KF404 ...   error KF402 ...   error KF403 ...   warning KF405 ...
 
 `build` writes the SDF world (two isolated `<model>` entries, `left_arm` and `right`) and one `<stem>.<instance>.joint_states.json` sidecar per arm with its default `shoulder` angle in radians. How long the sequence takes, measured, is in [docs/quickstart-timing.md](https://github.com/kinforge-dev/kinforge/blob/master/docs/quickstart-timing.md).
 
+## Compare two URDF revisions
+
+`kinforge diff` also compares native URDF files, by link and joint name, without a
+Kinforge migration. Take the previous revision from Git and compare:
+
+```bash
+git show HEAD~1:robot.urdf > /tmp/base.urdf
+kinforge diff /tmp/base.urdf robot.urdf
+```
+
+A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
+its unit, and a changed joint origin lists the links it moves. URDF content that
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<dynamics>`, and so
+on) is listed as coverage: when either file has some and no change matched, the
+exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
+changes were found. Add `--allow-partial` for files with `continuous` joints.
+
+## Compare two URDF revisions
+
+`kinforge diff` also compares native URDF files, by link and joint name, without a
+Kinforge migration. Take the previous revision from Git and compare:
+
+```bash
+git show HEAD~1:robot.urdf > /tmp/base.urdf
+kinforge diff /tmp/base.urdf robot.urdf
+```
+
+A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
+its unit, and a changed joint origin lists the links it moves. URDF content that
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<mimic>`, and so
+on) is listed as coverage: when either file has some and no change matched, the
+exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
+changes were found. Add `--allow-partial` for files with `continuous` joints.
+
 ## Command line
 
 Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to print full tracebacks on internal errors. Results are written to stdout; progress and error messages go to stderr.
@@ -141,7 +175,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--allow-partial] [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; `INPUT` may be a pre-expanded `.urdf` file (see [URDF import](https://github.com/kinforge-dev/kinforge/blob/master/docs/urdf-import.md); `--allow-partial` imports joints outside the subset with a warning); names may be local (an ambiguous one is KF207) and `json` prints only the report |
-| `kinforge diff` | `BASE HEAD [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on` |
+| `kinforge diff` | `BASE HEAD [--from {json,urdf}] [--allow-partial] [--out PATH] [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on`; for two `.urdf` files it compares links and joints by name and exits 7 when nothing matched but an input was only partly read |
 | `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](https://github.com/kinforge-dev/kinforge/blob/master/docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
 | `kinforge example` | `[NAME] [--out DIR] [--force]` | List the packaged example models, or copy one (default folder `.`) so that a Python-only install can try `validate` and `inspect` without a clone; refuses to overwrite unless `--force` is given |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
@@ -162,6 +196,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | 4 | `diff` found changes that match `--fail-on` (default `any`) |
 | 5 | `test`: an assertion failed (an input error is 1) |
 | 6 | `test`: no test was collected (unless `--allow-empty`) |
+| 7 | `diff` of URDF files: nothing matched, but a side had content outside the compared subset, so "no change" is unproven |
 
 `diff` lists direct authored edits first, then the bodies and frames they move,
 grouped by instance. A malformed `BASE` or `HEAD` exits 1 with the diagnostics
