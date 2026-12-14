@@ -752,7 +752,13 @@ def _add_migrate(sub) -> None:
         "migrate", help="Migrate a JSON model to schema 1.0", parents=[_common()]
     )
     m.add_argument("input", metavar="FILE", help="Input JSON file")
-    m.add_argument("--to", default="1.0", help="Target schema version (default: 1.0)")
+    m.add_argument(
+        "--to",
+        default=None,
+        help="Target schema version. Default: 1.0, and a file already at 1.0 or "
+        "newer is left alone ('nothing to migrate', exit 0). Naming the version "
+        "the file already has is refused (KF116)",
+    )
     destination = m.add_mutually_exclusive_group()
     destination.add_argument("--out", metavar="OUT", help="Write to a separate file")
     destination.add_argument(
@@ -776,11 +782,24 @@ def _run_migrate(args) -> int:
     import json
     from dataclasses import asdict
 
-    from kinforge.migrate import migrate_file
+    from kinforge.migrate import DEFAULT_TARGET, migrate_file
 
     source = Path(args.input)
     try:
-        payload, changes = migrate_file(source, args.to)
+        if args.to is None:
+            document = api.load(source)  # validates the source either way
+            if document.version != "0.1":
+                api.compile(document)
+                if args.format == "json":
+                    print("[]", file=sys.stderr)
+                else:
+                    print(
+                        f"Nothing to migrate: {source} is already at schema "
+                        f"version {document.version}.",
+                        file=sys.stderr,
+                    )
+                return EXIT_OK
+        payload, changes = migrate_file(source, args.to or DEFAULT_TARGET)
         if not args.check:
             data = payload.encode("utf-8")
             if args.in_place:

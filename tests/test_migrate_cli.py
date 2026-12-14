@@ -87,17 +87,6 @@ def test_check_skips_all_writes(source: Path, write_mode: tuple[str, ...]) -> No
     assert not destination.exists()
 
 
-def test_check_refuses_a_document_that_is_already_current(source: Path) -> None:
-    source.write_text(_expected(source), encoding="utf-8")
-    original = source.read_bytes()
-    result = _run(source, "--check", "--format", "json")
-    assert result.returncode == 1
-    assert result.stdout == ""
-    (diagnostic,) = json.loads(result.stderr)
-    assert diagnostic["code"] == "KF116"
-    assert source.read_bytes() == original
-
-
 @pytest.mark.parametrize("in_place", [False, True])
 def test_write_mode(source: Path, in_place: bool) -> None:
     original = source.read_bytes()
@@ -110,23 +99,6 @@ def test_write_mode(source: Path, in_place: bool) -> None:
     assert json.loads(result.stderr) == REPORT
     assert destination.read_bytes() == expected
     assert source.read_bytes() == (expected if in_place else original)
-
-
-@pytest.mark.parametrize("mode", [(), ("--in-place",), ("--check",)])
-def test_a_same_version_request_is_refused_with_a_clear_message(
-    source: Path, mode: tuple[str, ...]
-) -> None:
-    raw = json.loads(source.read_text(encoding="utf-8"))
-    raw["version"] = "1.0"
-    original = json.dumps(raw).encode("utf-8")
-    source.write_bytes(original)
-    result = _run(source, *mode)
-    assert result.returncode == 1
-    assert result.stdout == ""
-    assert "KF116" in result.stderr
-    assert "already at schema version '1.0'" in result.stderr
-    assert "nothing to migrate" in result.stderr
-    assert source.read_bytes() == original
 
 
 @pytest.mark.parametrize("alias", ["same", "hardlink", "symlink"])
@@ -233,3 +205,78 @@ def test_only_the_top_level_version_is_rewritten(tmp_path: Path) -> None:
     assert patch_version('{"a": 1}', "1.0") is None  # no version
     assert patch_version("[1]", "1.0") is None  # not an object
     assert patch_version('{"a": ', "1.0") is None  # cut off
+
+
+# --- up to date: a no-op that says so; an explicit same-version request: refused ----
+
+
+def _current(source: Path, version: str) -> bytes:
+    """Rewrite the fixture at ``version`` (1.0 or 1.1) and return its bytes."""
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    raw["version"] = version
+    data = json.dumps(raw).encode("utf-8")
+    source.write_bytes(data)
+    return data
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.1"])
+@pytest.mark.parametrize("mode", [("--check",), (), ("--in-place",)])
+def test_a_file_that_is_already_current_is_left_alone_and_exits_0(
+    source: Path, version: str, mode: tuple[str, ...]
+) -> None:
+    """Projects run ``--check`` in CI to confirm their files are current."""
+    original = _current(source, version)
+    result = _run(source, *mode)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    assert (
+        f"Nothing to migrate: {source} is already at schema version {version}."
+        in result.stderr
+    )
+    assert source.read_bytes() == original
+
+
+def test_nothing_to_migrate_in_json_is_an_empty_report_and_writes_no_output(
+    source: Path,
+) -> None:
+    original = _current(source, "1.1")
+    destination = source.with_name("output.json")
+    result = _run(source, "--out", str(destination), "--format", "json")
+    assert result.returncode == 0 and result.stdout == ""
+    assert json.loads(result.stderr) == []
+    assert not destination.exists()
+    assert source.read_bytes() == original
+
+
+def test_a_current_file_that_does_not_compile_is_still_reported(source: Path) -> None:
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    raw["version"] = "1.0"
+    raw["model"]["joints"][0]["parent"] = "missing"
+    source.write_text(json.dumps(raw), encoding="utf-8")
+    result = _run(source, "--check", "--format", "json")
+    assert result.returncode == 1
+    assert json.loads(result.stderr)[0]["code"] == "KF201"
+
+
+@pytest.mark.parametrize("mode", [(), ("--in-place",), ("--check",)])
+def test_naming_the_version_the_file_already_has_is_refused(
+    source: Path, mode: tuple[str, ...]
+) -> None:
+    original = _current(source, "1.0")
+    result = _run(source, "--to", "1.0", *mode)
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "KF116" in result.stderr
+    assert "already at schema version '1.0'" in result.stderr
+    assert "nothing to migrate" in result.stderr
+    assert source.read_bytes() == original
+
+
+def test_an_older_file_still_needs_migration_by_default_and_check_says_so(
+    source: Path,
+) -> None:
+    original = source.read_bytes()  # version 0.1
+    result = _run(source, "--check")
+    assert result.returncode == 1
+    assert "'0.1'" in result.stderr and "'1.0'" in result.stderr
+    assert source.read_bytes() == original

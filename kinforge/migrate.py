@@ -22,7 +22,10 @@ from kinforge.parser.loader import (
 from kinforge.parser.models_v0 import DocumentV0
 from kinforge.review.diff import compare_documents
 
+DEFAULT_TARGET = "1.0"
+
 __all__ = [
+    "DEFAULT_TARGET",
     "MigrationChange",
     "migrate",
     "migrate_file",

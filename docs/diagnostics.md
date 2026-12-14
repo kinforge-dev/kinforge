@@ -46,7 +46,7 @@ pointers in tooling because human messages and remedies can change.
 | KF113 | `kinforge forge`: the mesh is not a closed solid (open, non-manifold, zero volume or an integrated inertia that is not physical), so its bounding box stands in for it in the mass properties (warning) |
 | KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
 | KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
-| KF116 | `kinforge migrate`: the request names the schema version the document already has, so there is nothing to migrate |
+| KF116 | A migration was requested to the schema version the document already has (an explicit `kinforge migrate --to`, or the Python target), so there is nothing to migrate |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
