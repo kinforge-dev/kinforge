@@ -62,6 +62,8 @@ example, `"states": {"parked": {"mode": "zero", "overrides": {"right":
 | `frame_orientation` | Body or frame name. Supply expected `[roll, pitch, yaw]` and a tolerance for the smallest relative rotation angle. |
 | `mass_total` | An object with one or both of `bodies` and `instances` lists. Supply an inclusive `{"lower": ..., "upper": ...}` range and an optional tolerance in kilograms. Each selected body counts once. |
 | `clearance` | An object with two non-empty lists of placements, `a` and `b`, that share no instance. `expected` is the smallest allowed gap in metres and `tolerance` an optional slack. The gap is the exact narrow-phase distance between the collision (else visual) primitives of the two groups at the named state; touching is a gap of zero. See below. |
+| `min_clearance` | An optional `subject` with `instances` (placements to watch; empty or absent: every placement) and `allowed_pairs` (`{"a": body, "b": body, "reason": text}`, the reason mandatory). `expected` is the smallest allowed gap in metres and `tolerance` an optional slack. Every pair of collision (else visual) primitives with a body in the selected placements is measured, except jointed neighbours, rigid groups and the allowed pairs. See below. |
+| `collision_free` | The same `subject`; no `expected` (it is zero). Fails when a pair penetrates; touching is free. |
 | `joint_limits` | Joint name. Supply both expected bounds and optionally a `comparison` of `"contains"` (default) or `"equal"`. Tolerance defaults to zero and uses radians for revolute joints and metres for prismatic joints. Both authored bounds must exist. |
 | `joint_state_source` | Joint name. The expected source is `"initial_joints"`. |
 
@@ -87,6 +89,30 @@ geometry in either group makes an otherwise passing result `unknown` (it lists t
 a missing mass does for `mass_total`. Pairs of one rigid group, jointed neighbours and an
 instance's own links are never compared (the groups must differ). The answer describes the
 named configuration only, not the motion between configurations.
+
+### Whole-scene clearance
+
+`min_clearance` and `collision_free` check every pair in scope instead of two named
+groups, with an explicit, reasoned list of pairs allowed to be closer:
+
+```json
+{
+  "name": "Nothing penetrates but the bin in its slot",
+  "assertion": "collision_free",
+  "subject": {"allowed_pairs": [
+    {"a": "cell/shelf", "b": "bin/body", "reason": "the bin sits in the slot"}
+  ]}
+}
+```
+
+A pair is in scope when at least one of its bodies belongs to a selected placement. An
+allowed pair is not measured, and nothing else is excused. The outcome, details, repair and
+`unknown` rules are those of `clearance`: the smallest measured gap is `actual` (or `null`
+when nothing lies within one metre beyond the requirement), and a mesh, a scaled primitive
+or a body without geometry in scope makes an otherwise passing result `unknown`. Both kinds
+describe the named configuration only: they say "single configuration" and make no claim
+about motion between configurations. A body name in `allowed_pairs` that does not exist is
+an error at its pointer.
 
 Pose assertions use world coordinates when `relative_to` is absent or null.
 Set `relative_to` to a body or frame name to measure in its coordinates.

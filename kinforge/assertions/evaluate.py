@@ -1,6 +1,7 @@
 """Evaluate declarative assertions on an already compiled model."""
 
 import json
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
 from math import atan2, dist, fsum, hypot
 from typing import Literal
@@ -9,8 +10,10 @@ from kinforge.analysis.overlaps import Finding, OverlapReport, explain_overlaps
 from kinforge.assertions.document import (
     AssertionDocument,
     ClearanceTest,
+    CollisionFreeTest,
     LimitsTest,
     MassTest,
+    MinClearanceTest,
     OrientationTest,
     PoseTest,
     PositionTest,
@@ -157,7 +160,12 @@ def _outcome(test: Test, index: int) -> Outcome:
     elif isinstance(test, (MassTest, LimitsTest)):
         expected = Range(test.expected.lower, test.expected.upper)
         tolerance = test.tolerance
-    elif isinstance(test, (PositionTest, OrientationTest, ClearanceTest)):
+    elif isinstance(test, CollisionFreeTest):
+        expected = 0.0
+        tolerance = test.tolerance
+    elif isinstance(
+        test, (PositionTest, OrientationTest, ClearanceTest, MinClearanceTest)
+    ):
         expected = test.expected
         tolerance = test.tolerance
     else:
@@ -298,29 +306,92 @@ def _clearance(
 ) -> Outcome:
     a = _group(model, test.subject.a, outcome.pointer + "/subject/a")
     b = _group(model, test.subject.b, outcome.pointer + "/subject/b")
-    mode, overrides = _state_spec(model, suite, test.state, outcome.pointer + "/state")
-    required = max(test.expected - test.tolerance, 0.0)
 
-    def between(report: OverlapReport) -> list[Finding]:  # one body in each group
-        return [
-            f
-            for f in report.findings
-            if (f.a.instance in a and f.b.instance in b)
-            or (f.a.instance in b and f.b.instance in a)
-        ]
-
-    short = between(
-        explain_overlaps(
-            model, mode=mode, overrides=overrides, required_clearance_m=required
+    def between(finding: Finding) -> bool:  # one body in each group
+        return (finding.a.instance in a and finding.b.instance in b) or (
+            finding.a.instance in b and finding.b.instance in a
         )
-    )
-    near = explain_overlaps(
+
+    return _measure_clearance(
         model,
-        mode=mode,
-        overrides=overrides,
-        required_clearance_m=required + _SEARCH_M,
+        suite,
+        test,
+        outcome,
+        between,
+        a | b,
+        max(test.expected - test.tolerance, 0.0),
+        (),
     )
-    found = between(near)
+
+
+def _scoped_clearance(
+    model: CompiledModel,
+    suite: AssertionDocument,
+    test: MinClearanceTest | CollisionFreeTest,
+    outcome: Outcome,
+) -> Outcome:
+    """``min_clearance`` and ``collision_free``: every pair in scope, less the allowed."""
+    scope = test.subject
+    selected = _group(model, scope.instances, outcome.pointer + "/subject/instances")
+    allowed = []
+    for i, pair in enumerate(scope.allowed_pairs):
+        where = f"{outcome.pointer}/subject/allowed_pairs/{i}"
+        allowed.append(
+            (
+                _resolve(model, pair.a, "body", where + "/a"),
+                _resolve(model, pair.b, "body", where + "/b"),
+                pair.reason,
+            )
+        )
+    expected = test.expected if isinstance(test, MinClearanceTest) else 0.0
+
+    def in_scope(finding: Finding) -> bool:
+        return not selected or bool({finding.a.instance, finding.b.instance} & selected)
+
+    watched = selected or set(model.instances)
+    return _measure_clearance(
+        model,
+        suite,
+        test,
+        outcome,
+        in_scope,
+        watched,
+        max(expected - test.tolerance, 0.0),
+        allowed,
+    )
+
+
+def _measure_clearance(
+    model: CompiledModel,
+    suite: AssertionDocument,
+    test: ClearanceTest | MinClearanceTest | CollisionFreeTest,
+    outcome: Outcome,
+    keep: Callable[[Finding], bool],
+    watched: set[str],
+    required: float,
+    allowed: Iterable[tuple[str, str, str]],
+) -> Outcome:
+    """Measure the pairs ``keep`` selects against ``required`` at the test's state."""
+    mode, overrides = _state_spec(model, suite, test.state, outcome.pointer + "/state")
+    allowed = list(allowed)
+
+    def run(extra: float) -> OverlapReport:
+        try:
+            return explain_overlaps(
+                model,
+                mode=mode,
+                overrides=overrides,
+                required_clearance_m=required + extra,
+                exclude=allowed,
+            )
+        except ValueError as exc:  # an allowed pair naming bodies that do not exist
+            raise _invalid(
+                outcome.pointer + "/subject/allowed_pairs", str(exc)
+            ) from exc
+
+    short = [f for f in run(0.0).findings if keep(f)]
+    near = run(_SEARCH_M)
+    found = [f for f in near.findings if keep(f)]
     closest = min(found, key=lambda f: (f.distance_m, f.a.body, f.b.body), default=None)
     # round away float noise (0.15000000000000002) so reports are readable and stable
     actual = round(closest.distance_m, 12) + 0.0 if closest is not None else None
@@ -350,7 +421,7 @@ def _clearance(
             item.a
             for item in near.not_checked
             if item.reason in ("mesh", "primitive_scale", "no_geometry", "unavailable")
-            and _owner(model, item.a) in a | b
+            and _owner(model, item.a) in watched
         }
     )
     if unresolved:
@@ -377,6 +448,9 @@ def _evaluate(
     if isinstance(test, ClearanceTest):
         assert suite is not None
         return _clearance(model, suite, test, outcome)
+    if isinstance(test, (MinClearanceTest, CollisionFreeTest)):
+        assert suite is not None
+        return _scoped_clearance(model, suite, test, outcome)
     if isinstance(test, (PoseTest, PositionTest, OrientationTest)):
         return _pose(model, state, test, outcome)
     if isinstance(test, MassTest):
