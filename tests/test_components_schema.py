@@ -2,6 +2,7 @@
 
 import json
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
 from jsonschema import Draft7Validator
@@ -124,3 +125,14 @@ def test_the_shipped_example_validates_against_both_schemas(registry_and_schemas
 
 def test_the_path_constant_matches_the_fixture():
     assert FILE == "parts/belt.component.json"
+
+
+def test_every_shipped_component_file_validates_against_the_component_schema(
+    registry_and_schemas,
+):
+    root = Path(__file__).resolve().parents[1]
+    parts = sorted((root / "examples" / "parts").glob("*.component.json"))
+    assert len(parts) >= 3  # conveyor, roller_conveyor, parametric_conveyor
+    validate = validator(registry_and_schemas, "component-v1.json")
+    for part in parts:
+        assert validate.is_valid(json.loads(part.read_text())), part.name

@@ -200,6 +200,8 @@ jobs:
             "libgz-sim8-plugins=$GZ_SIM_VERSION" "libgz-physics7-dartsim=$GZ_PHYSICS_VERSION" \
             "python3-gz-transport13=$GZ_TRANSPORT_VERSION" "python3-gz-msgs10=$GZ_MSGS_VERSION"
       - name: Run the smoke tests with the system Python
+        env:
+          KINFORGE_CONFORMANCE_REPORT: reports/conformance-sdf.json
         run: |
           set -o pipefail
           /usr/bin/python3 -m venv --system-site-packages .venv
@@ -217,6 +219,14 @@ jobs:
           python3 scripts/gazebo_summary.py "$RUNNER_TEMP/gazebo-junit.xml" \
             --versions "$RUNNER_TEMP/versions.txt" >> "$GITHUB_STEP_SUMMARY"
           { echo '```'; gz sim --versions || true; tail -n 30 "$RUNNER_TEMP/gazebo-pytest.txt" || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the conformance results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-sdf
+          path: reports/conformance-sdf.json
+          retention-days: 14
+          if-no-files-found: ignore
       - name: Upload server logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -269,11 +279,54 @@ jobs:
         env:
           KINFORGE_REQUIRE_ROS: "1"
           KINFORGE_ROS_REPORT: ros-report.md
+          KINFORGE_CONFORMANCE_REPORT: reports/conformance-urdf.json
         run: python -m pytest tests/integration/ros -m ros -q
       - name: Publish the comparison table
         if: always()
         run: |
           test -f ros-report.md && cat ros-report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload the conformance results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-urdf
+          path: reports/conformance-urdf.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  conformance:
+    # Advisory: not in the required job's needs. It never hides a consumer
+    # failure: a target without a report is listed as untested, not as passed.
+    name: Conformance report
+    needs: [gazebo, ros-urdf]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Download each target's results
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: conformance-*
+          path: reports
+          merge-multiple: true
+      - name: Merge the results into the report
+        run: |
+          mkdir -p reports
+          python scripts/conformance_report.py --reports reports --out reports/conformance.md
+          cat reports/conformance.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-report
+          path: reports/conformance.md
+          retention-days: 14
 
   notebooks:
     # Required. Notebooks 01 and 03 need no network. Notebook 02 downloads
