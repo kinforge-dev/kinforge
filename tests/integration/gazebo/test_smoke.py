@@ -9,6 +9,7 @@ import json
 import math
 import shutil
 import time
+import xml.etree.ElementTree as ET  # nosec B405 - reads files this test wrote
 from pathlib import Path
 
 import pytest
@@ -30,10 +31,25 @@ FIRST_STEP_TOLERANCE = 1e-4  # metres and radians, plus free fall over one step
 MANY_STEPS = 200
 
 
-def build_world(source: Path, directory: Path) -> Path:
+def build_world(source: Path, directory: Path, gravity: bool = True) -> Path:
+    """Build ``source`` to SDF; without ``gravity`` the test copy gets zero gravity.
+
+    The exporter writes no physics settings, so the zero-gravity world exists only
+    in the temporary copy a test runs.
+    """
     world = directory / f"{source.stem}.sdf"
     assert main(["build", str(source), "--out", str(world)]) == 0
+    if not gravity:
+        tree = ET.parse(world)  # nosec B314 - reads the file this test wrote
+        tree.getroot().find("world").insert(0, _gravity_element())
+        tree.write(world, encoding="utf-8", xml_declaration=True)
     return world
+
+
+def _gravity_element() -> ET.Element:
+    element = ET.Element("gravity")
+    element.text = "0 0 0"
+    return element
 
 
 def quaternion_matrix(q):
@@ -104,14 +120,33 @@ def session(tmp_path):
         assert not live.group.group_alive(), "server processes survived teardown"
 
 
+@pytest.fixture
+def still_session(tmp_path):
+    """The dual-arm world with gravity off, so only the placement is measured."""
+    world = build_world(DUAL_ARM, tmp_path, gravity=False)
+    live = GazeboSession(world, tmp_path)
+    try:
+        yield live
+    finally:
+        live.close()
+        assert not live.group.group_alive(), "server processes survived teardown"
+
+
 def test_dual_arm_links_match_forward_kinematics_after_one_step(
-    session, record_property
+    still_session, record_property
 ):
+    """With physics running and gravity off, the sampled poses are the placement.
+
+    The pose message is the first one after the harness's 1-step request, stamped
+    with the simulation time (and iteration) recorded below; nothing is falling,
+    so a link may be off by the stated tolerance only.
+    """
+    session = still_session
     startup = session.wait_ready()
     record_property("startup_seconds", round(startup, 2))
     stats, poses = session.step(1)
     elapsed = sim_seconds(poses)
-    allowed = FIRST_STEP_TOLERANCE + 0.5 * GRAVITY * elapsed**2
+    allowed = FIRST_STEP_TOLERANCE
     want, owner = reference()
     got = world_poses(poses, owner)
     assert set(got) == set(want)
@@ -129,8 +164,8 @@ def test_dual_arm_links_match_forward_kinematics_after_one_step(
         angle,
         allowed,
         FIRST_STEP_TOLERANCE,
-        f"pose stream after 1 step, simulation time {elapsed:.3f} s "
-        f"(iteration {stats.iterations})",
+        f"pose stream after the first 1-step request, simulation time {elapsed:.3f} s "
+        f"(iteration {stats.iterations}), physics running with gravity off",
     )
     for key, expected in want.items():
         assert got[key].translation == pytest.approx(
@@ -159,6 +194,11 @@ def test_state_after_many_steps_is_finite_advances_and_drift_is_bounded(
         error = math.dist(pose.translation, want[key].translation)
         drift = max(drift, error)
         assert error <= bound, (key, error, bound)
+    # Physics must be running: unanchored links fall about half of free fall at least.
+    assert drift >= 0.25 * GRAVITY * elapsed**2, (
+        f"links moved {drift:.2e} m in {elapsed:.3f} s; free fall is "
+        f"{0.5 * GRAVITY * elapsed**2:.2e} m, so physics is probably not running"
+    )
     record_property("max_drift_m", round(drift, 6))
     record_property("sim_seconds", round(elapsed, 4))
 
