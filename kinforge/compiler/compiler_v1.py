@@ -6,7 +6,7 @@ from typing import Callable, Optional, Union
 from pydantic import ValidationError
 
 from kinforge.compiler.attachments import attachment_issues, resolve_attachments
-from kinforge.compiler.compiled import CompiledModel
+from kinforge.compiler.compiled import CompiledModel, ExternalModel
 from kinforge.compiler.compiler_v0 import _compile
 from kinforge.compiler.components import (
     LoweredComponent,
@@ -36,6 +36,7 @@ def compile_v1(
     v0_like = doc.model_dump()
     v0_like["version"] = "0.1"
     v0_like.pop("components", None)  # read at load time, lowered per placement below
+    v0_like.pop("external_models", None)  # placed as includes, lowered below
     # strip the fields v0 does not know; 1.0 and 1.1 fields lower below
     for body in v0_like["model"]["bodies"]:
         body.pop("inertial", None)
@@ -92,8 +93,17 @@ def compile_v1(
         states = {item.instance.name: item.instance.initial_joints for item in placed}
     else:
         states = {inst.name: inst.initial_joints for inst in doc.instances}
+    only_externals = (
+        isinstance(doc, DocumentV11)
+        and bool(doc.external_models)
+        and not doc.model.bodies
+        and not doc.instances
+    )
     try:
-        compiled = _compile(validated, states, placements, lowered, limits)
+        if only_externals:  # a world made of existing SDF models alone
+            compiled = CompiledModel({}, {}, {}, {})
+        else:
+            compiled = _compile(validated, states, placements, lowered, limits)
     except CompileError as exc:
         if not any(item.repeat_index is not None for item in placed):
             raise
@@ -109,6 +119,7 @@ def compile_v1(
         ) from exc
     if isinstance(doc, DocumentV11):
         compiled.version = doc.version
+        _lower_externals(compiled, doc)
         _lower_v11(compiled, doc, lowered, placed)
         resolve_attachments(
             compiled,
@@ -134,6 +145,49 @@ def _sizer(
         return assemblies.get(str(inst.assembly), 1)
 
     return size
+
+
+def _lower_externals(compiled: CompiledModel, doc: DocumentV11) -> None:
+    """Record each external model, refusing a name an expanded placement already has."""
+    issues = []
+    for index, spec in enumerate(doc.external_models):
+        info = doc.loaded_externals[spec.name]
+        if spec.name in compiled.instances:
+            issues.append(
+                Diagnostic(
+                    pointer("external_models", index, "name"),
+                    "KF301",
+                    f"Duplicate placement name {spec.name!r}",
+                    remedy="Give each placement and external model a distinct name.",
+                )
+            )
+            continue
+        compiled.externals[spec.name] = ExternalModel(
+            name=spec.name,
+            uri=spec.uri,
+            path=info.file,
+            pose=_pose(spec.pose),
+            anchors=tuple(sorted(spec.anchors)),
+            model_name=info.name,
+            canonical_link=info.canonical_link,
+            links=info.links,
+            joints=info.joints,
+            frames=info.frames,
+            files=tuple((f.path, f.sha256) for f in info.files),
+            uninspected=tuple((u.kind, u.path, u.detail) for u in info.uninspected),
+            source=pointer("external_models", index),
+        )
+    if issues:
+        raise CompileError(diagnostics=tuple(issues))
+
+
+def _pose(pose: Optional[models_v0.Pose]) -> Optional[Pose]:
+    if pose is None:
+        return None
+    return Pose(
+        xyz=tuple(pose.xyz) if pose.xyz is not None else None,  # type: ignore[arg-type]
+        rpy=tuple(pose.rpy) if pose.rpy is not None else None,  # type: ignore[arg-type]
+    )
 
 
 def _lower_v11(

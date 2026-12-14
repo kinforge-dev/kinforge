@@ -59,7 +59,7 @@ def single(body, joints=None, pose=None, initial=None, name="solo"):
 def test_table_is_complete_and_consistent():
     assert CAPABILITIES_VERSION == 1
     features = {c.feature for c in CAPABILITIES}
-    assert len(features) == 12
+    assert len(features) == 13
     for feature in features:
         assert sorted(c.target for c in CAPABILITIES if c.feature == feature) == [
             "sdf",
@@ -167,8 +167,18 @@ def test_mesh_uri_scheme_per_target():
     assert preflight(mesh("file:///a.dae"), "sdf") == []
 
 
-def test_every_non_exact_row_is_triggered_by_some_fixture():
+def test_every_non_exact_row_is_triggered_by_some_fixture(tmp_path):
     seen = set()
+    (tmp_path / "crate.sdf").write_text(
+        '<sdf version="1.8"><model name="crate"><link name="box"/></model></sdf>'
+    )
+    (tmp_path / "world.json").write_text(
+        '{"version": "1.1", "model": {"bodies": []},'
+        ' "external_models": [{"name": "crate", "uri": "crate.sdf"}]}'
+    )
+    placed = api.compile(api.load(tmp_path / "world.json"))
+    for target in ("sdf", "urdf"):
+        seen |= {(feature_for(d.code), target) for d in preflight(placed, target)}
     dual = compiled("dual_arm.json")
     arm = compiled("industrial_arm.json")
     warehouse = compiled("warehouse_world_static.json")

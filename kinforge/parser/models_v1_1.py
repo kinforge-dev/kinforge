@@ -21,6 +21,7 @@ from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.model.inertia import Inertial, InertialRequest
 from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
+from kinforge.parser.identities import invalid_segment
 from kinforge.parser.models_v0 import (
     Assembly,
     Body,
@@ -33,6 +34,7 @@ from kinforge.parser.models_v0 import (
 from kinforge.parser.models_v1 import InstanceV1, reference_issues
 
 if TYPE_CHECKING:
+    from kinforge.importers.sdf_model import SdfModelInfo
     from kinforge.parser.components import LoadedComponent
 
 _REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)@([0-9]+(?:\.[0-9]+)*)$")
@@ -182,6 +184,22 @@ class AttachSpec(BaseModel):
     mate: Optional[Pose] = None
 
 
+class ExternalModelSpec(BaseModel):
+    """An existing SDF model placed as an opaque ``<include>`` (not imported).
+
+    ``uri`` is a local path (or ``model://name`` under the document's directory) to an
+    SDF file or a model directory. ``anchors`` names links, frames or joints of that
+    model the author means to refer to; each must exist in the file.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    uri: str
+    pose: Optional[Pose] = None
+    anchors: List[str] = Field(default_factory=list)
+
+
 class InstanceV11(InstanceV1):
     # The instance never moves in simulation.
     static: StrictBool = False
@@ -203,15 +221,29 @@ class DocumentV11(BaseModel):
     model: ModelDefV11
     assemblies: list[Assembly] = Field(default_factory=list)
     instances: list[InstanceV11] = Field(default_factory=list)
+    external_models: List[ExternalModelSpec] = Field(default_factory=list)
 
     _loaded: Dict[tuple[str, str], "LoadedComponent"] = PrivateAttr(
         default_factory=dict
     )
+    _externals: Dict[str, "SdfModelInfo"] = PrivateAttr(default_factory=dict)
 
     @property
     def loaded_components(self) -> Dict[tuple[str, str], "LoadedComponent"]:
         """Component files read when the document was loaded, by (name, version)."""
         return self._loaded
+
+    @property
+    def loaded_externals(self) -> Dict[str, "SdfModelInfo"]:
+        """What was read of each external model when the document was loaded."""
+        return self._externals
+
+    def attach_externals(
+        self, base_dir: Path | None, limits: Limits = DEFAULT_LIMITS
+    ) -> None:
+        from kinforge.parser.externals import load_externals
+
+        self._externals = load_externals(self.external_models, base_dir, limits)
 
     def attach_components(
         self, base_dir: Path | None, limits: Limits = DEFAULT_LIMITS
@@ -224,6 +256,7 @@ class DocumentV11(BaseModel):
     def _basic_checks(self) -> "DocumentV11":
         issues = reference_issues(self.model, self.assemblies, self.instances)
         issues.extend(self._component_issues())
+        issues.extend(self._external_issues())
         for i, body in enumerate(self.model.bodies):
             if (
                 body.inertial is not None
@@ -243,6 +276,36 @@ class DocumentV11(BaseModel):
         if issues:
             raise ReferenceIssues(issues)
         return self
+
+    def _external_issues(self) -> list[Diagnostic]:
+        issues: list[Diagnostic] = []
+        placed = {inst.name: i for i, inst in enumerate(self.instances)}
+        first: dict[str, int] = {}
+        for i, spec in enumerate(self.external_models):
+            here = pointer("external_models", i, "name")
+            if invalid_segment(spec.name):
+                issues.append(
+                    Diagnostic(
+                        here, "KF204", f"Invalid external model name {spec.name!r}"
+                    )
+                )
+            elif spec.name in first or spec.name in placed:
+                other = (
+                    pointer("external_models", first[spec.name], "name")
+                    if spec.name in first
+                    else pointer("instances", placed[spec.name], "name")
+                )
+                issues.append(
+                    Diagnostic(
+                        here,
+                        "KF301",
+                        f"Duplicate placement name {spec.name!r}",
+                        related=(other,),
+                        remedy="Give each placement and external model a distinct name.",
+                    )
+                )
+            first.setdefault(spec.name, i)
+        return issues
 
     def _component_issues(self) -> list[Diagnostic]:
         issues: list[Diagnostic] = []
