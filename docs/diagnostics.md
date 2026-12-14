@@ -31,7 +31,8 @@ pointers in tooling because human messages and remedies can change.
 
 | Code | Meaning |
 | --- | --- |
-| KF101 | Input file could not be read or decoded |
+| KF100 | An error had more diagnostics than the cap; one final record counts the omitted ones |
+| KF101 | Input file could not be read or decoded, or exceeds a [limit](limits.md) |
 | KF102 | Missing or unsupported version |
 | KF103 | Input shape or field validation failed |
 | KF104 | URDF element, attribute, joint type, or placement is outside the analysis subset |
@@ -74,6 +75,7 @@ pointers in tooling because human messages and remedies can change.
 | KF309 | A placement has `attach` together with `pose` or `repeat` |
 | KF310 | An `attach` parent is not `<instance>/<port or frame>` of an existing placement, or a port or frame name does not exist, or the mated pose overflows to a non-finite number (at `attach/mate`) |
 | KF311 | Attachments form a cycle (the message lists the instances) |
+| KF313 | The placements exceed the instance or entity budget (see [limits](limits.md)) |
 | KF401 | SDF requires an explicit instance |
 | KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
 | KF403 | URDF drops an instance pose |
@@ -98,12 +100,13 @@ warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
 
-`KF101` covers pre-schema input and JSON decoding failures at `<root>`:
-missing or unreadable files, inputs larger than 16 MiB (`MAX_INPUT_BYTES`,
-checked before parsing), non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32
-byte-order marks (save as UTF-8 without BOM), malformed JSON syntax, container
-nesting deeper than 64 levels (`MAX_JSON_DEPTH`), and integer literals over
-4,300 digits (`MAX_INT_DIGITS`).
+`KF101` covers pre-schema input and JSON decoding failures at `<root>`, and
+its message names the file: missing or unreadable files, inputs larger than
+16 MiB, non-UTF-8 byte sequences, UTF-8/UTF-16/UTF-32 byte-order marks (save as
+UTF-8 without BOM), malformed JSON syntax, container nesting deeper than 64
+levels, integer literals over 4,300 digits, and arrays of more than 100,000
+items (at that array's pointer). The bounds are in `kinforge.limits.Limits`
+and documented in [limits](limits.md).
 
 `KF103` covers structural and field-level failures: non-object root values
 (`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
