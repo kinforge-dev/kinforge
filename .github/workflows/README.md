@@ -13,6 +13,13 @@ requests opened before fragments) or carrying the `no changelog` label, and it
 fails any added fragment with a bad name. Run it locally with
 `python scripts/check_changelog_fragment.py origin/master`.
 
+The `Notebooks` job executes every notebook in `notebooks/` with
+`python scripts/run_notebooks.py` after `pip install -e ".[notebooks]"`. It is
+advisory and not in the required checks, because it needs an optional extra and
+the UR5e notebook downloads Universal Robots' description from GitHub; that
+notebook is reported as skipped when the download is unavailable. Notebooks are
+committed without outputs (the `nbstripout` pre-commit hook, and a test).
+
 ## Reproduce locally
 
 Start in the repository root with a fresh virtual environment for each Python

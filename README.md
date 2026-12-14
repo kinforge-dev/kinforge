@@ -93,6 +93,14 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 </div>
 
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e_roundtrip.png" width="720" alt="The UR5e as read from its URDF (left) and as Kinforge exports it again (right), both drawn by viser's own URDF loader">
+
+*The same UR5e twice: the original URDF and Kinforge's re-export, both drawn by viser's URDF loader. A test compares the world pose of each of the seven meshes.*
+
+</div>
+
 ## Forge a robot from a mesh
 
 `kinforge forge` turns a mesh into a URDF or SDF with a mass, centre of mass and inertia
@@ -144,6 +152,20 @@ error KF404 ...   error KF402 ...   error KF403 ...   warning KF405 ...
 - The broken variant is the same workcell with the shoulder's `parent` changed to a body that does not exist. The error names the code, the field (`/model/joints/0/parent`) and the file.
 
 `build` writes the SDF world (two isolated `<model>` entries, `left_arm` and `right`) and one `<stem>.<instance>.joint_states.json` sidecar per arm with its default `shoulder` angle in radians. How long the sequence takes, measured, is in [docs/quickstart-timing.md](https://github.com/kinforge-dev/kinforge/blob/master/docs/quickstart-timing.md).
+
+## Notebooks
+
+Three Jupyter notebooks run Kinforge end to end. Each opens in Colab and installs
+Kinforge from this repository in its first cell.
+
+| Notebook | What you do | Colab |
+| --- | --- | --- |
+| [`01_quickstart`](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/01_quickstart.ipynb) | Load an example, validate it, inspect frames, build SDF and URDF | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kinforge-dev/kinforge/blob/master/notebooks/01_quickstart.ipynb) |
+| [`02_urdf_roundtrip`](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/02_urdf_roundtrip.ipynb) | Read the UR5e URDF, drive its joints, re-export it, check the poses and view it | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kinforge-dev/kinforge/blob/master/notebooks/02_urdf_roundtrip.ipynb) |
+| [`03_review`](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/03_review.ipynb) | `diff`, `lint` and `test` two revisions of a model | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kinforge-dev/kinforge/blob/master/notebooks/03_review.ipynb) |
+
+To run them locally, `python -m pip install -e ".[notebooks]"` from a clone and open the
+folder in JupyterLab. See the [notebooks guide](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/README.md).
 
 ## Compare two URDF revisions
 
@@ -240,6 +262,7 @@ including when the model is invalid.
 - [Architecture and compiler design](https://github.com/kinforge-dev/kinforge/blob/master/docs/design.md)
 - [Pose, RPY, and forward kinematics conventions](https://github.com/kinforge-dev/kinforge/blob/master/docs/transforms.md)
 - [Diagnostic codes (`KF1xx`–`KF4xx`) and JSON pointers](https://github.com/kinforge-dev/kinforge/blob/master/docs/diagnostics.md)
+- [Notebooks: quickstart, URDF round trip, review](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/README.md)
 - [3D viewer and media regeneration](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md)
 - [Deterministic build outputs and atomic replacement](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md)
 - [Contributing guide](https://github.com/kinforge-dev/kinforge/blob/master/CONTRIBUTING.md)

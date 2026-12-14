@@ -22,7 +22,7 @@ from typing import Literal
 from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.kinematics import StateMode, forward_kinematics
 from kinforge.errors import pointer
-from kinforge.model.body import Geometry, geometry_origin
+from kinforge.model.body import Geometry, geometry_placement
 from kinforge.model.pose import Matrix3, Pose, Transform, Vec3
 
 Color = tuple[int, int, int]
@@ -41,23 +41,10 @@ TRIAD_LENGTH = 0.12
 
 
 @dataclass(frozen=True)
-class VisualOrigin:
-    """A geometry's own placement in its link, as a URDF ``<origin>`` states it."""
-
-    xyz: Vec3 = (0.0, 0.0, 0.0)
-    rpy: Vec3 = (0.0, 0.0, 0.0)
-
-
-# link name -> "visual" or "collision" -> placement, for sources (URDF) that
-# give each geometry an origin of its own. It replaces the geometry rule.
-Origins = Mapping[str, Mapping[str, VisualOrigin]]
-
-
-@dataclass(frozen=True)
 class Shape:
     """One drawable, placed in its body's frame.
 
-    ``rotation`` is set only when the source gives the geometry an orientation.
+    ``rotation`` is set only when the geometry's own origin turns it.
     A ``mesh`` carries its ``uri`` and ``scale``; the renderer loads it.
     """
 
@@ -117,14 +104,12 @@ class JointControl:
     value: float
 
 
-def _shape(geom: Geometry, origin: VisualOrigin | None = None) -> Shape | None:
-    """The drawable for ``geom``, at the source's origin or by the geometry rule."""
-    if origin is not None:
-        offset = origin.xyz
-        rotation: Matrix3 | None = Transform.from_pose(Pose(None, origin.rpy)).rotation
-    else:
-        offset = geometry_origin(geom) or (0.0, 0.0, 0.0)
-        rotation = None
+def _shape(geom: Geometry) -> Shape | None:
+    """The drawable for ``geom`` at its own origin, or by the geometry rule."""
+    offset, rpy = geometry_placement(geom)
+    rotation: Matrix3 | None = None
+    if any(rpy):
+        rotation = Transform.from_pose(Pose(None, rpy)).rotation
     if geom.type == "box" and geom.size is not None:
         return Shape("box", offset, size=geom.size, rotation=rotation)
     if geom.type == "sphere" and geom.radius is not None:
@@ -165,12 +150,10 @@ def build_scene(
     *,
     mode: StateMode = "default",
     overrides: Mapping[str, float] | None = None,
-    origins: Origins | None = None,
 ) -> Scene:
     """Pose every body and frame of ``model`` and describe what to draw.
 
     ``overrides`` are qualified joint keys, as in ``forward_kinematics``.
-    ``origins`` places geometries as a URDF does, instead of by the geometry rule.
     """
     kin = forward_kinematics(model, mode=mode, overrides=overrides)
     colors = instance_colors(model)
@@ -183,13 +166,12 @@ def build_scene(
     unsupported: list[Unsupported] = []
     for key in sorted(model.bodies):
         body = model.bodies[key]
-        placed = (origins or {}).get(key, {})
         geom = body.visual or body.collision
         role = "visual" if body.visual else "collision"
         shapes: tuple[Shape, ...] = ()
         fallback: tuple[Shape, ...] = ()
         if geom is not None:
-            shape = _shape(geom, placed.get(role))
+            shape = _shape(geom)
             if shape is not None:
                 shapes = (shape,)
             else:
@@ -200,7 +182,7 @@ def build_scene(
                     )
                 )
         if body.visual is not None and body.collision is not None:
-            other = _shape(body.collision, placed.get("collision"))
+            other = _shape(body.collision)
             fallback = (other,) if other is not None else ()
         transform = kin.world[key]
         inst = owner.get(key)

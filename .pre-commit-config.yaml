@@ -14,6 +14,15 @@ repos:
       - id: check-added-large-files
 
   # ------------------------------------------------------------
+  # Notebooks are committed without outputs
+  # ------------------------------------------------------------
+  - repo: https://github.com/kynan/nbstripout
+    rev: 0.8.1
+    hooks:
+      - id: nbstripout
+        args: [--keep-id]
+
+  # ------------------------------------------------------------
   # Code formatting (single source of truth)
   # ------------------------------------------------------------
   - repo: https://github.com/psf/black

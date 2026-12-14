@@ -19,6 +19,7 @@ dependencies = [
 completion = ["argcomplete>=3"]
 mesh = ["trimesh>=5.2,<6", "pycollada>=0.8,<1"]
 viewer = ["viser>=1.1.1,<1.2", "kinforge[mesh]"]
+notebooks = ["viser>=1.1.1,<1.2", "pycollada>=0.8,<1", "xacro>=2,<3", "yourdfpy>=0.0.56", "ipykernel>=6", "nbclient>=0.10", "nbformat>=5.9"]
 test = ["pytest>=7", "pytest-cov>=7", "jsonschema>=4.18,<5"]
 
 [project.scripts]
