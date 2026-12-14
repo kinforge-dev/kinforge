@@ -376,7 +376,8 @@ The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` an
   `pose` and the products of inertia without a tensor are refused. A mesh, a
   scaled primitive, a missing geometry or missing dimensions is KF312 at
   `/model/bodies/N/inertial/from`; an unknown value fails the schema. Nothing is
-  derived unless `from` is written; a body with only `mass` keeps its old
+  derived unless `from` is written, and a derived tensor follows the geometry: editing
+  the size or `origin` changes it, so review the geometry change and the tensor together; a body with only `mass` keeps its old
   behaviour (see below).
 - The tensor must be finite, symmetric and positive semidefinite, and its
   principal moments must satisfy the triangle inequalities. A moment of exactly

@@ -8,6 +8,7 @@ from defusedxml.ElementTree import fromstring
 
 from kinforge import api
 from kinforge.errors import CompileError, SchemaValidationError
+from kinforge.exporters.capabilities import preflight
 from kinforge.exporters.sdf import render_sdf
 from kinforge.exporters.urdf import render_urdf
 from kinforge.model.body import Body, Geometry
@@ -154,6 +155,24 @@ def test_a_geometry_origin_moves_the_centre_and_turns_the_axes():
 def test_what_cannot_supply_a_uniform_distribution_is_refused(body, role, phrase):
     with pytest.raises(ValueError, match=phrase):
         derive_for(body, role)
+
+
+def test_a_scaled_primitive_keeps_its_mass_in_the_urdf_fallback(tmp_path):
+    """The exporters write the unscaled primitive, so the fallback derives from it."""
+    data = document({"mass": 2.0, "ixx": 1, "iyy": 1, "izz": 1})
+    body = data["model"]["bodies"][0]
+    del body["inertial"]
+    body["mass"] = 2.0
+    body["collision"] = {"type": "box", "size": [0.2, 0.2, 0.2], "scale": [2, 1, 1]}
+    model = compiled(data, tmp_path)
+    inertial = fromstring(render_urdf(model)).find("link/inertial")
+    assert float(inertial.find("mass").get("value")) == 2.0
+    assert float(inertial.find("inertia").get("ixx")) == pytest.approx(2 * 0.08 / 12)
+    findings = [d for d in preflight(model, "urdf") if d.code == "KF414"]
+    assert "scale is ignored" in findings[0].message
+    # an explicit `from` is an authoring request and still refuses the scale
+    with pytest.raises(ValueError, match="scale"):
+        derive_for(next(iter(model.bodies.values())), "collision")
 
 
 def test_a_unit_scale_is_not_a_scale():

@@ -23,7 +23,7 @@ SCHEMAS = {
     ),
     "1.1": (
         "v1.1.json",
-        "ff91dafd3a02b6792128724612f101220100ee6fcb772be0a5e51aeffab4af46",
+        "0de5ca47c174c338deaa70b9837a42731f3dfdd771cbeafc528d882ceb912c91",
     ),
 }
 
@@ -164,15 +164,21 @@ def with_inertial(version, inertial=None, **body):
         ({"mass": 2, "from": "visual"}, True, None),
         ({**INERTIA, "from": "collision"}, True, None),
         ({"mass": 2, "from": "both"}, False, "/model/bodies/0/inertial/from"),
-        # Draft 7 accepts a pose or products of inertia without a tensor.
+        (
+            {"mass": 2, "ixx": 1, "iyy": 1, "from": "collision"},
+            False,
+            "/model/bodies/0/inertial",
+        ),
+        # A pose or products of inertia belong to a written tensor, and the
+        # diagonal comes whole: the schema and the loader refuse the same cases.
         (
             {"mass": 2, "from": "collision", "pose": {"xyz": [0, 0, 0.1]}},
-            True,
+            False,
             "/model/bodies/0/inertial",
         ),
         (
             {"mass": 2, "from": "collision", "ixy": 0.1},
-            True,
+            False,
             "/model/bodies/0/inertial",
         ),
         ({**INERTIA, "mass": 0}, False, "/model/bodies/0/inertial/mass"),
