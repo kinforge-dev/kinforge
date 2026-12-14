@@ -166,3 +166,19 @@ def test_offset_centre_of_mass_is_checked_on_the_inertial_fixtures():
     ]
     assert offsets, "the fixture needs a body with an offset centre of mass"
     assert check(model) > len(model.bodies)
+
+
+@pytest.mark.parametrize("name", ["cube", "cylinder", "sphere", "bracket"])
+def test_forge_outputs_load_with_their_mass_and_centre_of_mass(tmp_path, name):
+    """``kinforge forge`` writes a one-link SDF that libsdformat reads as meant."""
+    from kinforge.cli import main
+    from kinforge.importers.urdf import read_urdf
+
+    out = tmp_path / f"{name}.sdf"
+    assert main(["forge", "--builtin", name, "--out", str(out), "--mass", "2"]) == 0
+    urdf = tmp_path / f"{name}.urdf"
+    assert main(["forge", "--builtin", name, "--out", str(urdf), "--mass", "2"]) == 0
+    (body,) = read_urdf(urdf).model.bodies.values()
+    (model,) = load_models(out.read_bytes())
+    assert model.link_count() == 1
+    assert_inertial(model.link_by_index(0), body, name)
