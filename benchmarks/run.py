@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import logging
 import os
 import platform
 import resource
@@ -112,29 +113,60 @@ def _cold_pass(
     return model, cold, stages
 
 
-def _count_validations(stages: dict[str, Callable[[], Any]]) -> dict[str, int]:
-    """How many times each stage calls ``CompiledModel.validate``."""
+def _count_work(stages: dict[str, Callable[[], Any]]) -> dict[str, dict[str, int]]:
+    """What each stage does to the model and its kinematic graph, by counting calls.
+
+    ``validate_calls``: calls of ``CompiledModel.validate``. ``graph_validations`` and
+    ``edges_checked``: calls of ``KinematicGraph.validate`` and the joints (edges) each
+    one checks. ``descendant_walks`` and ``bodies_walked``: calls of
+    ``KinematicGraph.descendants`` and the bodies they return. Doubling a sparse family
+    should double the edge and body counts and leave the call counts alone.
+    """
     from kinforge.compiler.compiled import CompiledModel
+    from kinforge.model.graph import KinematicGraph
 
-    original = CompiledModel.validate
-    calls = 0
+    total = dict.fromkeys(
+        (
+            "validate_calls",
+            "graph_validations",
+            "edges_checked",
+            "descendant_walks",
+            "bodies_walked",
+        ),
+        0,
+    )
+    validate, graph_validate = CompiledModel.validate, KinematicGraph.validate
+    descendants = KinematicGraph.descendants
 
-    def counting(self: Any) -> None:
-        nonlocal calls
-        calls += 1
-        original(self)
+    def counting_validate(self: Any) -> None:
+        total["validate_calls"] += 1
+        validate(self)
 
-    found: dict[str, int] = {}
-    CompiledModel.validate = counting  # type: ignore[method-assign]
+    def counting_graph_validate(self: Any) -> None:
+        total["graph_validations"] += 1
+        total["edges_checked"] += len(self.joints)
+        graph_validate(self)
+
+    def counting_descendants(self: Any, body: str) -> list[str]:
+        found = descendants(self, body)
+        total["descendant_walks"] += 1
+        total["bodies_walked"] += len(found)
+        return found
+
+    found: dict[str, dict[str, int]] = {}
+    CompiledModel.validate = counting_validate  # type: ignore[method-assign]
+    KinematicGraph.validate = counting_graph_validate  # type: ignore[method-assign]
+    KinematicGraph.descendants = counting_descendants  # type: ignore[method-assign]
     try:
         for name, fn in stages.items():
-            if name == "validate":
-                continue
-            calls = 0
+            for key in total:
+                total[key] = 0
             fn()
-            found[name] = calls
+            found[name] = dict(total)
     finally:
-        CompiledModel.validate = original  # type: ignore[method-assign]
+        CompiledModel.validate = validate  # type: ignore[method-assign]
+        KinematicGraph.validate = graph_validate  # type: ignore[method-assign]
+        KinematicGraph.descendants = descendants  # type: ignore[method-assign]
     return found
 
 
@@ -154,7 +186,7 @@ def measure(
         fn()
         peaks[name] = tracemalloc.get_traced_memory()[1] / (1024 * 1024)
         tracemalloc.stop()
-    validations = _count_validations(stages)
+    work = _count_work(stages)
     sdf = stages["render_sdf"]()
     urdf = stages["render_urdf"]()
     bounds = stages["broad_phase"]()
@@ -167,6 +199,9 @@ def measure(
         "urdf_links": urdf.count(b"<link "),
         "sdf_bytes": len(sdf),
         "candidate_pairs": len(bounds.candidates),
+        # over one pass through the pipeline (every stage once, `validate` included)
+        "edges_checked": sum(w["edges_checked"] for w in work.values()),
+        "bodies_walked": sum(w["bodies_walked"] for w in work.values()),
     }
     return {
         "counts": counts,
@@ -179,7 +214,12 @@ def measure(
                 "max_s": max(warm[name]),
                 "runs": len(warm[name]),
                 "peak_mib": peaks[name],
-                "validate_calls": validations.get(name),
+                "validate_calls": (
+                    None if name == "validate" else work[name]["validate_calls"]
+                ),
+                "traversal": {
+                    k: v for k, v in work[name].items() if k != "validate_calls"
+                },
             }
             for name in stages
         },
@@ -318,7 +358,7 @@ def summarize(records: Sequence[dict[str, Any]]) -> str:
             f"{family}, gc {'on' if collector else 'off'} (median of "
             f"{rows[0]['repeat']} warm runs; ms and growth when the size doubles; "
             "a censored run has no numbers)",
-            f"{'size':>6} {'entities':>8} {'links':>8} {'valid.':>6} {'pairs':>8}"
+            f"{'size':>6} {'entities':>8} {'links':>8} {'edges':>8} {'walked':>8} {'pairs':>8}"
             + "".join(f" {s:>20}" for s in STAGES),
         ]
         prev: dict[str, Any] | None = None
@@ -331,7 +371,6 @@ def summarize(records: Sequence[dict[str, Any]]) -> str:
                 prev = None
                 continue
             counts = r["counts"]
-            validations = sum(s["validate_calls"] or 0 for s in r["stages"].values())
             cells = []
             for stage in STAGES:
                 ms = r["stages"][stage]["median_s"] * 1e3
@@ -341,7 +380,8 @@ def summarize(records: Sequence[dict[str, Any]]) -> str:
                 cells.append(f"{ms:10.2f}{grow:>9}")
             lines.append(
                 f"{r['size']:6d} {r['entities']:8d} {counts['emitted_links']:8d} "
-                f"{validations:6d} {counts['candidate_pairs']:8d} " + " ".join(cells)
+                f"{counts['edges_checked']:8d} {counts['bodies_walked']:8d} "
+                f"{counts['candidate_pairs']:8d} " + " ".join(cells)
             )
             prev = r
         lines.append("")
@@ -359,6 +399,7 @@ def _child(args: argparse.Namespace) -> int:
     family, size = args.child
     if args.max_rss_mib is not None:
         _watch_memory(args.max_rss_mib)
+    logging.disable(logging.CRITICAL)  # the exporters warn once per body; not timed
     if args.no_gc:
         gc.disable()
     with tempfile.TemporaryDirectory() as tmp:

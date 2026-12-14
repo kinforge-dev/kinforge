@@ -1,0 +1,76 @@
+name: Scaling benchmark
+
+# Measures how compile, export and the broad phase scale on seeded workcell
+# families (benchmarks/run.py) and charts the result. It is its own workflow so
+# that a manual dispatch runs a benchmark and nothing else. It runs on demand and
+# weekly, never on pull requests, is not a required check and enforces no time
+# budget until the noise policy in docs/performance.md is met.
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      family:
+        description: "Workcell family: chain, wide_tree, repeated_cells, dense_scene or all"
+        default: all
+      sizes:
+        description: "Comma-separated sizes (empty: each family's defaults)"
+        default: ""
+      repeat:
+        description: "Warm repetitions per stage"
+        default: "5"
+      seed:
+        description: "Seed of the generators"
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scaling:
+    name: Scaling benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[bench]"
+      - name: Run the harness
+        env:
+          FAMILY: ${{ inputs.family || 'all' }}
+          SIZES: ${{ inputs.sizes }}
+          REPEAT: ${{ inputs.repeat || '5' }}
+          SEED: ${{ inputs.seed || '0' }}
+        run: |
+          set -o pipefail
+          python -m benchmarks.run --family "$FAMILY" ${SIZES:+--sizes "$SIZES"} \
+            --repeat "$REPEAT" --seed "$SEED" --timeout 900 --max-rss-mib 4096 \
+            --out results.jsonl | tee scaling-summary.txt
+      - name: Draw the charts
+        run: python -m benchmarks.plot results.jsonl --out-dir charts
+      - name: Add the summary to the run
+        run: |
+          {
+            echo '```'
+            cat scaling-summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain results and charts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scaling-${{ github.run_id }}
+          path: |
+            results.jsonl
+            scaling-summary.txt
+            charts/
+          retention-days: 90
+          if-no-files-found: error

@@ -13,9 +13,9 @@ requests opened before fragments) or carrying the `no changelog` label, and it
 fails any added fragment with a bad name. Run it locally with
 `python scripts/check_changelog_fragment.py origin/master`.
 
-The `Scaling benchmark` job runs `benchmarks/run.py` and `benchmarks/plot.py`
+The `Scaling benchmark` workflow (`scaling.yml`, separate from `ci.yml` so that a dispatch runs only it) runs `benchmarks/run.py` and `benchmarks/plot.py`
 (see [docs/performance.md](../../docs/performance.md#scaling-harness)) on a manual
-`workflow_dispatch` (family, sizes and repeat are inputs) and on the weekly
+`workflow_dispatch` (family, sizes, repeat and seed are inputs) and on the weekly
 schedule, never on pull requests. It uploads `results.jsonl`, the summary and
 two charts as one artifact, and it is advisory: it is not in the required checks
 and enforces no time budget. A run past its timeout or memory ceiling is recorded

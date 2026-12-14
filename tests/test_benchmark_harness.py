@@ -24,11 +24,14 @@ def test_families_are_reproducible_and_compile(family: str) -> None:
     assert compile_v1(parse_object(first)).instances
 
 
-def test_seeds_change_only_the_seeded_family() -> None:
-    assert families.generate("dense_scene", 12, 1) != families.generate(
-        "dense_scene", 12, 2
-    )
-    assert families.generate("chain", 12, 1) == families.generate("chain", 12, 2)
+@pytest.mark.parametrize("family", list(families.FAMILIES))
+def test_a_seed_changes_the_numbers_and_never_the_counts(family: str) -> None:
+    first, second = families.generate(family, 12, 1), families.generate(family, 12, 2)
+    assert first != second
+    a, b = (compile_v1(parse_object(d)) for d in (first, second))
+    assert [len(x.bodies) for x in (a, b)] == [len(a.bodies)] * 2
+    assert len(a.joints) == len(b.joints) and len(a.instances) == len(b.instances)
+    assert set(a.bodies) == set(b.bodies) and set(a.joints) == set(b.joints)
 
 
 def test_sizes_mean_what_they_say() -> None:
@@ -41,7 +44,7 @@ def test_sizes_mean_what_they_say() -> None:
         families.wide_tree(5, 0)
 
 
-def test_the_chain_matches_the_analysis_benchmark() -> None:
+def test_the_chain_has_the_shape_of_the_analysis_benchmark() -> None:
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -51,7 +54,25 @@ def test_the_chain_matches_the_analysis_benchmark() -> None:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    assert module.chain(30) == families.chain(30)
+    theirs, ours = module.chain(30), families.chain(30)
+    assert [b["name"] for b in theirs["model"]["bodies"]] == [
+        b["name"] for b in ours["model"]["bodies"]
+    ]
+    assert [
+        (j["name"], j["parent"], j["child"]) for j in theirs["model"]["joints"]
+    ] == [(j["name"], j["parent"], j["child"]) for j in ours["model"]["joints"]]
+    assert theirs["assemblies"] == ours["assemblies"]
+
+
+@pytest.mark.parametrize("family", ["chain", "wide_tree"])
+@pytest.mark.parametrize("seed", [0, 1, 2, 3])
+def test_sparse_families_stay_free_of_candidate_pairs_whatever_the_seed(
+    family: str, seed: int
+) -> None:
+    from kinforge.analysis import world_bounds
+
+    model = compile_v1(parse_object(families.generate(family, 80, seed)))
+    assert world_bounds(model).candidates == ()
 
 
 def test_a_denser_scene_has_more_candidate_pairs() -> None:
@@ -101,6 +122,26 @@ def test_doubling_a_chain_doubles_the_work_counts(
     ]
     assert calls[0] == calls[1]
     assert calls[0]["render_sdf"] >= 1 and calls[0]["validate"] is None
+
+
+def test_traversal_counts_double_with_the_chain_and_calls_do_not(
+    records: list[dict[str, Any]],
+) -> None:
+    small, large = records[0], records[1]
+    for key in ("edges_checked", "bodies_walked"):
+        assert small["counts"][key] > 0
+        assert large["counts"][key] / small["counts"][key] == pytest.approx(
+            2.0, rel=0.05
+        )
+    for stage in run.STAGES:
+        a, b = small["stages"][stage]["traversal"], large["stages"][stage]["traversal"]
+        for call in ("graph_validations", "descendant_walks"):
+            assert a[call] == b[call]
+        assert b["edges_checked"] == a["edges_checked"] * 2 or a["edges_checked"] == 0
+    # forward kinematics walks every body below the root once and checks the graph
+    fk = large["stages"]["forward_kinematics"]["traversal"]
+    assert fk["bodies_walked"] == large["counts"]["bodies"] - 1
+    assert fk["edges_checked"] == large["counts"]["joints"] * fk["graph_validations"]
 
 
 def test_dense_scenes_report_candidate_pairs_apart_from_time(
