@@ -67,7 +67,7 @@ pointers in tooling because human messages and remedies can change.
 | KF213 | A parameter value has the wrong type (a fractional integer, a boolean or string for a number, a number for a boolean) |
 | KF214 | A parameter value or default is outside its declared bounds |
 | KF215 | A required parameter has no value and no default |
-| KF216 | A parameter declaration or a `{"param": ...}` reference is invalid: unit, bounds or type of a declaration, an undeclared parameter, a wrong kind for the position, or a malformed `scale` or `offset`; a malformed or ill-typed expression or constraint |
+| KF216 | A parameter declaration or a `{"param": ...}` reference is invalid: unit, bounds or type of a declaration, an undeclared parameter, a wrong kind for the position, or a malformed `scale` or `offset`; a malformed or ill-typed expression or constraint, or a parameter of a type other than length, angle, integer, mass, density or boolean |
 | KF217 | A component expression divides by zero or is not finite for the bound values (reported at the expression, with the values) |
 | KF218 | A component constraint fails for the bound values (reported at the constraint, with both sides and the values) |
 | KF301 | A second placement repeats an instance name |
