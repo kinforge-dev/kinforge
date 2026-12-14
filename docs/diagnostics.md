@@ -51,6 +51,9 @@ pointers in tooling because human messages and remedies can change.
 | KF116 | A migration was requested to the schema version the document already has (an explicit `kinforge migrate --to`, or the Python target), so there is nothing to migrate |
 | KF117 | An `external_models` SDF file is not one readable model: not XML, a DTD or entity, a world file, several models, no model name, too many elements or levels, or over the size limit; or a declared anchor is not a link, frame or joint of the model |
 | KF118 | An external SDF model's `<include>` chain loops or nests deeper than 8 files; the message lists the chain |
+| KF120 | A component package or archive is malformed or unsafe: a bad manifest, an escaping, duplicate or non-regular member, too many files or bytes, a link in the source directory, or a destination that is not empty |
+| KF121 | A component archive's digest, or a member's, differs from the manifest or the release record, or a member is missing or unlisted; the message names the file with both digests |
+| KF122 | An unpacked component package's fixture suite did not pass |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
