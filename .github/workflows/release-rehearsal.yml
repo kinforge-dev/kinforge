@@ -46,14 +46,16 @@ jobs:
           python-version: "3.12"
       - name: Install the build tools
         run: python -m pip install build twine
-      - name: Build the wheel and the sdist twice from this revision
+      - name: Build the wheel and the sdist twice, each from its own copy of this revision
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" | tee -a "$GITHUB_ENV"
           for n in a b; do
-            git clean -fdxq -e "dist-*"
-            python -m build --sdist --wheel --outdir "dist-$n"
+            mkdir "src-$n"
+            git archive HEAD | tar -x -C "src-$n"
+            (cd "src-$n" && python -m build --sdist --wheel --outdir "$GITHUB_WORKSPACE/dist-$n")
           done
+          pip list 2>/dev/null | grep -iE '^(build|twine|setuptools|wheel|pip) ' | tee -a tool-versions.txt
       - name: Compare the two builds
         run: python scripts/check_release.py compare dist-a dist-b
       - name: Check the metadata, the contents, the changelog fragments and the tag
@@ -65,12 +67,20 @@ jobs:
       - name: Record the checksums
         run: |
           python scripts/check_release.py sums dist-a
+          python scripts/check_release.py check dist-a --rehearse --require-sums
           {
             echo "### Release candidate"
             echo '```'
             cat dist-a/SHA256SUMS
             echo '```'
             echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH, from commit $GITHUB_SHA"
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "This run built GitHub's merge of the pull request into the base branch, not a release commit: do not publish this candidate."
+            fi
+            echo "Build tools (the wheel bytes depend on them):"
+            echo '```'
+            cat tool-versions.txt
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

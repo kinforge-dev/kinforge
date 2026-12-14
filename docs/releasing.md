@@ -13,19 +13,24 @@ Run it from a clean checkout of the commit you mean to release. Locally:
 ```bash
 python -m pip install build twine
 export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-for n in a b; do git clean -fdxq -e "dist-*"; python -m build --sdist --wheel --outdir "dist-$n"; done
+for n in a b; do                       # each build from its own copy of the commit: nothing leftover
+  mkdir "src-$n" && git archive HEAD | tar -x -C "src-$n"
+  (cd "src-$n" && python -m build --sdist --wheel --outdir "$OLDPWD/dist-$n")
+done
 python scripts/check_release.py compare dist-a dist-b      # two builds agree
 python -m twine check --strict dist-a/*
-python scripts/check_release.py check dist-a --rehearse --tag vX.Y.Z
 python scripts/check_release.py sums dist-a                # writes dist-a/SHA256SUMS
+python scripts/check_release.py check dist-a --rehearse --require-sums --tag vX.Y.Z
 DIST_DIR="$PWD/dist-a" bash scripts/check-distributions.sh # installs each archive, runs the workflow
 ```
 
 On GitHub the same steps are the **Release rehearsal** workflow
 (`.github/workflows/release-rehearsal.yml`): start it from the Actions tab with the tag you
 plan to use (or leave it empty), and it also runs on pull requests that change
-`pyproject.toml`, `MANIFEST.in`, `README.md`, `CHANGELOG.md`, `changelog.d/` or the
-rehearsal itself. It builds twice, compares, checks, records the checksums in the run
+`pyproject.toml`, `MANIFEST.in`, `CHANGELOG.md`, the checker or the rehearsal itself (not on
+every pull request: almost all of them add a changelog fragment). A pull request run builds
+GitHub's merge of the branch into the base, so its candidate is a rehearsal and **must not be
+published**; run it from the release commit on the default branch. It builds twice, compares, checks, records the checksums in the run
 summary, keeps `dist/` and `SHA256SUMS` for 14 days as the **release candidate**, and then
 installs those exact files on Python 3.10 and 3.15 in clean environments and runs the
 documented offline review workflow. It is advisory: it is not one of the required checks.
@@ -34,11 +39,11 @@ documented offline review workflow. It is advisory: it is not one of the require
 
 | Step | Proves | Fails when |
 | --- | --- | --- |
-| `compare` | the wheels are byte for byte equal and the sdists hold the same files with the same modes, sizes and contents | a build depends on the clock, the machine or leftover files |
+| `compare` | the wheels are byte for byte equal and the sdists hold the same files with the same modes, sizes and contents | a build leaves something behind or is not deterministic. Both builds run on one machine seconds apart with a fixed `SOURCE_DATE_EPOCH`, so this does not test dependence on the clock or on the machine, and the wheel bytes also depend on the version of `build` and `setuptools` (the workflow summary prints them) |
 | `twine check --strict` | the metadata is valid and the description renders | the long description or a field is malformed |
 | `check` | the tag is `v` plus `project.version`; wheel and sdist name that version, the project, the licence expression and `Requires-Python` of `pyproject.toml`; a summary, a Markdown description, a `Homepage` URL, no `TODO` or `UNKNOWN`; no relative link in the description; the schemas, demo, examples, licence files and entry point are in the wheel and no tests or bytecode; the sources, `examples/`, fixtures and goldens are in the sdist and no VCS or cache folders | any of those is wrong |
 | `check` (changelog) | for a **release** (without `--rehearse`): `CHANGELOG.md` has a `## [X.Y.Z] - YYYY-MM-DD` heading and `changelog.d/` holds only its README. In a **rehearsal**: the fragments fold cleanly into that section (in a temporary copy; nothing is written) | a fragment is misnamed or empty, the heading is missing at release time, or a fragment was left behind |
-| `sums` and `sha256sum -c` | the files that are installed are the files that were checked | a byte changed between steps |
+| `sums`, `check --require-sums` and `sha256sum -c` | the files that are installed are the files that were checked; `--require-sums` makes a missing checksum file a failure, as a release must | a byte changed between steps, or the file is missing |
 | `check-distributions.sh` | each archive installs into a clean environment, `pip check` passes, the bundled schemas and licence are present, the quick start and the offline review workflow run from the install, and the schema compatibility test passes | an install or a documented command breaks |
 
 ### Reproducibility, exactly
@@ -59,7 +64,7 @@ file, never a rebuild.
 3. Fold the changelog: `python scripts/collect_changelog.py --release X.Y.Z --date YYYY-MM-DD`,
    review the diff and merge it through a pull request.
 4. Run the rehearsal on the merged commit and read the summary. Without `--rehearse`
-   (`check dist-a --tag vX.Y.Z`) the changelog check is the strict one and must pass.
+   (`check dist-a --tag vX.Y.Z --require-sums`) the changelog check is the strict one and must pass.
 5. Review the candidate's contents list in the run, and compare the versions in the compatibility
    table of [docs/baseline-1.1.1.md](baseline-1.1.1.md) with what you are shipping.
 6. A maintainer other than the author approves the release.

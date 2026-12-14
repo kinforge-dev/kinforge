@@ -14,8 +14,9 @@ if [ -n "${DIST_DIR:-}" ]; then
     case "$DIST_DIR" in /*) ;; *) echo "DIST_DIR must be an absolute path" >&2; exit 2 ;; esac
     dist=$DIST_DIR
     shopt -s nullglob
-    archives=("$dist"/*.whl "$dist"/*.tar.gz)
-    if [ "${#archives[@]}" -ne 2 ]; then
+    wheels=("$dist"/*.whl)
+    sdists=("$dist"/*.tar.gz)
+    if [ "${#wheels[@]}" -ne 1 ] || [ "${#sdists[@]}" -ne 1 ]; then
         echo "DIST_DIR must hold exactly one wheel and one sdist" >&2
         exit 2
     fi

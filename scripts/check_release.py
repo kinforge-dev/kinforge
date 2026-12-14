@@ -1,6 +1,6 @@
 """Verify a release candidate without publishing it (standard library only).
 
-    python scripts/check_release.py check DIST_DIR [--tag vX.Y.Z] [--rehearse]
+    python scripts/check_release.py check DIST_DIR [--tag vX.Y.Z] [--rehearse] [--require-sums]
     python scripts/check_release.py compare DIST_A DIST_B
     python scripts/check_release.py sums DIST_DIR
 
@@ -21,7 +21,8 @@ were built from, and fails on the first thing a release must not ship with:
   rehearsal before the release uses, the fragments are instead folded into a
   temporary copy and the check says what the release section would hold, so a
   badly named fragment fails now and nothing in the repository changes;
-* ``SHA256SUMS``, if present, matches the files.
+* ``SHA256SUMS``, if present, matches the files; with ``--require-sums``, which is what
+  a release uses, it must be present.
 
 ``compare`` checks that two builds of the same revision agree: the wheels must be
 byte for byte equal, and the sdists must hold the same members with the same
@@ -70,8 +71,11 @@ SDIST_REQUIRED = (
     *(f"kinforge/schema/{name}" for name in SCHEMAS),
 )
 SDIST_REQUIRED_FOLDERS = ("tests/fixtures/", "tests/golden/")
+# Prefixes of paths below the sdist's top folder, so a package folder named "build" is fine.
 SDIST_FORBIDDEN = (".git/", "reports/", ".hypothesis/", ".venv/", "dist/", "build/")
 PLACEHOLDERS = re.compile(r"\b(TODO|FIXME|XXX|CHANGEME|UNKNOWN)\b")
+# Inline Markdown links only: a second, weaker net. scripts/check_docs.py is the one that
+# rejects relative README links with a real parser (reference links, HTML, code spans).
 RELATIVE_LINK = re.compile(r"\]\(\s*(?!https?://|mailto:|#)([^)\s]+)")
 
 
@@ -235,7 +239,7 @@ def check_sdist(path: Path, project: dict[str, str], found: Failures) -> None:
     stray = sorted(
         n
         for n in members
-        if any(n.startswith(f) or f"/{f}" in n for f in SDIST_FORBIDDEN)
+        if any(n.startswith(f) for f in SDIST_FORBIDDEN)
         or "__pycache__" in n
         or n.endswith(".pyc")
     )
@@ -319,10 +323,15 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check_sums(dist: Path, found: Failures) -> None:
+def check_sums(dist: Path, found: Failures, required: bool = False) -> None:
     sums = dist / "SHA256SUMS"
     if not sums.is_file():
-        print("skip  no SHA256SUMS to verify")
+        if required:
+            found.fail(
+                "there is no SHA256SUMS next to the archives (write it with 'sums')"
+            )
+        else:
+            print("skip  no SHA256SUMS to verify")
         return
     names = set()
     for line in sums.read_text(encoding="utf-8").splitlines():
@@ -375,7 +384,7 @@ def run_check(args: argparse.Namespace) -> int:
     check_wheel(wheel, project, found)
     check_sdist(sdist, project, found)
     check_changelog(root, project["version"], args.rehearse, found)
-    check_sums(dist, found)
+    check_sums(dist, found, args.require_sums)
     print(
         f"\n{len(found)} problem(s)" if found else "\nrelease candidate checks passed"
     )
@@ -389,10 +398,26 @@ def run_compare(args: argparse.Namespace) -> int:
     if sha256(wheel_a) == sha256(wheel_b):
         found.ok(f"the wheels are byte for byte equal ({sha256(wheel_a)[:16]}...)")
     else:
-        only = sorted(set(wheel_members(wheel_a)) ^ set(wheel_members(wheel_b)))
+        wheel_a_members, wheel_b_members = wheel_members(wheel_a), wheel_members(
+            wheel_b
+        )
+        changed_files = sorted(
+            n
+            for n in wheel_a_members.keys() & wheel_b_members.keys()
+            if wheel_a_members[n] != wheel_b_members[n]
+        )
+        only = sorted(wheel_a_members.keys() ^ wheel_b_members.keys())
+        detail = [
+            *(f"{n} changed" for n in changed_files[:5]),
+            *(f"{n} in one only" for n in only[:5]),
+        ]
         found.fail(
             "the wheels differ"
-            + (f"; members in only one: {', '.join(only[:5])}" if only else "")
+            + (
+                ": " + ", ".join(detail)
+                if detail
+                else " in the archive bytes only (member times or order)"
+            )
         )
     members_a, members_b = sdist_members(sdist_a), sdist_members(sdist_b)
     changed = sorted(
@@ -441,6 +466,11 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--tag", help="the release tag, for example v1.2.0")
     check.add_argument(
         "--rehearse", action="store_true", help="fold the changelog fragments in a copy"
+    )
+    check.add_argument(
+        "--require-sums",
+        action="store_true",
+        help="fail when SHA256SUMS is missing (a release)",
     )
     check.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
     check.set_defaults(run=run_check)

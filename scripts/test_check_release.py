@@ -236,6 +236,28 @@ class ReleaseTests(TestCase):
         self.assertEqual(code, 1)
         self.assertIn("SHA256SUMS does not match kinforge-1.2.3.tar.gz", text)
 
+    def test_a_release_requires_the_checksum_file(self) -> None:
+        """Without --require-sums a missing SHA256SUMS is skipped; with it, a failure."""
+        code, text = self.run_check()
+        self.assertEqual(code, 0)
+        self.assertIn("skip  no SHA256SUMS to verify", text)
+        code, text = self.run_check("--require-sums")
+        self.assertEqual(code, 1)
+        self.assertIn("there is no SHA256SUMS next to the archives", text)
+        with redirect_stdout(io.StringIO()):
+            cr.main(["sums", str(self.dist)])
+        self.assertEqual(self.run_check("--require-sums")[0], 0)
+
+    def test_a_package_folder_named_build_is_not_a_stray_build_folder(self) -> None:
+        """Only the top level of the sdist is checked for build and dist folders."""
+        files = sdist_files()
+        files["kinforge/build/helper.py"] = b""
+        self.build(sdist=files)
+        self.assertEqual(self.run_check()[0], 0)
+        files["build/lib/x.py"] = b""
+        self.build(sdist=files)
+        self.assertEqual(self.run_check()[0], 1)
+
     def test_two_folders_must_hold_exactly_one_wheel_and_one_sdist(self) -> None:
         """An extra archive is an error, not a silent choice."""
         shutil.copy(
@@ -291,5 +313,18 @@ class CompareTests(TestCase):
         write_wheel(self.b / f"kinforge-{VERSION}-py3-none-any.whl", files)
         code, text = self.compare()
         self.assertEqual(code, 1)
-        self.assertIn("the wheels differ", text)
+        self.assertIn("the wheels differ: kinforge/cli.py changed", text)
         self.assertIn("examples/industrial_arm.json changed", text)
+
+    def test_wheels_that_differ_only_in_bytes_say_so(self) -> None:
+        """Same members and contents but a different archive (member times)."""
+        with zipfile.ZipFile(
+            self.b / f"kinforge-{VERSION}-py3-none-any.whl", "w"
+        ) as archive:
+            for name, data in wheel_files().items():
+                archive.writestr(zipfile.ZipInfo(name, (2030, 6, 1, 0, 0, 0)), data)
+        code, text = self.compare()
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "the wheels differ in the archive bytes only (member times or order)", text
+        )
