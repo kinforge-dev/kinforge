@@ -220,6 +220,8 @@
             "length",
             "angle",
             "integer",
+            "mass",
+            "density",
             "boolean"
           ]
         },
@@ -274,6 +276,44 @@
             "properties": {
               "unit": {
                 "const": "rad"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "mass"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "unit"
+            ],
+            "properties": {
+              "unit": {
+                "const": "kg"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "density"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "unit"
+            ],
+            "properties": {
+              "unit": {
+                "const": "kg/m^3"
               }
             }
           }
