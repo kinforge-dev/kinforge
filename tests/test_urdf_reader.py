@@ -170,7 +170,10 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
     )
     assert base.collision == Geometry("box", size=(2, 3, 4))
     assert slider.visual == Geometry("sphere", radius=0.5)
-    assert slider.collision == Geometry("cylinder", radius=0.2, length=1)
+    # URDF centres a cylinder; Kinforge's rule would not, so the origin is stored.
+    assert slider.collision == Geometry(
+        "cylinder", radius=0.2, length=1, origin=Pose(xyz=(0.0, 0.0, 0.0))
+    )
     slide, spin = model.joints["slide"], model.joints["spin"]
     assert slide.type == "prismatic"
     assert slide.axis == (1, 0, 0)
@@ -213,7 +216,9 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
     result = read_urdf(source, allow_partial=True)
     model, warnings = result.model, result.coverage
     assert set(model.bodies) == {"base", "arm", "float", "plane"}
-    assert model.bodies["base"].visual == Geometry("mesh", uri="base.stl")
+    assert model.bodies["base"].visual == Geometry(
+        "mesh", uri="base.stl", origin=Pose(xyz=(0.0, 0.0, 1.0))
+    )
     assert set(model.joints) == {"hinge"}
     assert all(w.code == "KF104" and w.severity == "warning" for w in warnings)
     assert [w.pointer for w in warnings] == sorted(
@@ -221,7 +226,6 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
             "/robot",
             "/robot/gazebo",
             "/robot/transmission",
-            "/robot/link[1]/visual[1]/origin",
             "/robot/link[1]/visual[2]",
             "/robot/joint[1]/mimic",
             "/robot/joint[1]/safety_controller",
@@ -456,7 +460,7 @@ def test_number_syntax_accepted(tmp_path: Path, text: str, mass: float) -> None:
         assert body.mass == mass
 
 
-def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
+def test_geometry_origins_are_read_and_the_rule_is_not_stored(tmp_path: Path) -> None:
     urdf = tmp_path / "cyl.urdf"
     urdf.write_text(
         """<robot name="r">
@@ -471,5 +475,9 @@ def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     result = read_urdf(urdf, allow_partial=True)
-    # The visual origin follows the rule; the collision origin does not.
-    assert [d.pointer for d in result.coverage] == ["/robot/link[1]/collision/origin"]
+    body = result.model.bodies["a"]
+    # The visual origin is the rule, so nothing is stored; the collision origin
+    # is not, so it is kept. Neither is a coverage gap.
+    assert body.visual.origin is None
+    assert body.collision.origin == Pose(xyz=(0.0, 0.0, 0.3), rpy=None)
+    assert not [d for d in result.coverage if "origin" in d.pointer]

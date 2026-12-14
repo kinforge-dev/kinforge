@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Union
+from typing import Optional, Union
 
 from pydantic import ValidationError
 
@@ -9,11 +9,14 @@ from kinforge.compiler.compiled import CompiledModel
 from kinforge.compiler.compiler_v0 import _compile
 from kinforge.compiler.components import (
     LoweredComponent,
+    geometry_origins,
     lower_placements,
     synthetic_key,
 )
 from kinforge.errors import CompileError
+from kinforge.model.inertia import Inertial
 from kinforge.model.joint import JointLimits
+from kinforge.model.pose import Pose
 from kinforge.parser import models_v0
 from kinforge.parser.diagnostics import validation_diagnostics
 from kinforge.parser.models_v0 import DocumentV0
@@ -31,6 +34,9 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
     # strip the fields v0 does not know; 1.0 and 1.1 fields lower below
     for body in v0_like["model"]["bodies"]:
         body.pop("inertial", None)
+        for role in ("visual", "collision"):
+            if body.get(role):
+                body[role].pop("origin", None)
     for joint in v0_like["model"].get("joints", []):
         for name in ("effort", "velocity"):
             (joint.get("limits") or {}).pop(name, None)
@@ -70,7 +76,7 @@ def compile_v1(doc: Union[DocumentV1, DocumentV11]) -> CompiledModel:
 def _lower_v11(
     compiled: CompiledModel, doc: DocumentV11, lowered: dict[str, LoweredComponent]
 ) -> None:
-    """Attach ``inertial``, joint effort and velocity limits, and ``static``."""
+    """Attach ``inertial``, geometry origins, joint effort and velocity limits, and ``static``."""
     dynamics = {
         joint.name: (joint.limits.effort, joint.limits.velocity)
         for joint in doc.model.joints
@@ -94,9 +100,19 @@ def _lower_v11(
         for body in doc.model.bodies
         if body.inertial is not None
     }
+    origins = geometry_origins(doc.model.bodies)
+
+    def attach(key: str, inertial: Optional[Inertial], placed: dict[str, Pose]) -> None:
+        body = compiled.bodies[key]
+        if inertial is not None:
+            body = replace(body, inertial=inertial)
+        for role, pose in placed.items():
+            body = replace(body, **{role: replace(getattr(body, role), origin=pose)})
+        compiled.bodies[key] = body
+
     if not compiled.instances:  # an implicit model keeps the local names
-        for local, inertial in inertials.items():
-            compiled.bodies[local] = replace(compiled.bodies[local], inertial=inertial)
+        for local in {*inertials, *origins}:
+            attach(local, inertials.get(local), origins.get(local, {}))
         for joint in doc.model.joints:
             add_dynamics(joint.name, joint.name)
         return
@@ -104,12 +120,11 @@ def _lower_v11(
         compiled.instances[inst.name] = replace(
             compiled.instances[inst.name], static=inst.static
         )
-        own = lowered[synthetic_key(inst)].inertials if inst.component else inertials
+        own = lowered[synthetic_key(inst)] if inst.component else None
+        own_inertials = own.inertials if own else inertials
+        own_origins = own.origins if own else origins
         if not inst.component:  # a component's joints come from its own file
             for local, key in compiled.members_for(inst.name).joints.items():
                 add_dynamics(key, local)
         for local, key in compiled.members_for(inst.name).bodies.items():
-            if local in own:
-                compiled.bodies[key] = replace(
-                    compiled.bodies[key], inertial=own[local]
-                )
+            attach(key, own_inertials.get(local), own_origins.get(local, {}))
