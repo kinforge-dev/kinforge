@@ -15,7 +15,7 @@ from typing import Any, Dict, Mapping
 from pydantic import ValidationError
 
 from kinforge.compiler.assemblies import resolve_assemblies
-from kinforge.compiler.repeat import expand_members
+from kinforge.compiler.repeat import _with_values, expand_members
 from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body
@@ -24,8 +24,13 @@ from kinforge.model.inertia import Inertial
 from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.numeric import check_state
 from kinforge.model.pose import Pose
-from kinforge.parser import models_v0
-from kinforge.parser.components import LoadedComponent, ParameterDef, file_pointer
+from kinforge.parser import expressions, models_v0
+from kinforge.parser.components import (
+    LoadedComponent,
+    ParameterDef,
+    SubstitutionError,
+    file_pointer,
+)
 from kinforge.parser.components import substitute as substitute_model
 from kinforge.parser.components import type_matches, walk_references, within
 from kinforge.parser.diagnostics import validation_diagnostics
@@ -122,6 +127,8 @@ def bind_parameters(doc: DocumentV11) -> dict[str, BoundComponent]:
             continue
         component = _find(doc, inst.component)
         found, problems = _bind_one(inst, index, component)
+        if not problems:
+            problems = _constraint_problems(inst, component, found)
         issues.extend(problems)
         if not problems:
             bound[inst.name] = BoundComponent(inst.name, index, component, found)
@@ -190,6 +197,62 @@ def _bind_one(
                 )
             )
     return found, issues
+
+
+_SYMBOLS = expressions.COMPARISONS
+
+
+def _constraint_problems(
+    inst: InstanceV11, component: LoadedComponent, found: Mapping[str, Binding]
+) -> list[Diagnostic]:
+    """Constraints that the bound values violate (KF218) or cannot evaluate (KF217)."""
+    values = {name: b.value for name, b in found.items()}
+    issues: list[Diagnostic] = []
+    for i, item in enumerate(component.definition.constraints):
+        where = file_pointer(component.relpath, pointer("constraints", i, "require"))
+        left, right = item.require["args"]
+        names = list(
+            dict.fromkeys(
+                [*expressions.parameters_in(left), *expressions.parameters_in(right)]
+            )
+        )
+        related = tuple(found[n].pointer for n in names if n in found)
+        try:
+            a, b = expressions.evaluate(left, values), expressions.evaluate(
+                right, values
+            )
+        except expressions.ExprError as exc:
+            issues.append(
+                Diagnostic(
+                    where,
+                    "KF217",
+                    f"{exc.message} ({_with_values(names, values)}) for "
+                    f"{inst.name!r} of {component.key}",
+                    related=related,
+                )
+            )
+            continue
+        symbol = _SYMBOLS[item.require["op"]]
+        holds = {
+            "ge": a >= b,
+            "gt": a > b,
+            "le": a <= b,
+            "lt": a < b,
+        }[item.require["op"]]
+        if not holds:
+            text = f"{expressions.render(left)} {symbol} {expressions.render(right)}"
+            note = f": {item.message}" if item.message else ""
+            issues.append(
+                Diagnostic(
+                    where,
+                    "KF218",
+                    f"constraint {text} fails for {inst.name!r} of {component.key}: "
+                    f"{a:g} {symbol} {b:g} is false ({_with_values(names, values)})"
+                    f"{note}",
+                    related=related,
+                )
+            )
+    return issues
 
 
 def _expected(spec: ParameterDef) -> str:
@@ -268,7 +331,23 @@ def lower_component(
             for item in items
         )
 
-    substituted = substitute_model(raw_model, values)
+    try:
+        substituted = substitute_model(raw_model, values)
+    except SubstitutionError as exc:
+        raise CompileError(
+            diagnostics=(
+                Diagnostic(
+                    map_pointer(pointer("model", *exc.path)),
+                    "KF217",
+                    f"{exc.message} ({_with_values(exc.params, values)})",
+                    related=tuple(
+                        bound.bindings[n].pointer
+                        for n in exc.params
+                        if n in bound.bindings
+                    ),
+                ),
+            )
+        ) from exc
     try:
         model = ModelDefV11.model_validate(substituted)
     except ValidationError as exc:

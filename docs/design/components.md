@@ -73,8 +73,9 @@ default is required.
 
 Anywhere the model takes a number, a component file may write
 `{"param": "<name>", "scale": s, "offset": o}` (`scale` default 1, `offset` default
-0, both finite numbers). The value is `bound * s + o`. That is the whole language:
-no arithmetic between parameters, no conditionals, no strings. The reference
+0, both finite numbers). The value is `bound * s + o`. For arithmetic between
+parameters see [Expressions and constraints](#expressions-and-constraints); there are
+no conditionals and no strings. The reference
 replaces the number before the model is validated, so every validation error keeps
 the pointer of the component file.
 
@@ -85,13 +86,57 @@ the parameters typed:
 | --- | --- | --- |
 | length | `xyz` of poses and joint origins, geometry `size`, `radius`, `length`, prismatic joint limits | `length` |
 | angle | `rpy`, revolute joint limits | `angle` |
-| count | `count` of a repeat group (a bare reference, no `scale` or `offset`) | `integer` |
+| count | `count` of a repeat group (a reference or an integer expression) | `integer` |
 | none | `mass`, `inertial`, joint `axis`, mesh `scale`, `scale` and `offset` of a reference | not allowed |
 
 A mismatch (a `length` in `rpy`, an `angle` in `size`, any reference in a "none"
 position) is KF216, and `scale` stays dimensionless. `boolean` parameters are
 recorded and bound; #48 consumes them (`if` and repeat guards), not number
 positions.
+
+### Expressions and constraints
+
+A number may also be an **expression**: a tree of numbers, parameter references and the
+operators `add`, `sub`, `mul`, `div` (two arguments) and `neg` (one):
+
+```json
+{ "op": "div", "args": [
+    { "op": "sub", "args": [{ "param": "length" }, { "op": "mul", "args": [2, { "param": "end_margin" }] }] },
+    { "op": "sub", "args": [{ "param": "roller_count" }, 1] } ] }
+```
+
+That is the pitch of the roller conveyor, `(length - 2 * end_margin) / (roller_count - 1)`.
+It is still data: a closed set of operators, no variables, loops, functions,
+conditionals or strings, evaluated once when a placement binds. Plain numbers and the
+affine references above work unchanged and may appear anywhere inside an expression.
+
+- **Typing.** Operands are typed by the parameter kinds (length, angle, integer). `add`
+  and `sub` need equal kinds; a plain number adopts the kind of its neighbour (like the
+  `offset` of a reference). A length or angle times or over a dimensionless value (a plain
+  number or an integer parameter) keeps its kind; a length over a length is dimensionless;
+  a length times a length, a length over an angle and boolean parameters are rejected
+  (`KF216`, at the position, naming the problem). A position takes the kind it always
+  took: a length expression where a length goes, an integer expression for a repeat
+  `count`.
+- **Guards.** Division by zero, and any intermediate or final value that is not finite,
+  is `KF217` at the expression with the bound values (`count=5`) and the binding
+  pointers, never an internal error. An expression nests at most 8 levels and has at most
+  64 parts (checked iteratively before it is evaluated); a repeat's own offset shifts add
+  one level during expansion, which evaluation tolerates.
+- **Where.** Every numeric position of the model, a repeat group's `count` and `spacing`,
+  and the operands of a constraint.
+- **Constraints.** A component may list `constraints`, each
+  `{"require": {"op": "ge"|"gt"|"le"|"lt", "args": [a, b]}, "message": "..."}` over two
+  expressions of one kind. They are checked for each placement after binding (and before
+  anything is expanded); a violation is `KF218` at `file#/constraints/N/require` with the
+  rendered inequality, both sides and the values, for example
+  `constraint (length - 2 * end_margin) / (roller_count - 1) >= 2 * roller_radius fails
+  for 'infeed' of parametric_conveyor@1: 0.0484848 >= 0.08 is false (length=5.0, ...):
+  rollers closer than one diameter would intersect`. All violations of a placement are
+  reported together, with the overriding parameter pointers as related locations.
+- **Schemas.** Expressions and constraints live in component files, so
+  `component-v1.json` is extended (`constraints`, and an expression is accepted wherever a
+  number or reference is); documents (`v1.1.json`) are unchanged.
 
 ## Referencing components from a 1.1 document
 
@@ -237,7 +282,8 @@ index (`roller_0003`), so appending an item never renames the others.
   hand-written name is KF205 and every graph check applies.
 - `count` is an integer or a bare reference to an `integer` parameter; `spacing` is
   three lengths (numbers or references, in the parent frame). Spacing cannot be
-  computed from other parameters (no arithmetic), so a conveyor takes `pitch` as its
+  computed from other parameters without an expression (see
+  [Expressions and constraints](#expressions-and-constraints)), so a conveyor could take `pitch` as its
   own parameter.
 - `{index}` must appear exactly once in a member's `name` and is replaced in `name`,
   `parent`, `child` and `attached_to`. Generated bodies and joints join the

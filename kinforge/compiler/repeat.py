@@ -17,6 +17,7 @@ from math import isfinite
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from kinforge.errors import CompileError, Diagnostic, pointer
+from kinforge.parser import expressions
 from kinforge.parser.components import (
     NAME_FIELDS,
     ComponentFile,
@@ -48,11 +49,30 @@ class Expansion:
     )
 
 
-def _value(item: Any, values: Mapping[str, Any]) -> float:
-    if is_reference_candidate(item):
-        scaled = float(values[item["param"]]) * item.get("scale", 1)
-        return float(scaled + item.get("offset", 0))
-    return float(item)
+def _eval_error(
+    exc: expressions.ExprError,
+    where: str,
+    values: Mapping[str, Any],
+    binding_pointers: Mapping[str, str],
+) -> CompileError:
+    return CompileError(
+        diagnostics=(
+            Diagnostic(
+                where,
+                "KF217",
+                f"{exc.message} ({_with_values(exc.params, values)})",
+                related=tuple(
+                    binding_pointers[n] for n in exc.params if n in binding_pointers
+                ),
+            ),
+        )
+    )
+
+
+def _with_values(names: Sequence[str], values: Mapping[str, Any]) -> str:
+    return (
+        ", ".join(f"{n}={values[n]!r}" for n in names if n in values) or "no parameters"
+    )
 
 
 def _count(
@@ -60,9 +80,17 @@ def _count(
     values: Mapping[str, Any],
     where: str,
     related: Tuple[str, ...],
+    binding_pointers: Mapping[str, str],
 ) -> int:
     raw = group.count
-    value = values[raw["param"]] if is_reference_candidate(raw) else raw
+    value: Any = raw
+    if is_reference_candidate(raw):
+        try:
+            value = expressions.evaluate(raw, values)
+        except expressions.ExprError as exc:
+            raise _eval_error(exc, where, values, binding_pointers) from exc
+        if value.is_integer():
+            value = int(value)
     if not is_integer(value) or not 1 <= value <= MAX_REPEAT:
         raise CompileError(
             diagnostics=(
@@ -87,7 +115,9 @@ def _shift(container: Any, delta: List[float]) -> None:
         return  # model validation reports it
     for axis, step in enumerate(delta):
         item = xyz[axis]
-        if is_reference_candidate(item):
+        if expressions.is_expression(item):
+            xyz[axis] = {"op": "add", "args": [item, step]}
+        elif is_reference_candidate(item):
             xyz[axis] = {**item, "offset": item.get("offset", 0) + step}
         elif isinstance(item, (int, float)) and not isinstance(item, bool):
             xyz[axis] = item + step
@@ -111,11 +141,15 @@ def expand_members(
     for n, group in enumerate(definition.repeats):
         where = file_pointer(relpath, pointer("repeats", n, "count"))
         related = (
-            (binding_pointers[group.count["param"]],)
+            tuple(
+                binding_pointers[name]
+                for name in expressions.parameters_in(group.count)
+                if name in binding_pointers
+            )
             if is_reference_candidate(group.count)
             else ()
         )
-        count = _count(group, values, where, related)
+        count = _count(group, values, where, related, binding_pointers)
         total += count * sum(len(getattr(group, kind)) for kind in _KINDS)
         if total > MAX_GENERATED:
             raise CompileError(
@@ -128,7 +162,14 @@ def expand_members(
                     ),
                 )
             )
-        plan.append((n, group, count, [_value(s, values) for s in group.spacing]))
+        spacing = []
+        for axis, item in enumerate(group.spacing):
+            try:
+                spacing.append(expressions.evaluate(item, values))
+            except expressions.ExprError as exc:
+                at = file_pointer(relpath, pointer("repeats", n, "spacing", axis))
+                raise _eval_error(exc, at, values, binding_pointers) from exc
+        plan.append((n, group, count, spacing))
     for kind in _KINDS:
         slots = result.model.setdefault(kind, [])
         for n, group, count, spacing in plan:
