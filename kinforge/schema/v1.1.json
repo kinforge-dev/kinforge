@@ -249,18 +249,73 @@
           ]
         }
       },
-      "anyOf": [
+      "allOf": [
         {
-          "required": [
-            "ixx",
-            "iyy",
-            "izz"
+          "anyOf": [
+            {
+              "required": [
+                "ixx",
+                "iyy",
+                "izz"
+              ]
+            },
+            {
+              "required": [
+                "from"
+              ]
+            }
           ]
         },
         {
-          "required": [
-            "from"
-          ]
+          "dependencies": {
+            "ixx": [
+              "iyy",
+              "izz"
+            ],
+            "iyy": [
+              "ixx",
+              "izz"
+            ],
+            "izz": [
+              "ixx",
+              "iyy"
+            ]
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "ixx"
+              ]
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "pose"
+                  ]
+                },
+                {
+                  "required": [
+                    "ixy"
+                  ]
+                },
+                {
+                  "required": [
+                    "ixz"
+                  ]
+                },
+                {
+                  "required": [
+                    "iyz"
+                  ]
+                }
+              ]
+            }
+          }
         }
       ]
     }

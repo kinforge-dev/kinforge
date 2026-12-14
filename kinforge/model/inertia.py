@@ -174,7 +174,7 @@ class Inertial:
     ixz: float = 0.0
     iyz: float = 0.0
     com: Optional[Pose] = None
-    source: InertialSource = "authored"
+    source: InertialSource = "authored"  # Python only; the 1.1 schema has no such field
 
     def tensor(self) -> InertiaTensor:
         return (
@@ -219,7 +219,13 @@ class InertialRequest:
     role: Literal["collision", "visual"]
 
 
-def derive_for(body: Body, role: str, mass: Optional[float] = None) -> Inertial:
+def derive_for(
+    body: Body,
+    role: str,
+    mass: Optional[float] = None,
+    *,
+    allow_scale: bool = False,
+) -> Inertial:
     """Uniform-density inertial of the body's ``role`` primitive.
 
     The tensor is about the geometry's centre, in the geometry's own axes, and
@@ -231,6 +237,8 @@ def derive_for(body: Body, role: str, mass: Optional[float] = None) -> Inertial:
     gives the same tensor in the body's axes. Raises ``ValueError`` saying why
     when the geometry cannot supply a uniform distribution: no geometry in that
     role, a mesh, a scaled primitive, missing dimensions, or no positive mass.
+    The exporters ignore ``scale``, so ``allow_scale`` derives from the unscaled
+    primitive, which is the shape they write.
     """
     from kinforge.model.body import geometry_placement
 
@@ -246,7 +254,8 @@ def derive_for(body: Body, role: str, mass: Optional[float] = None) -> Inertial:
         raise ValueError(
             f"the {role} geometry is a mesh, whose mass distribution is unknown"
         )
-    if geometry.scale is not None and tuple(geometry.scale) != (1.0, 1.0, 1.0):
+    scaled = geometry.scale is not None and tuple(geometry.scale) != (1.0, 1.0, 1.0)
+    if scaled and not allow_scale:
         raise ValueError(
             f"the {role} {geometry.type} has a scale, which the exporters ignore"
         )
@@ -281,15 +290,16 @@ def derive_uniform(body: Body) -> tuple[Inertial, str] | None:
 
     The geometry is the collision geometry, or the visual one when the body has
     no collision geometry; see ``derive_for`` for how it is placed. A mesh, a
-    scaled primitive, a missing geometry or a body without a positive mass gives
-    None. The second item names the geometry used, for example
+    missing geometry or a body without a positive mass gives None. A scaled
+    primitive is derived unscaled, because that is the shape the exporters
+    write; an explicit ``from`` refuses it instead. The second item names the geometry used, for example
     ``"collision box"``. This is the exporter's fallback for a body that has a
     mass and no ``inertial``; an author asks for the same calculation, with its
     provenance recorded, by writing ``"inertial": {"mass": m, "from": "collision"}``.
     """
     role = "collision" if body.collision else "visual"
     try:
-        derived = derive_for(body, role)
+        derived = derive_for(body, role, allow_scale=True)
     except ValueError:
         return None
     geometry = body.collision if role == "collision" else body.visual
