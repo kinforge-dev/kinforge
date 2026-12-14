@@ -368,3 +368,18 @@ def test_a_state_change_above_the_port_moves_the_child_with_its_cause(tmp_path):
     impact = analyze(result)
     moved = {i.entity: i.causes for i in impact.impacts if i.status == "moved"}
     assert moved["b/base"] == ("instance/a/initial_joints/swing",)
+
+
+# --- lint ------------------------------------------------------------------------
+
+
+def test_lint_warns_when_the_parent_port_is_below_a_movable_joint():
+    from kinforge.lint import run_rules
+
+    def findings(port):
+        model = build(doc({"name": "a", "assembly": "unit"}, attach("b", f"a/{port}")))
+        return [d for d in run_rules(model).findings if d.code == "KFL514"]
+
+    (found,) = findings("out")  # 'out' hangs from 'arm', below the swing joint
+    assert "swing" in found.message and "'b'" in found.message
+    assert findings("in") == []  # 'in' is on the base, above every joint
