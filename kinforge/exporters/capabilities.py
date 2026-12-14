@@ -277,6 +277,9 @@ def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
             note = "no single primitive geometry, so no inertial element and the mass is dropped"
         else:
             note = f"uniform density over its {derived[1]}, centre of mass included"
+            geometry = body.collision or body.visual
+            if geometry is not None and geometry.scale not in (None, (1.0, 1.0, 1.0)):
+                note += "; the geometry's scale is ignored, as it is in the file"
         yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
