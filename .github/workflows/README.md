@@ -81,9 +81,12 @@ python -m pip install build twine
 bash scripts/check-distributions.sh
 python -m pip install ".[completion]"
 out=$(mktemp -d)
-for input in examples/*.json; do
-  kinforge build "$input" --out "$out/$(basename "$input" .json).sdf"
+for input in examples/*.json examples/*/*.json; do
+  case "$input" in *.tests.json | *.component.json) continue ;; esac
+  kinforge build "$input" --out "$out/$(basename "$(dirname "$input")")_$(basename "$input" .json).sdf"
 done
+kinforge test examples/palletizing_cell/cell.tests.json examples/palletizing_cell/cell_fixed.tests.json
+kinforge test examples/palletizing_cell/cell_bad.tests.json   # exits 5: the deliberate regression
 ```
 
 These are offline model compilation checks. They do not establish ROS,

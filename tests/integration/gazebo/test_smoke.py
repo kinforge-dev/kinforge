@@ -333,3 +333,26 @@ def test_missing_mesh_is_reported_within_the_timeout(tmp_path):
     finally:
         live.close()
     assert not live.group.group_alive()
+
+
+CELL = ROOT / "examples" / "palletizing_cell" / "cell.json"
+
+
+def test_palletizing_cell_loads_with_every_placement_and_anchored_arms(tmp_path):
+    """The whole cell loads headless; each placement is a model in the pose stream.
+
+    Static articulated placements (the arms) are anchored by a fixed joint to the
+    world, not frozen, so the world must still start and step with them.
+    """
+    world = build_world(CELL, tmp_path, gravity=False)
+    session = GazeboSession(world, tmp_path)
+    try:
+        session.wait_ready()
+        _, poses = session.step(1)
+        seen = {pose.name for pose in poses.pose}
+        expected = set(compile_v1(load_document(CELL)).instances)
+        assert expected <= seen, sorted(expected - seen)
+        assert {"arm_a", "arm_b"} <= seen
+    finally:
+        session.close()
+        assert not session.group.group_alive(), "server processes survived teardown"

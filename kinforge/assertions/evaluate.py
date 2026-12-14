@@ -5,8 +5,10 @@ from dataclasses import asdict, dataclass, replace
 from math import atan2, dist, fsum, hypot
 from typing import Literal
 
+from kinforge.analysis.overlaps import Finding, OverlapReport, explain_overlaps
 from kinforge.assertions.document import (
     AssertionDocument,
+    ClearanceTest,
     LimitsTest,
     MassTest,
     OrientationTest,
@@ -16,7 +18,7 @@ from kinforge.assertions.document import (
     Test,
 )
 from kinforge.compiler.compiled import CompiledModel
-from kinforge.compiler.kinematics import Kinematics, forward_kinematics
+from kinforge.compiler.kinematics import Kinematics, StateMode, forward_kinematics
 from kinforge.errors import Diagnostic, KinforgeError, pointer
 from kinforge.model.pose import Pose, Transform, Vec3
 from kinforge.review.query import NameKind, resolve_name
@@ -65,6 +67,8 @@ class Outcome:
     basis: str | None = None
     diagnostic: Diagnostic | None = None
     missing_bodies: tuple[str, ...] = ()
+    # Evidence for a clearance outcome: the closest pair, its placements, a repair.
+    details: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -102,9 +106,10 @@ def _resolve(model: CompiledModel, name: str, kind: NameKind, location: str) -> 
         ) from exc
 
 
-def _state(
+def _state_spec(
     model: CompiledModel, suite: AssertionDocument, name: str, location: str
-) -> Kinematics:
+) -> tuple[StateMode, dict[str, float]]:
+    """The base mode and the qualified joint overrides of a named state."""
     if name == "default":
         state = State(mode="default")
     elif name == "zero":
@@ -133,7 +138,14 @@ def _state(
             except ValueError as exc:
                 raise _invalid(path, f"Joint {key!r}: {exc}") from exc
             overrides[key] = value
-    return forward_kinematics(model, mode=state.mode, overrides=overrides)
+    return state.mode, overrides
+
+
+def _state(
+    model: CompiledModel, suite: AssertionDocument, name: str, location: str
+) -> Kinematics:
+    mode, overrides = _state_spec(model, suite, name, location)
+    return forward_kinematics(model, mode=mode, overrides=overrides)
 
 
 def _outcome(test: Test, index: int) -> Outcome:
@@ -145,7 +157,7 @@ def _outcome(test: Test, index: int) -> Outcome:
     elif isinstance(test, (MassTest, LimitsTest)):
         expected = Range(test.expected.lower, test.expected.upper)
         tolerance = test.tolerance
-    elif isinstance(test, (PositionTest, OrientationTest)):
+    elif isinstance(test, (PositionTest, OrientationTest, ClearanceTest)):
         expected = test.expected
         tolerance = test.tolerance
     else:
@@ -222,7 +234,11 @@ def _mass(model: CompiledModel, test: MassTest, outcome: Outcome) -> Outcome:
     missing = []
     masses = []
     for key in sorted(keys):
-        mass = model.bodies[key].mass
+        body = model.bodies[key]
+        # An authored inertial carries the mass when the body states none.
+        mass = body.mass
+        if mass is None and body.inertial is not None:
+            mass = body.inertial.mass
         if mass is None:
             missing.append(key)
         else:
@@ -264,9 +280,103 @@ def _limits(
     return _measured(outcome, actual, passed)
 
 
-def _evaluate(
-    model: CompiledModel, state: Kinematics, test: Test, outcome: Outcome
+_SEARCH_M = 1.0  # how far beyond the requirement a passing gap is still reported
+
+
+def _group(model: CompiledModel, names: list[str], where: str) -> set[str]:
+    for i, name in enumerate(names):
+        if name not in model.instances:
+            raise _invalid(f"{where}/{i}", f"Unknown instance {name!r}")
+    return set(names)
+
+
+def _clearance(
+    model: CompiledModel,
+    suite: AssertionDocument,
+    test: ClearanceTest,
+    outcome: Outcome,
 ) -> Outcome:
+    a = _group(model, test.subject.a, outcome.pointer + "/subject/a")
+    b = _group(model, test.subject.b, outcome.pointer + "/subject/b")
+    mode, overrides = _state_spec(model, suite, test.state, outcome.pointer + "/state")
+    required = max(test.expected - test.tolerance, 0.0)
+
+    def between(report: OverlapReport) -> list[Finding]:  # one body in each group
+        return [
+            f
+            for f in report.findings
+            if (f.a.instance in a and f.b.instance in b)
+            or (f.a.instance in b and f.b.instance in a)
+        ]
+
+    short = between(
+        explain_overlaps(
+            model, mode=mode, overrides=overrides, required_clearance_m=required
+        )
+    )
+    near = explain_overlaps(
+        model,
+        mode=mode,
+        overrides=overrides,
+        required_clearance_m=required + _SEARCH_M,
+    )
+    found = between(near)
+    closest = min(found, key=lambda f: (f.distance_m, f.a.body, f.b.body), default=None)
+    # round away float noise (0.15000000000000002) so reports are readable and stable
+    actual = round(closest.distance_m, 12) + 0.0 if closest is not None else None
+    if short:
+        worst = min(short, key=lambda f: (f.distance_m, f.a.body, f.b.body))
+        outcome = replace(outcome, actual=round(worst.distance_m, 12) + 0.0)
+        lines = []
+        for finding in sorted(short, key=lambda f: (f.distance_m, f.a.body, f.b.body))[
+            :3
+        ]:
+            lines.append(
+                f"{finding.a.body} and {finding.b.body} are "
+                f"{finding.distance_m:.4f} m apart, {finding.shortfall_m:.4f} m short "
+                f"of {required:.4f} m; placements {finding.a.placement_pointer} and "
+                f"{finding.b.placement_pointer}"
+            )
+        suggestion = next((s for s in worst.suggestions if s.placement_pointer), None)
+        if suggestion is not None:
+            x, y, z = (round(c, 6) + 0.0 for c in suggestion.translation_m)
+            lines.append(
+                f"smallest repair: move {suggestion.body} by ({x}, {y}, {z}) m "
+                f"(edit {suggestion.placement_pointer})"
+            )
+        return replace(outcome, status="fail", details=tuple(lines))
+    unresolved = sorted(
+        {
+            item.a
+            for item in near.not_checked
+            if item.reason in ("mesh", "primitive_scale", "no_geometry", "unavailable")
+            and _owner(model, item.a) in a | b
+        }
+    )
+    if unresolved:
+        return replace(
+            outcome, status="unknown", actual=actual, missing_bodies=tuple(unresolved)
+        )
+    return replace(outcome, status="pass", actual=actual)
+
+
+def _owner(model: CompiledModel, body: str) -> str | None:
+    for name in model.instances:
+        if body in model.members_for(name).bodies.values():
+            return name
+    return None
+
+
+def _evaluate(
+    model: CompiledModel,
+    state: Kinematics,
+    test: Test,
+    outcome: Outcome,
+    suite: AssertionDocument | None = None,
+) -> Outcome:
+    if isinstance(test, ClearanceTest):
+        assert suite is not None
+        return _clearance(model, suite, test, outcome)
     if isinstance(test, (PoseTest, PositionTest, OrientationTest)):
         return _pose(model, state, test, outcome)
     if isinstance(test, MassTest):
@@ -291,7 +401,7 @@ def evaluate_assertions(
                 states[test.state] = _state(
                     model, suite, test.state, outcome.pointer + "/state"
                 )
-            outcome = _evaluate(model, states[test.state], test, outcome)
+            outcome = _evaluate(model, states[test.state], test, outcome, suite)
         except _ConfigurationError as exc:
             (diagnostic,) = exc.diagnostics
             outcome = replace(outcome, diagnostic=diagnostic)

@@ -1,0 +1,464 @@
+{
+  "format": "kinforge.component/1",
+  "name": "palletizing_arm",
+  "version": "1",
+  "parameters": {
+    "pedestal_height": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.6,
+      "minimum": 0.2,
+      "maximum": 1.5
+    }
+  },
+  "model": {
+    "bodies": [
+      {
+        "name": "pedestal",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.5,
+            0.5,
+            {
+              "param": "pedestal_height"
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.5,
+            0.5,
+            {
+              "param": "pedestal_height"
+            }
+          ]
+        },
+        "inertial": {
+          "mass": 60.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "shoulder",
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.17,
+          "length": 0.32
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.17,
+          "length": 0.32
+        },
+        "inertial": {
+          "mass": 25.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "upper_arm",
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.12,
+          "length": 0.7
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.12,
+          "length": 0.7
+        },
+        "inertial": {
+          "mass": 18.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "forearm",
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.1,
+          "length": 0.6
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.1,
+          "length": 0.6
+        },
+        "inertial": {
+          "mass": 12.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "wrist_1",
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.08,
+          "length": 0.25
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.08,
+          "length": 0.25
+        },
+        "inertial": {
+          "mass": 4.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "wrist_2",
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.07,
+          "length": 0.2
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.07,
+          "length": 0.2
+        },
+        "inertial": {
+          "mass": 3.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "flange",
+        "visual": {
+          "type": "cylinder",
+          "radius": 0.06,
+          "length": 0.05
+        },
+        "collision": {
+          "type": "cylinder",
+          "radius": 0.06,
+          "length": 0.05
+        },
+        "inertial": {
+          "mass": 1.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "palm",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.14,
+            0.46,
+            0.06
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.14,
+            0.46,
+            0.06
+          ]
+        },
+        "inertial": {
+          "mass": 2.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "finger_l",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.04,
+            0.03,
+            0.14
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.04,
+            0.03,
+            0.14
+          ]
+        },
+        "inertial": {
+          "mass": 0.5,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "finger_r",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.04,
+            0.03,
+            0.14
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.04,
+            0.03,
+            0.14
+          ]
+        },
+        "inertial": {
+          "mass": 0.5,
+          "from": "collision"
+        }
+      }
+    ],
+    "joints": [
+      {
+        "name": "joint_1_yaw",
+        "type": "revolute",
+        "parent": "pedestal",
+        "child": "shoulder",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            {
+              "op": "mul",
+              "args": [
+                0.5,
+                {
+                  "param": "pedestal_height"
+                }
+              ]
+            }
+          ],
+          "rpy": [
+            0,
+            0,
+            0
+          ]
+        },
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "limits": {
+          "lower": -3.14159,
+          "upper": 3.14159
+        }
+      },
+      {
+        "name": "joint_2_pitch",
+        "type": "revolute",
+        "parent": "shoulder",
+        "child": "upper_arm",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.32
+          ],
+          "rpy": [
+            0,
+            0,
+            0
+          ]
+        },
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "limits": {
+          "lower": -2.0,
+          "upper": 2.0
+        }
+      },
+      {
+        "name": "joint_3_pitch",
+        "type": "revolute",
+        "parent": "upper_arm",
+        "child": "forearm",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.7
+          ],
+          "rpy": [
+            0,
+            0,
+            0
+          ]
+        },
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "limits": {
+          "lower": -2.6,
+          "upper": 2.6
+        }
+      },
+      {
+        "name": "joint_4_pitch",
+        "type": "revolute",
+        "parent": "forearm",
+        "child": "wrist_1",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.6
+          ],
+          "rpy": [
+            0,
+            0,
+            0
+          ]
+        },
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "limits": {
+          "lower": -2.6,
+          "upper": 2.6
+        }
+      },
+      {
+        "name": "joint_5_yaw",
+        "type": "revolute",
+        "parent": "wrist_1",
+        "child": "wrist_2",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.25
+          ],
+          "rpy": [
+            0,
+            0,
+            0
+          ]
+        },
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "limits": {
+          "lower": -3.14159,
+          "upper": 3.14159
+        }
+      },
+      {
+        "name": "joint_6_roll",
+        "type": "revolute",
+        "parent": "wrist_2",
+        "child": "flange",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.2
+          ],
+          "rpy": [
+            0,
+            0,
+            0
+          ]
+        },
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "limits": {
+          "lower": -3.14159,
+          "upper": 3.14159
+        }
+      },
+      {
+        "name": "palm_mount",
+        "type": "fixed",
+        "parent": "flange",
+        "child": "palm",
+        "origin": {
+          "xyz": [
+            0,
+            0,
+            0.08
+          ]
+        }
+      },
+      {
+        "name": "finger_l_slide",
+        "type": "prismatic",
+        "parent": "palm",
+        "child": "finger_l",
+        "origin": {
+          "xyz": [
+            0,
+            0.13,
+            0.1
+          ]
+        },
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "limits": {
+          "lower": 0.0,
+          "upper": 0.1
+        }
+      },
+      {
+        "name": "finger_r_slide",
+        "type": "prismatic",
+        "parent": "palm",
+        "child": "finger_r",
+        "origin": {
+          "xyz": [
+            0,
+            -0.13,
+            0.1
+          ]
+        },
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "limits": {
+          "lower": 0.0,
+          "upper": 0.1
+        }
+      }
+    ],
+    "frames": [
+      {
+        "name": "tcp",
+        "attached_to": "palm",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            0.17
+          ]
+        }
+      }
+    ]
+  },
+  "assembly": {
+    "root": "pedestal"
+  },
+  "ports": {
+    "tcp": "tcp"
+  }
+}

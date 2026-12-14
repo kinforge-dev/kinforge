@@ -1,0 +1,679 @@
+{
+  "format": "kinforge.component/1",
+  "name": "conveyor_stand",
+  "version": "1",
+  "parameters": {
+    "length": {
+      "type": "length",
+      "unit": "m",
+      "default": 3.8,
+      "minimum": 0.5,
+      "maximum": 30.0
+    },
+    "width": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.5,
+      "minimum": 0.2,
+      "maximum": 3.0
+    },
+    "height": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.8,
+      "minimum": 0.4,
+      "maximum": 2.0
+    },
+    "drop": {
+      "type": "length",
+      "unit": "m",
+      "default": 0.305,
+      "minimum": 0.1,
+      "maximum": 1.0
+    }
+  },
+  "constraints": [
+    {
+      "require": {
+        "op": "ge",
+        "args": [
+          {
+            "op": "sub",
+            "args": [
+              {
+                "param": "height"
+              },
+              {
+                "param": "drop"
+              }
+            ]
+          },
+          0.1
+        ]
+      },
+      "message": "the stand would have no legs: raise height or lower drop"
+    }
+  ],
+  "model": {
+    "bodies": [
+      {
+        "name": "rail",
+        "visual": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            0.05
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            {
+              "param": "length"
+            },
+            {
+              "param": "width"
+            },
+            0.05
+          ]
+        },
+        "inertial": {
+          "mass": 20.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "leg_0",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "inertial": {
+          "mass": 6.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "leg_1",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "inertial": {
+          "mass": 6.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "leg_2",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "inertial": {
+          "mass": 6.0,
+          "from": "collision"
+        }
+      },
+      {
+        "name": "leg_3",
+        "visual": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "collision": {
+          "type": "box",
+          "size": [
+            0.08,
+            0.08,
+            {
+              "op": "sub",
+              "args": [
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "param": "height"
+                    },
+                    {
+                      "param": "drop"
+                    }
+                  ]
+                },
+                0.025
+              ]
+            }
+          ]
+        },
+        "inertial": {
+          "mass": 6.0,
+          "from": "collision"
+        }
+      }
+    ],
+    "joints": [
+      {
+        "name": "leg_0_joint",
+        "type": "fixed",
+        "parent": "rail",
+        "child": "leg_0",
+        "origin": {
+          "xyz": [
+            {
+              "op": "mul",
+              "args": [
+                1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "length"
+                        }
+                      ]
+                    },
+                    0.12
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "mul",
+              "args": [
+                1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "width"
+                        }
+                      ]
+                    },
+                    0.05
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "neg",
+              "args": [
+                {
+                  "op": "add",
+                  "args": [
+                    0.025,
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "op": "sub",
+                              "args": [
+                                {
+                                  "param": "height"
+                                },
+                                {
+                                  "param": "drop"
+                                }
+                              ]
+                            },
+                            0.025
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "leg_1_joint",
+        "type": "fixed",
+        "parent": "rail",
+        "child": "leg_1",
+        "origin": {
+          "xyz": [
+            {
+              "op": "mul",
+              "args": [
+                1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "length"
+                        }
+                      ]
+                    },
+                    0.12
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "mul",
+              "args": [
+                -1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "width"
+                        }
+                      ]
+                    },
+                    0.05
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "neg",
+              "args": [
+                {
+                  "op": "add",
+                  "args": [
+                    0.025,
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "op": "sub",
+                              "args": [
+                                {
+                                  "param": "height"
+                                },
+                                {
+                                  "param": "drop"
+                                }
+                              ]
+                            },
+                            0.025
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "leg_2_joint",
+        "type": "fixed",
+        "parent": "rail",
+        "child": "leg_2",
+        "origin": {
+          "xyz": [
+            {
+              "op": "mul",
+              "args": [
+                -1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "length"
+                        }
+                      ]
+                    },
+                    0.12
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "mul",
+              "args": [
+                1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "width"
+                        }
+                      ]
+                    },
+                    0.05
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "neg",
+              "args": [
+                {
+                  "op": "add",
+                  "args": [
+                    0.025,
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "op": "sub",
+                              "args": [
+                                {
+                                  "param": "height"
+                                },
+                                {
+                                  "param": "drop"
+                                }
+                              ]
+                            },
+                            0.025
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "leg_3_joint",
+        "type": "fixed",
+        "parent": "rail",
+        "child": "leg_3",
+        "origin": {
+          "xyz": [
+            {
+              "op": "mul",
+              "args": [
+                -1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "length"
+                        }
+                      ]
+                    },
+                    0.12
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "mul",
+              "args": [
+                -1,
+                {
+                  "op": "sub",
+                  "args": [
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "param": "width"
+                        }
+                      ]
+                    },
+                    0.05
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "neg",
+              "args": [
+                {
+                  "op": "add",
+                  "args": [
+                    0.025,
+                    {
+                      "op": "mul",
+                      "args": [
+                        0.5,
+                        {
+                          "op": "sub",
+                          "args": [
+                            {
+                              "op": "sub",
+                              "args": [
+                                {
+                                  "param": "height"
+                                },
+                                {
+                                  "param": "drop"
+                                }
+                              ]
+                            },
+                            0.025
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "frames": [
+      {
+        "name": "top",
+        "attached_to": "rail",
+        "pose": {
+          "xyz": [
+            0,
+            0,
+            {
+              "param": "drop"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "assembly": {
+    "root": "rail"
+  },
+  "ports": {
+    "top": "top"
+  }
+}

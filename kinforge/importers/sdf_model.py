@@ -295,8 +295,7 @@ def _parse_root(data: bytes, rel: str) -> Element:
     """The ``<sdf>`` element of a bounded, safely parsed file."""
     if data.count(b"<") > 2 * MAX_ELEMENTS:  # bounds depth and size before parsing
         raise SdfModelError(
-            "KF117",
-            f"{rel}: more than {MAX_ELEMENTS} elements or {MAX_XML_DEPTH} levels",
+            "KF117", f"{rel}: more than {MAX_ELEMENTS} elements or {MAX_XML_DEPTH} levels"
         )
     try:
         root = parse(

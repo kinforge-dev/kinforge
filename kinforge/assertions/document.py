@@ -152,8 +152,42 @@ class StateSourceTest(_Test):
     expected: Literal["initial_joints"] = "initial_joints"
 
 
+class ClearanceSelection(_StrictModel):
+    """Two disjoint groups of placements; the smallest gap between them is measured."""
+
+    a: Annotated[list[Name], Field(min_length=1)]
+    b: Annotated[list[Name], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _disjoint(self) -> "ClearanceSelection":
+        shared = sorted(set(self.a) & set(self.b))
+        if shared:
+            raise ValueError(f"a and b must not share an instance: {shared}")
+        return self
+
+
+class ClearanceTest(_Test):
+    """Assert that no body of ``a`` comes closer than ``expected`` metres to ``b``.
+
+    The distance is the exact narrow-phase distance between collision (else
+    visual) primitives at the named state; touching counts as a gap of zero and a
+    penetration as a negative one.
+    """
+
+    assertion: Literal["clearance"]
+    subject: ClearanceSelection
+    expected: Nonnegative
+    tolerance: Nonnegative = 0.0
+
+
 Test = Annotated[
-    PoseTest | PositionTest | OrientationTest | MassTest | LimitsTest | StateSourceTest,
+    PoseTest
+    | PositionTest
+    | OrientationTest
+    | MassTest
+    | LimitsTest
+    | StateSourceTest
+    | ClearanceTest,
     Field(discriminator="assertion"),
 ]
 _KINDS = {
@@ -163,6 +197,7 @@ _KINDS = {
     "mass_total",
     "joint_limits",
     "joint_state_source",
+    "clearance",
 }
 
 

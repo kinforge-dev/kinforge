@@ -333,3 +333,47 @@ def test_schema_and_file_round_trip(tmp_path):
         evaluate_assertions(_model(), load_assertions(path)).outcomes[0].status
         == "pass"
     )
+
+
+def test_mass_total_uses_the_inertial_mass_of_a_body_without_a_mass(tmp_path):
+    from kinforge.api import compile, load
+
+    model = tmp_path / "m.json"
+    model.write_text(
+        json.dumps(
+            {
+                "version": "1.1",
+                "model": {
+                    "bodies": [
+                        {
+                            "name": "b",
+                            "collision": {"type": "box", "size": [1, 1, 1]},
+                            "inertial": {"mass": 3.0, "from": "collision"},
+                        }
+                    ]
+                },
+            }
+        )
+    )
+    suite = tmp_path / "s.json"
+    suite.write_text(
+        json.dumps(
+            {
+                "version": "1.0",
+                "model": "m.json",
+                "units": {"length": "m", "angle": "rad", "mass": "kg"},
+                "tests": [
+                    {
+                        "name": "mass",
+                        "assertion": "mass_total",
+                        "subject": {"bodies": ["b"]},
+                        "expected": {"lower": 3.0, "upper": 3.0},
+                    }
+                ],
+            }
+        )
+    )
+    outcome = evaluate_assertions(
+        compile(load(model)), load_assertions(suite)
+    ).outcomes[0]
+    assert outcome.status == "pass" and outcome.actual == 3.0
