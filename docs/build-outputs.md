@@ -89,7 +89,7 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Joint origin | `<origin xyz rpy>` in the parent link frame | none |
 | Joint axis | `<axis xyz>` in the joint frame | none |
 | Limits lower and upper | `<limit lower upper>` | none; a joint without limits gets no `<limit>` (KF410) |
-| Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
+| Limits effort and velocity (schema 1.1) | `effort` and `velocity` of `<limit>`; SDF `<limit><effort>` and `<velocity>` | none when given. URDF requires both, so one the source lacks is written as the placeholder `1.0` and reported per joint (KF409). SDF writes only what is given |
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
 | Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
 | Body mass without an `inertial` | `<inertial><origin><mass><inertia>` derived from the body's collision (else visual) box, sphere or cylinder at uniform density, centre at the geometry centre (a cylinder at `length / 2` on +Z) | Approximate (KF414). A body with no single primitive geometry gets no `<inertial>` and its mass is dropped |
