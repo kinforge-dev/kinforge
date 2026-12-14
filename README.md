@@ -93,6 +93,14 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 </div>
 
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e_roundtrip.png" width="720" alt="The UR5e as read from its URDF (left) and as Kinforge exports it again (right), both drawn by viser's own URDF loader">
+
+*The same UR5e twice: the original URDF and Kinforge's re-export, both drawn by viser's URDF loader. A test compares the world pose of each of the seven meshes.*
+
+</div>
+
 ## Quick start
 
 Kinforge ships a small two-arm demo, so nothing here needs a clone. This is the whole offline review workflow: look at a workcell, move one arm, see exactly what moved, see what a URDF could not hold, build, and watch a broken edit fail with its location. The commands run in CI against the built wheel (`scripts/demo-workflow.sh`), and the exit status comments are asserted.
