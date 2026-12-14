@@ -259,6 +259,8 @@ def _expected(spec: ParameterDef) -> str:
     return {
         "length": "a number (m)",
         "angle": "a number (rad)",
+        "mass": "a number (kg)",
+        "density": "a number (kg/m^3)",
         "integer": "an integer",
         "boolean": "true or false",
     }[spec.type]

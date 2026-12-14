@@ -26,8 +26,8 @@ FORMAT = "kinforge.component/1"
 NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 VERSION = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 PARAMETER_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-PARAMETER_TYPES = ("length", "angle", "integer", "boolean")
-UNITS = {"length": "m", "angle": "rad"}
+PARAMETER_TYPES = ("length", "angle", "integer", "mass", "density", "boolean")
+UNITS = {"length": "m", "angle": "rad", "mass": "kg", "density": "kg/m^3"}
 _MODEL_KEYS = ("bodies", "joints", "frames")
 
 
@@ -51,7 +51,7 @@ def is_integer(value: object) -> bool:
 
 
 def type_matches(kind: str, value: object) -> bool:
-    if kind in ("length", "angle"):
+    if kind in ("length", "angle", "mass", "density"):
         return is_number(value)
     if kind == "integer":
         return is_integer(value)
@@ -219,7 +219,7 @@ def _declaration_issues(name: str, spec: ParameterDef) -> list[Diagnostic]:
                 "KF216",
                 f"parameter {name!r} of type {spec.type!r} needs {want}, "
                 f"got {spec.unit!r}",
-                remedy="Parameters use SI units: m for length, rad for angle.",
+                remedy="Parameters use SI units: m, rad, kg and kg/m^3.",
             )
         )
     for field in ("default", "minimum", "maximum"):
@@ -288,8 +288,11 @@ def is_reference_candidate(node: object) -> bool:
     return isinstance(node, dict) and ("param" in node or "op" in node)
 
 
+_TENSOR = ("ixx", "iyy", "izz", "ixy", "ixz", "iyz")
+
+
 def position_kind(path: Sequence[str | int], model: Mapping[str, Any]) -> str | None:
-    """The kind (``length`` or ``angle``) of a number position, else ``None``.
+    """The kind of a number position (``length``, ``angle``, ``mass`` or ``inertia``).
 
     ``path`` is relative to the component ``model`` object.
     """
@@ -305,8 +308,15 @@ def position_kind(path: Sequence[str | int], model: Mapping[str, Any]) -> str | 
         return None
     head, index, rest = path[0], path[1], path[2:]
     if head == "bodies":
+        if rest[0] == "mass" and len(rest) == 1:
+            return "mass"
         if rest[0] in ("visual", "collision") and len(rest) >= 2:
             return "length" if rest[1] in ("size", "radius", "length") else None
+        if rest[0] == "inertial" and len(rest) == 2:
+            if rest[1] == "mass":
+                return "mass"
+            if rest[1] in _TENSOR:
+                return "inertia"
         if rest[0] == "inertial" and len(rest) >= 3 and rest[1] == "pose":
             return pose(rest[2:])
         return None
@@ -401,17 +411,11 @@ def _reference_problem(
     if kind is None:
         return f"a parameter reference is not allowed at this position ({where})"
     if declared != kind:
-        return f"parameter {name!r} is a {declared} but this position takes a {kind}"
+        return (
+            f"parameter {name!r} is a {declared} but this position takes "
+            f"{expressions.describe(expressions.KINDS[kind])}"
+        )
     return None
-
-
-_DIMENSIONLESS = ("literal", "scalar", "integer")
-
-
-def _comparable(a: str, b: str) -> bool:
-    return (
-        a == b or "literal" in (a, b) or (a in _DIMENSIONLESS and b in _DIMENSIONLESS)
-    )
 
 
 def _constraint_shape_issues(comp: ComponentFile) -> list[Diagnostic]:
@@ -436,10 +440,10 @@ def _constraint_shape_issues(comp: ComponentFile) -> list[Diagnostic]:
             except ValueError as exc:
                 message = str(exc)
             else:
-                if not _comparable(*kinds):
+                if not expressions.compatible(*kinds):
                     message = (
-                        f"cannot compare {expressions.KIND_NAMES[kinds[0]]} with "
-                        f"{expressions.KIND_NAMES[kinds[1]]}"
+                        f"cannot compare {expressions.describe(kinds[0])} with "
+                        f"{expressions.describe(kinds[1])}"
                     )
         if message:
             issues.append(Diagnostic(here, "KF216", message))
