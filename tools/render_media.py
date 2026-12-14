@@ -14,8 +14,14 @@ Run from the repository root:
     python tools/render_media.py                 # everything -> docs/assets/
     python tools/render_media.py --out /tmp/media --only industrial
 
+Every image has the same size and aspect (CANVAS) and the same camera angle,
+lighting and background. The camera frames the whole animation: a first pass
+renders every pose without the floor grid, and the union of what was drawn
+(plus a fixed margin) is cropped to the canvas, so nothing is clipped and the
+subject fills the frame. The floor grid is sized to the model.
+
 Writes industrial_arm.gif (joints moving to their initial_joints),
-industrial_arm.png and dual_arm.png. With --html it also writes
+industrial_arm.png. With --html it also writes
 industrial_arm.html, a self-contained page of about 830 KB that is not
 committed. Chromium is forced onto its software renderer (SwiftShader) on
 every platform. Identical output across machines is not verified, so
@@ -31,6 +37,7 @@ import socket
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -39,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from kinforge.cli import _compile_file  # noqa: E402
-from kinforge.viewer.scene import build_scene, camera_for, initial_state  # noqa: E402
+from kinforge.viewer.scene import build_scene, initial_state  # noqa: E402
 from kinforge.viewer.viser_app import Viewer, export_html  # noqa: E402
 
 BROWSER_ARGS = [
@@ -48,13 +55,18 @@ BROWSER_ARGS = [
     "--ignore-gpu-blocklist",
     "--force-color-profile=srgb",
 ]
-SIZE = (960, 720)  # width, height of each render in pixels
+CANVAS = (800, 500)  # width, height of every image, in pixels
+PREVIEW = (480, 300)  # the framing pass, same aspect as CANVAS
+RENDER = (1600, 1000)  # the final pass, cropped and scaled down to CANVAS
+FOV = 0.5  # vertical field of view in radians, the same for every image
+AZIMUTH, ELEVATION = math.radians(-55.0), math.radians(24.0)
+MARGIN = 0.06  # of the subject's larger side, kept around it
 STEPS = 24  # frames from zero to the initial joints; the GIF plays them back
 GIF_COLORS = 64
 GIF_FRAME_MS = 60
-MARGIN = 24
-EXAMPLES = {"industrial": "industrial_arm", "dual": "dual_arm"}
-DEMOS = [*EXAMPLES, "ur5e"]
+GIF_BYTES = 600_000  # frames are dropped until a GIF is under this
+EXAMPLES = {"industrial": "industrial_arm"}
+DEMOS = [*EXAMPLES, "ur5e", "roundtrip"]
 
 
 def _free_port() -> int:
@@ -64,101 +76,167 @@ def _free_port() -> int:
         return port
 
 
-def _crop_box(frames: list[Image.Image]) -> tuple[int, int, int, int]:
-    """One crop box around everything drawn in any frame, so the GIF is steady."""
-    box: tuple[int, int, int, int] | None = None
-    for frame in frames:
-        diff = ImageChops.difference(frame, Image.new("RGB", frame.size, "white"))
-        found = diff.point(lambda v: 255 if v > 6 else 0).getbbox()
-        if found:
-            box = (
-                found
-                if box is None
-                else (
-                    min(box[0], found[0]),
-                    min(box[1], found[1]),
-                    max(box[2], found[2]),
-                    max(box[3], found[3]),
-                )
-            )
-    assert box is not None, "nothing was drawn"
-    w, h = frames[0].size
-    return (
-        max(0, box[0] - MARGIN),
-        max(0, box[1] - MARGIN),
-        min(w, box[2] + MARGIN),
-        min(h, box[3] + MARGIN),
-    )
+class _Capture:
+    """One headless Chromium looking at a viewer; renders at a given camera."""
 
-
-def _grab(client, camera) -> Image.Image:
-    client.camera.position, client.camera.look_at = camera
-    client.camera.up_direction = (0.0, 0.0, 1.0)
-    time.sleep(0.15)
-    array = client.get_render(height=SIZE[1], width=SIZE[0], transport_format="png")
-    image = Image.fromarray(array).convert("RGBA")
-    page = Image.new("RGBA", image.size, "white")
-    page.alpha_composite(image)
-    return page.convert("RGB")
-
-
-def _frames(
-    viewer: Viewer, camera, poses: list[dict[str, float]], playwright
-) -> list[Image.Image]:
-    """Render ``poses`` (qualified joint positions) in headless Chromium."""
-    browser = playwright.chromium.launch(args=BROWSER_ARGS)
-    try:
-        page = browser.new_page(viewport={"width": 800, "height": 600})
+    def __init__(self, viewer: Viewer, playwright) -> None:
+        self.viewer = viewer
+        self.browser = playwright.chromium.launch(args=BROWSER_ARGS)
+        page = self.browser.new_page(viewport={"width": 800, "height": 600})
         page.goto(viewer.url)
         for _ in range(100):
             if viewer.server.get_clients():
                 break
             time.sleep(0.2)
-        client = next(iter(viewer.server.get_clients().values()))
-        # The first renders can come back before lights and meshes settle.
-        for _ in range(3):
-            _grab(client, camera)
-        frames = []
-        for pose in poses:
-            viewer.apply(pose)
-            frames.append(_grab(client, camera))
-        return frames
+        self.client = next(iter(viewer.server.get_clients().values()))
+
+    def close(self) -> None:
+        self.browser.close()
+
+    def render(self, camera, size: tuple[int, int]) -> Image.Image:
+        position, look_at = camera
+        self.client.camera.position = position
+        self.client.camera.look_at = look_at
+        self.client.camera.up_direction = (0.0, 0.0, 1.0)
+        self.client.camera.fov = FOV
+        time.sleep(0.15)
+        array = self.client.get_render(
+            height=size[1], width=size[0], transport_format="png"
+        )
+        image = Image.fromarray(array).convert("RGBA")
+        page = Image.new("RGBA", image.size, "white")
+        page.alpha_composite(image)
+        return page.convert("RGB")
+
+
+def _camera(points: list[tuple[float, float, float]]):
+    """A camera that sees every point from the shared angle, far enough away."""
+    lows = [min(p[k] for p in points) for k in range(3)]
+    highs = [max(p[k] for p in points) for k in range(3)]
+    center = [(lo + hi) / 2 for lo, hi in zip(lows, highs, strict=True)]
+    half = math.dist(lows, highs) / 2
+    radius = half * 1.25 + 0.3  # bodies are bigger than their origins
+    distance = radius / math.tan(FOV / 2)
+    direction = (
+        math.cos(ELEVATION) * math.sin(AZIMUTH) * -1,
+        math.cos(ELEVATION) * math.cos(AZIMUTH) * -1,
+        math.sin(ELEVATION),
+    )
+    position = tuple(c + distance * d for c, d in zip(center, direction, strict=True))
+    return position, tuple(center)
+
+
+def _drawn(image: Image.Image) -> tuple[int, int, int, int] | None:
+    diff = ImageChops.difference(image, Image.new("RGB", image.size, "white"))
+    return diff.point(lambda v: 255 if v > 6 else 0).getbbox()
+
+
+def _union(boxes: list[tuple[int, int, int, int] | None]) -> tuple[int, int, int, int]:
+    found = [b for b in boxes if b is not None]
+    assert found, "nothing was drawn"
+    return (
+        min(b[0] for b in found),
+        min(b[1] for b in found),
+        max(b[2] for b in found),
+        max(b[3] for b in found),
+    )
+
+
+def _canvas_box(subject, size: tuple[int, int]) -> tuple[float, float, float, float]:
+    """The subject plus a margin, grown to the canvas aspect around its centre."""
+    x0, y0, x1, y1 = subject
+    margin = MARGIN * max(x1 - x0, y1 - y0)
+    x0, y0, x1, y1 = x0 - margin, y0 - margin, x1 + margin, y1 + margin
+    aspect = CANVAS[0] / CANVAS[1]
+    width, height = x1 - x0, y1 - y0
+    if width / height < aspect:
+        width = height * aspect
+    else:
+        height = width / aspect
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2
+
+
+def _to_canvas(
+    image: Image.Image, box: tuple[float, float, float, float]
+) -> Image.Image:
+    """Crop ``box`` (white outside the image) and scale it to CANVAS."""
+    x0, y0, x1, y1 = box
+    page = Image.new("RGB", (round(x1 - x0), round(y1 - y0)), "white")
+    page.paste(image, (round(-x0), round(-y0)))
+    return page.resize(CANVAS, Image.Resampling.LANCZOS)
+
+
+def _render(capture, camera, poses, apply, set_grid) -> list[Image.Image]:
+    """Render ``poses`` framed on the union of all of them, at CANVAS size.
+
+    ``apply(pose)`` poses the scene and ``set_grid(visible)`` shows or hides the
+    floor grid, which is left out of the framing pass.
+    """
+    # The first renders can come back before lights and meshes settle.
+    for _ in range(3):
+        capture.render(camera, PREVIEW)
+    set_grid(False)
+    boxes = []
+    for pose in poses:
+        apply(pose)
+        boxes.append(_drawn(capture.render(camera, PREVIEW)))
+    box = _canvas_box(_union(boxes), PREVIEW)
+    scale = RENDER[0] / PREVIEW[0]
+    big = tuple(v * scale for v in box)
+    set_grid(True)
+    frames = []
+    for pose in poses:
+        apply(pose)
+        frames.append(_to_canvas(capture.render(camera, RENDER), big))
+    return frames
+
+
+def _media(
+    viewer: Viewer, model, poses: list[dict[str, float]], playwright
+) -> list[Image.Image]:
+    """Render a viewer's ``poses`` (qualified joint positions) at CANVAS size."""
+    points = []
+    for pose in poses:
+        scene = build_scene(model, mode="zero", overrides=pose)
+        points.extend(node.translation for node in scene.bodies)
+    capture = _Capture(viewer, playwright)
+    try:
+        return _render(
+            capture, _camera(points), poses, viewer.apply, viewer.set_grid_visible
+        )
     finally:
-        browser.close()
+        capture.close()
 
 
-def _write(
-    name: str,
-    frames: list[Image.Image],
-    out: Path,
-    still: int,
-    width: int | None = None,
-) -> None:
-    box = _crop_box(frames)
-    frames = [f.crop(box) for f in frames]
-    if width is not None and frames[0].width > width:
-        height = round(frames[0].height * width / frames[0].width)
-        frames = [f.resize((width, height), Image.Resampling.LANCZOS) for f in frames]
+def _write(name: str, frames: list[Image.Image], out: Path, still: int) -> None:
     frames[still].save(out / f"{name}.png", optimize=True)
     if len(frames) > 1:
-        loop = frames + frames[-2:0:-1]
-        palette = frames[len(frames) // 2].quantize(
-            GIF_COLORS, dither=Image.Dither.NONE
-        )
-        quantized = [
-            f.quantize(palette=palette, dither=Image.Dither.NONE) for f in loop
-        ]
-        buffer = io.BytesIO()
-        quantized[0].save(
-            buffer,
-            format="GIF",
-            save_all=True,
-            append_images=quantized[1:],
-            duration=GIF_FRAME_MS,
-            loop=0,
-            optimize=True,
-        )
+        step = 1
+        while True:
+            kept = frames[::step]
+            loop = kept + kept[-2:0:-1]
+            palette = kept[len(kept) // 2].quantize(
+                GIF_COLORS, dither=Image.Dither.NONE
+            )
+            quantized = [
+                f.quantize(palette=palette, dither=Image.Dither.NONE) for f in loop
+            ]
+            buffer = io.BytesIO()
+            quantized[0].save(
+                buffer,
+                format="GIF",
+                save_all=True,
+                append_images=quantized[1:],
+                duration=GIF_FRAME_MS * step,
+                loop=0,
+                optimize=True,
+            )
+            if buffer.tell() <= GIF_BYTES or len(kept) <= 8:
+                break
+            step += 1
         (out / f"{name}.gif").write_bytes(buffer.getvalue())
+        print(f"  {name}.gif keeps every {step} frame(s): {buffer.tell() // 1000} KB")
     print(f"wrote {name}: {', '.join(p.name for p in sorted(out.glob(name + '.*')))}")
 
 
@@ -169,7 +247,7 @@ def _capture(name: str, out: Path, playwright, gif: bool) -> None:
         target = initial_state(model)
         ramp = [i / STEPS for i in range(STEPS + 1)] if (gif and target) else [1.0]
         poses = [{k: s * v for k, v in target.items()} for s in ramp]
-        frames = _frames(viewer, camera_for(build_scene(model)), poses, playwright)
+        frames = _media(viewer, model, poses, playwright)
     finally:
         viewer.close()
     _write(name, frames, out, still=-1)
@@ -185,7 +263,6 @@ UR5E_MOTION = {
     "wrist_3_joint": (-1.2, 1.2, 0.4),
 }
 UR5E_FRAMES = 40
-UR5E_WIDTH = 560
 
 
 def _ur5e(out: Path, playwright, cache: Path | None) -> None:
@@ -197,9 +274,7 @@ def _ur5e(out: Path, playwright, cache: Path | None) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         urdf, packages = ur5e.prepare(cache or Path(scratch))
         view = load_urdf(urdf, packages)
-        viewer = Viewer(
-            view.model, port=_free_port(), origins=view.origins, resolver=view.resolver
-        )
+        viewer = Viewer(view.model, port=_free_port(), resolver=view.resolver)
         try:
             poses = []
             for i in range(UR5E_FRAMES):
@@ -212,11 +287,101 @@ def _ur5e(out: Path, playwright, cache: Path | None) -> None:
                         for joint, (low, high, phase) in UR5E_MOTION.items()
                     }
                 )
-            camera = camera_for(build_scene(view.model, origins=view.origins))
-            frames = _frames(viewer, camera, poses, playwright)
+            frames = _media(viewer, view.model, poses, playwright)
         finally:
             viewer.close()
-    _write("ur5e", frames, out, still=UR5E_FRAMES // 4, width=UR5E_WIDTH)
+    _write("ur5e", frames, out, still=UR5E_FRAMES // 4)
+
+
+ROUNDTRIP_POSE = {
+    "shoulder_pan_joint": 0.3,
+    "shoulder_lift_joint": -1.4,
+    "elbow_joint": 1.5,
+    "wrist_1_joint": -1.7,
+    "wrist_2_joint": -1.57,
+    "wrist_3_joint": 0.6,
+}
+ROUNDTRIP_GAP = 1.1  # metres between the two robots
+
+
+def _roundtrip(out: Path, playwright, cache: Path | None) -> None:
+    """The UR5e as read (left) and as Kinforge exports it (right), both drawn by
+    viser's own URDF loader, so neither is drawn by Kinforge's scene."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import numpy
+    import roundtrip
+    import ur5e
+    import viser
+    from PIL import ImageDraw
+    from viser.extras import ViserUrdf
+
+    with tempfile.TemporaryDirectory() as scratch:
+        urdf, packages = ur5e.prepare(cache or Path(scratch))
+        again = roundtrip.reexport(urdf, urdf.with_name("ur5e_kinforge.urdf"))
+        server = viser.ViserServer(host="127.0.0.1", port=_free_port(), verbose=False)
+        server.scene.set_up_direction("+z")
+        server.gui.configure_theme(show_logo=False, show_share_button=False)
+        server.scene.configure_default_lights(cast_shadow=False)
+        grid = server.scene.add_grid(
+            "/ground",
+            width=3.0,
+            height=3.0,
+            cell_size=0.25,
+            position=(
+                ROUNDTRIP_GAP / 2 * math.cos(AZIMUTH),
+                -ROUNDTRIP_GAP / 2 * math.sin(AZIMUTH),
+                0.0,
+            ),
+            cell_color=(215, 222, 231),
+            section_color=(177, 188, 202),
+        )
+        robots, points = [], []
+        for i, path in enumerate((urdf, again)):
+            # Along the screen's horizontal, so the two robots sit side by side.
+            offset = (
+                ROUNDTRIP_GAP * i * math.cos(AZIMUTH),
+                -ROUNDTRIP_GAP * i * math.sin(AZIMUTH),
+                0.0,
+            )
+            server.scene.add_frame(f"/r{i}", show_axes=False, position=offset)
+            robot = roundtrip.load(path, packages, meshes=True)
+            robots.append((ViserUrdf(server, robot, root_node_name=f"/r{i}"), robot))
+            robot.update_cfg(
+                numpy.array([ROUNDTRIP_POSE[n] for n in robot.actuated_joint_names])
+            )
+            for link in robot.link_map:
+                x, y, z = robot.get_transform(link)[:3, 3]
+                points.append((x + offset[0], y + offset[1], z + offset[2]))
+
+        def apply(pose: dict[str, float]) -> None:
+            # Kinforge exports joints sorted by name, so set them by name.
+            for drawn, robot in robots:
+                drawn.update_cfg(
+                    numpy.array([pose[n] for n in robot.actuated_joint_names])
+                )
+
+        def set_grid(visible: bool) -> None:
+            grid.visible = visible
+
+        shim = types.SimpleNamespace(
+            url=f"http://127.0.0.1:{server.get_port()}", server=server
+        )
+        capture = _Capture(shim, playwright)
+        try:
+            (image,) = _render(
+                capture, _camera(points), [ROUNDTRIP_POSE], apply, set_grid
+            )
+        finally:
+            capture.close()
+            server.stop()
+    draw = ImageDraw.Draw(image)
+    draw.text(
+        (16, 12),
+        "original URDF (left)  |  re-exported by Kinforge (right)",
+        fill=(60, 60, 60),
+    )
+    image.save(out / "ur5e_roundtrip.png", optimize=True)
+    print("wrote ur5e_roundtrip.png")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -241,10 +406,10 @@ def main(argv: list[str] | None = None) -> int:
     with sync_playwright() as playwright:
         if args.only in (None, "industrial"):
             _capture("industrial_arm", args.out, playwright, gif=True)
-        if args.only in (None, "dual"):
-            _capture("dual_arm", args.out, playwright, gif=False)
         if args.only == "ur5e" or (args.only is None and args.ur5e):
             _ur5e(args.out, playwright, args.cache)
+        if args.only == "roundtrip" or (args.only is None and args.ur5e):
+            _roundtrip(args.out, playwright, args.cache)
     if args.html:
         model = _compile_file(str(ROOT / "examples" / "industrial_arm.json"))
         export_html(model, args.out / "industrial_arm.html")

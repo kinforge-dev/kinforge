@@ -44,6 +44,9 @@ pointers in tooling because human messages and remedies can change.
 | KF110 | A lint configuration setting is invalid, such as an unknown rule code or a suppression without a reason |
 | KF111 | A lock file is missing, unreadable or malformed |
 | KF112 | A document, component file or mesh differs from the lock file (`kinforge build --frozen`) |
+| KF113 | `kinforge forge`: the mesh is not a closed solid (open, non-manifold, zero volume or an integrated inertia that is not physical), so its bounding box stands in for it in the mass properties (warning) |
+| KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
+| KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
 | KF201 | A joint or frame references an unknown body |
 | KF202 | A joint connects a body to itself |
 | KF203 | An initial state references an unknown template joint |
@@ -67,6 +70,7 @@ pointers in tooling because human messages and remedies can change.
 | KF305 | Declared root is absent or has an incoming joint |
 | KF306 | Declared root cannot reach every assembly member |
 | KF307 | Expanded model violates a graph, root, attachment or value constraint |
+| KF308 | A `repeat` count is not an integer from 1 to 1024, or the placements would generate more than 100000 bodies (or one component more than 100000 members); reported at the `count` before anything is generated |
 | KF401 | SDF requires an explicit instance |
 | KF402 | URDF merges several instances into one robot (an error from `render_urdf` and `kinforge build` until `--instance` selects one) |
 | KF403 | URDF drops an instance pose |
@@ -136,7 +140,7 @@ and the threshold it was compared with. KFL507, KFL510 and KFL511 take numeric
 anything else in `options` is a `KF110` error. Intentional simplified proxies are
 the reason to use a scoped suppression with a `reason`. These rules measure the
 compiled model, where a primitive is centred on its link origin; they read no
-mesh file and no geometry origin, which the input cannot express yet. A caller can pass an already parsed
+mesh file and ignore a geometry's `origin`. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml

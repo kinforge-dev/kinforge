@@ -45,3 +45,31 @@ def link_poses(robot: Any, joints: dict[str, float]) -> dict[str, Any]:
     """World-from-link transforms (4x4) of every link at ``joints``."""
     robot.update_cfg(joints)
     return {name: robot.get_transform(name) for name in robot.link_map}
+
+
+def visual_poses(robot: Any, joints: dict[str, float]) -> dict[tuple[str, int], Any]:
+    """World pose (4x4) of every visual geometry, keyed by link and index."""
+    import numpy
+
+    robot.update_cfg(joints)
+    poses = {}
+    for name, link in robot.link_map.items():
+        base = robot.get_transform(name)
+        for index, visual in enumerate(link.visuals):
+            origin = visual.origin if visual.origin is not None else numpy.eye(4)
+            poses[(name, index)] = base @ origin
+    return poses
+
+
+def visual_meshes(robot: Any) -> dict[tuple[str, int], tuple[str, Any]]:
+    """The mesh file name and scale of every visual mesh, keyed like ``visual_poses``."""
+    found = {}
+    for name, link in robot.link_map.items():
+        for index, visual in enumerate(link.visuals):
+            mesh = visual.geometry.mesh
+            if mesh is not None:
+                scale = (
+                    None if mesh.scale is None else tuple(float(v) for v in mesh.scale)
+                )
+                found[(name, index)] = (mesh.filename, scale)
+    return found

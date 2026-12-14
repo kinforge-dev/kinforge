@@ -1,10 +1,10 @@
-"""Schema 1.1: version 1.0 plus optional body ``inertial`` and instance ``static``."""
+"""Schema 1.1: version 1.0 plus optional body ``inertial``, geometry ``origin`` and instance ``static``."""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import (
     BaseModel,
@@ -20,7 +20,15 @@ from kinforge.errors import Diagnostic, pointer
 from kinforge.model.inertia import Inertial
 from kinforge.model.pose import Pose as ModelPose
 from kinforge.parser.diagnostics import ReferenceIssues
-from kinforge.parser.models_v0 import Assembly, Body, ModelDef, Pose
+from kinforge.parser.models_v0 import (
+    Assembly,
+    Body,
+    Geometry,
+    Joint,
+    JointLimits,
+    ModelDef,
+    Pose,
+)
 from kinforge.parser.models_v1 import InstanceV1, reference_issues
 
 if TYPE_CHECKING:
@@ -71,12 +79,37 @@ class InertialV11(BaseModel):
         return self
 
 
+class GeometryV11(Geometry):
+    """A geometry that may say where it sits in its body (a URDF ``<origin>``)."""
+
+    origin: Optional[Pose] = None
+
+
 class BodyV11(Body):
     inertial: Optional[InertialV11] = None
+    visual: Optional[GeometryV11] = None
+    collision: Optional[GeometryV11] = None
+
+
+class JointLimitsV11(JointLimits):
+    """Position bounds plus optional effort (N·m or N) and velocity (rad/s or m/s)."""
+
+    # Strict: a string or boolean is never a limit, as the JSON schema says.
+    effort: Optional[float] = Field(
+        default=None, ge=0, strict=True, allow_inf_nan=False
+    )
+    velocity: Optional[float] = Field(
+        default=None, ge=0, strict=True, allow_inf_nan=False
+    )
+
+
+class JointV11(Joint):
+    limits: Optional[JointLimitsV11] = None
 
 
 class ModelDefV11(ModelDef):
     bodies: List[BodyV11]  # type: ignore[assignment]
+    joints: List[JointV11] = Field(default_factory=list)  # type: ignore[assignment]
 
 
 class ComponentRef(BaseModel):
@@ -89,6 +122,19 @@ class ComponentRef(BaseModel):
     path: str
 
 
+class RepeatSpec(BaseModel):
+    """Place one assembly or component ``count`` times, ``spacing`` apart.
+
+    ``count`` is checked when the document compiles (KF308), so a bad count is
+    reported at its own pointer with the limit that it broke.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: Any
+    spacing: Tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+
+
 class InstanceV11(InstanceV1):
     # The instance never moves in simulation.
     static: StrictBool = False
@@ -96,6 +142,8 @@ class InstanceV11(InstanceV1):
     assembly: Optional[str] = None  # type: ignore[assignment]
     component: Optional[str] = None
     parameters: Dict[str, Any] = Field(default_factory=dict)
+    # Expands to ``<name>_0000`` ... each offset by ``index * spacing``.
+    repeat: Optional[RepeatSpec] = None
 
 
 class DocumentV11(BaseModel):

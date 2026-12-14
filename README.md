@@ -13,7 +13,7 @@
 
 <div align="center">
 
-![The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e.gif)
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e.gif" width="720" alt="The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics">
 
 *The Universal Robots UR5e, read from its URDF and driven by Kinforge's forward kinematics. Rendered from Universal Robots' BSD-3 licensed description: see the [third-party notices](https://github.com/kinforge-dev/kinforge/blob/master/docs/third-party-notices.md).*
 
@@ -85,9 +85,35 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 `kinforge view FILE --html OUT.html` writes a self-contained page that plays the joints from zero to their `initial_joints` and opens directly in a browser. See [the viewer guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md).
 
-![The industrial arm example moving from zero to its initial joint positions](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif)
+<div align="center">
 
-![Two arms from examples/dual_arm.json, one per instance](https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/dual_arm.png)
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/industrial_arm.gif" width="720" alt="The industrial arm example moving from zero to its initial joint positions">
+
+*`examples/industrial_arm.json`: the joints move from zero to their `initial_joints`.*
+
+</div>
+
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/ur5e_roundtrip.png" width="720" alt="The UR5e as read from its URDF (left) and as Kinforge exports it again (right), both drawn by viser's own URDF loader">
+
+*The same UR5e twice: the original URDF and Kinforge's re-export, both drawn by viser's URDF loader. A test compares the world pose of each of the seven meshes.*
+
+</div>
+
+## Forge a robot from a mesh
+
+`kinforge forge` turns a mesh into a URDF or SDF with a mass, centre of mass and inertia
+computed from the closed mesh:
+
+```bash
+kinforge forge --list-builtin
+kinforge forge --builtin bracket --out bracket.urdf --density 2700 --view
+kinforge forge part.stl --out part.urdf --units mm --density 7850
+```
+
+STL needs nothing extra; OBJ and DAE need `pip install "kinforge[mesh]"`. Without `--mass` or
+`--density` the mass is marked approximate. See [the forge guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/forge.md).
 
 ## Quick start
 
@@ -127,6 +153,20 @@ error KF404 ...   error KF402 ...   error KF403 ...   warning KF405 ...
 
 `build` writes the SDF world (two isolated `<model>` entries, `left_arm` and `right`) and one `<stem>.<instance>.joint_states.json` sidecar per arm with its default `shoulder` angle in radians. How long the sequence takes, measured, is in [docs/quickstart-timing.md](https://github.com/kinforge-dev/kinforge/blob/master/docs/quickstart-timing.md).
 
+## Notebooks
+
+Three Jupyter notebooks run Kinforge end to end. Each opens in Colab and installs
+Kinforge from this repository in its first cell.
+
+| Notebook | What you do | Colab |
+| --- | --- | --- |
+| [`01_quickstart`](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/01_quickstart.ipynb) | Load an example, validate it, inspect frames, build SDF and URDF | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kinforge-dev/kinforge/blob/master/notebooks/01_quickstart.ipynb) |
+| [`02_urdf_roundtrip`](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/02_urdf_roundtrip.ipynb) | Read the UR5e URDF, drive its joints, re-export it, check the poses and view it | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kinforge-dev/kinforge/blob/master/notebooks/02_urdf_roundtrip.ipynb) |
+| [`03_review`](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/03_review.ipynb) | `diff`, `lint` and `test` two revisions of a model | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kinforge-dev/kinforge/blob/master/notebooks/03_review.ipynb) |
+
+To run them locally, `python -m pip install -e ".[notebooks]"` from a clone and open the
+folder in JupyterLab. See the [notebooks guide](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/README.md).
+
 ## Compare two URDF revisions
 
 `kinforge diff` also compares native URDF files, by link and joint name, without a
@@ -139,7 +179,24 @@ kinforge diff /tmp/base.urdf robot.urdf
 
 A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
 its unit, and a changed joint origin lists the links it moves. URDF content that
-Kinforge does not read (`<gazebo>`, `<transmission>`, effort and velocity, and so
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<dynamics>`, and so
+on) is listed as coverage: when either file has some and no change matched, the
+exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
+changes were found. Add `--allow-partial` for files with `continuous` joints.
+
+## Compare two URDF revisions
+
+`kinforge diff` also compares native URDF files, by link and joint name, without a
+Kinforge migration. Take the previous revision from Git and compare:
+
+```bash
+git show HEAD~1:robot.urdf > /tmp/base.urdf
+kinforge diff /tmp/base.urdf robot.urdf
+```
+
+A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
+its unit, and a changed joint origin lists the links it moves. URDF content that
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<mimic>`, and so
 on) is listed as coverage: when either file has some and no change matched, the
 exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
 changes were found. Add `--allow-partial` for files with `continuous` joints.
@@ -159,6 +216,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge lock` | `INPUT [--lock PATH]` | Write or refresh `<stem>.lock.json`: SHA-256 of the document, its component files and its local meshes (see [the lock format](https://github.com/kinforge-dev/kinforge/blob/master/docs/lock.md)) |
 | `kinforge example` | `[NAME] [--out DIR] [--force]` | List the packaged example models, or copy one (default folder `.`) so that a Python-only install can try `validate` and `inspect` without a clone; refuses to overwrite unless `--force` is given |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
+| `kinforge forge` | `INPUT --out FILE [--builtin NAME] [--units m,mm] [--mass KG \| --density D] [--collision mesh,box] [--strict] [--view]` | Write a one-link URDF or SDF from an STL, OBJ or DAE mesh (or a built-in mesh, or a JSON model) with mass properties from the mesh volume; see below |
 | `kinforge view` | `INPUT [--port N] [--package NAME=DIR ...] [--html OUT]` | Show a Kinforge JSON model or a pre-expanded `.urdf` file in 3D in a browser with a slider per joint (`--package` resolves `package://NAME/` meshes), or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
 | `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to schema `1.0`, preserving key order; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed and writes nothing) |
@@ -205,6 +263,7 @@ including when the model is invalid.
 - [Architecture and compiler design](https://github.com/kinforge-dev/kinforge/blob/master/docs/design.md)
 - [Pose, RPY, and forward kinematics conventions](https://github.com/kinforge-dev/kinforge/blob/master/docs/transforms.md)
 - [Diagnostic codes (`KF1xx`–`KF4xx`) and JSON pointers](https://github.com/kinforge-dev/kinforge/blob/master/docs/diagnostics.md)
+- [Notebooks: quickstart, URDF round trip, review](https://github.com/kinforge-dev/kinforge/blob/master/notebooks/README.md)
 - [3D viewer and media regeneration](https://github.com/kinforge-dev/kinforge/blob/master/docs/viewer.md)
 - [Deterministic build outputs and atomic replacement](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md)
 - [Contributing guide](https://github.com/kinforge-dev/kinforge/blob/master/CONTRIBUTING.md)

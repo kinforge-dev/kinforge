@@ -13,6 +13,13 @@ requests opened before fragments) or carrying the `no changelog` label, and it
 fails any added fragment with a bad name. Run it locally with
 `python scripts/check_changelog_fragment.py origin/master`.
 
+The `Notebooks` job executes every notebook in `notebooks/` with
+`python scripts/run_notebooks.py` after `pip install -e ".[notebooks]"`. It is
+advisory and not in the required checks, because it needs an optional extra and
+the UR5e notebook downloads Universal Robots' description from GitHub; that
+notebook is reported as skipped when the download is unavailable. Notebooks are
+committed without outputs (the `nbstripout` pre-commit hook, and a test).
+
 ## Reproduce locally
 
 Start in the repository root with a fresh virtual environment for each Python
@@ -95,8 +102,11 @@ The job also prints the summary in its log (a `Model review summary` group), so 
 The [default branch ruleset](../rulesets/default-branch.json) is an admin
 configuration template. Committing the file does not activate it. The
 `~DEFAULT_BRANCH` selector follows a rename. The rules block deletion and
-force pushes, require a PR, resolved conversations and an up-to-date head,
-and require **Required checks** from GitHub Actions. No actors bypass the
+force pushes, require a PR and resolved conversations, require **Required
+checks** from GitHub Actions, and merge through GitHub's merge queue (squash,
+up to five entries built together). The queue tests each pull request on top
+of `master` and the entries ahead of it, so a branch need not be updated by
+hand before merging; CI runs on `merge_group` events for that. No actors bypass the
 rules. The approval count is zero to support maintainer self-review.
 A self-review comment does not count as an independent approval.
 

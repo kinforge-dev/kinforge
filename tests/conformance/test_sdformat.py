@@ -33,6 +33,8 @@ SOURCES = [
     "examples/warehouse_world.json",
     "tests/fixtures/two_arms.json",
     "tests/fixtures/dual_arm_moved.json",
+    "tests/fixtures/inertial/industrial_arm_1_1.json",
+    "tests/fixtures/inertial/dual_arm_1_1.json",
     "tests/fixtures/dual_arm_rotated.json",
     "tests/fixtures/pedestal_arm.json",
 ]
@@ -60,6 +62,28 @@ def load_models(xml):
     return [root.model()]
 
 
+def assert_inertial(link, body, key):
+    """The inertial's mass, centre-of-mass pose and tensor survive the parse.
+
+    SDF reads ``<inertial><pose>`` in the link frame, and the tensor in the axes
+    of that pose, which is how Kinforge defines its authored ``inertial``.
+    """
+    spec = body.inertial
+    inertial = link.inertial()
+    assert inertial.mass_matrix().mass() == pytest.approx(spec.mass, abs=TOL), key
+    com = spec.com or Pose()
+    got = to_transform(inertial.pose())
+    assert_same(got, Transform.from_pose(com), key + " centre of mass")
+    diagonal = inertial.mass_matrix().diagonal_moments()
+    assert (diagonal.x(), diagonal.y(), diagonal.z()) == pytest.approx(
+        (spec.ixx, spec.iyy, spec.izz), abs=TOL
+    ), key
+    products = inertial.mass_matrix().off_diagonal_moments()
+    assert (products.x(), products.y(), products.z()) == pytest.approx(
+        (spec.ixy, spec.ixz, spec.iyz), abs=TOL
+    ), key
+
+
 def assert_same(got, want, label):
     assert got.translation == pytest.approx(want.translation, abs=TOL), label
     for row_g, row_w in zip(got.rotation, want.rotation, strict=True):
@@ -85,6 +109,17 @@ def check(compiled):
             )
             assert_same(got, fk.world[key], key)
             checked += 1
+            body = compiled.bodies.get(key)
+            if body is not None and body.inertial is not None:
+                assert_inertial(element, body, key)
+                # The centre of mass in the world frame is the link pose carried
+                # through the authored offset.
+                com = Transform.from_pose(body.inertial.com or Pose())
+                resolved = model_world.compose(
+                    to_transform(element.semantic_pose().resolve(MODEL_FRAME))
+                ).compose(to_transform(element.inertial().pose()))
+                assert_same(resolved, fk.world[key].compose(com), key + " world com")
+                checked += 1
         for local, key in members.joints.items():
             joint = compiled.joints[key]
             sdf_joint = model.joint_by_name(ns_join(inst.namespace, local))
@@ -118,3 +153,32 @@ def test_rotated_parent_with_x_axis_child(tmp_path):
     path = tmp_path / "rotated.json"
     path.write_text(json.dumps(data))
     assert check(compile_file(path)) > 0
+
+
+def test_offset_centre_of_mass_is_checked_on_the_inertial_fixtures():
+    """The 1.1 fixtures carry offset and rotated centres of mass and a product of
+    inertia, so the inertial pose case is exercised, not skipped."""
+    model = compile_file(ROOT / "tests/fixtures/inertial/industrial_arm_1_1.json")
+    offsets = [
+        key
+        for key, body in model.bodies.items()
+        if body.inertial is not None and body.inertial.com is not None
+    ]
+    assert offsets, "the fixture needs a body with an offset centre of mass"
+    assert check(model) > len(model.bodies)
+
+
+@pytest.mark.parametrize("name", ["cube", "cylinder", "sphere", "bracket"])
+def test_forge_outputs_load_with_their_mass_and_centre_of_mass(tmp_path, name):
+    """``kinforge forge`` writes a one-link SDF that libsdformat reads as meant."""
+    from kinforge.cli import main
+    from kinforge.importers.urdf import read_urdf
+
+    out = tmp_path / f"{name}.sdf"
+    assert main(["forge", "--builtin", name, "--out", str(out), "--mass", "2"]) == 0
+    urdf = tmp_path / f"{name}.urdf"
+    assert main(["forge", "--builtin", name, "--out", str(urdf), "--mass", "2"]) == 0
+    (body,) = read_urdf(urdf).model.bodies.values()
+    (model,) = load_models(out.read_bytes())
+    assert model.link_count() == 1
+    assert_inertial(model.link_by_index(0), body, name)

@@ -9,19 +9,21 @@ share names. See docs/design/components.md.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Mapping
 
 from pydantic import ValidationError
 
 from kinforge.compiler.assemblies import resolve_assemblies
+from kinforge.compiler.repeat import expand_members
 from kinforge.errors import CompileError, Diagnostic, pointer
 from kinforge.model.assembly import Assembly
 from kinforge.model.body import Body
 from kinforge.model.frame import Frame
 from kinforge.model.inertia import Inertial
-from kinforge.model.joint import Joint
+from kinforge.model.joint import Joint, JointLimits
 from kinforge.model.numeric import check_state
+from kinforge.model.pose import Pose
 from kinforge.parser import models_v0
 from kinforge.parser.components import LoadedComponent, ParameterDef, file_pointer
 from kinforge.parser.components import substitute as substitute_model
@@ -56,6 +58,21 @@ class BoundComponent:
         return {name: b.value for name, b in self.bindings.items()}
 
 
+def geometry_origins(bodies: Any) -> Dict[str, Dict[str, Pose]]:
+    """Each body's visual and collision ``origin``, for bodies that have one."""
+    found: Dict[str, Dict[str, Pose]] = {}
+    for body in bodies:
+        for role in ("visual", "collision"):
+            geometry = getattr(body, role)
+            origin = getattr(geometry, "origin", None)
+            if origin is not None:
+                found.setdefault(body.name, {})[role] = Pose(
+                    xyz=tuple(origin.xyz) if origin.xyz is not None else None,
+                    rpy=tuple(origin.rpy) if origin.rpy is not None else None,
+                )
+    return found
+
+
 @dataclass
 class LoweredComponent:
     """One placement's templates, ready for the assembly instantiation."""
@@ -69,6 +86,10 @@ class LoweredComponent:
     sources: Dict[str, str]
     values: Dict[str, Value]
     ports: Dict[str, str]
+    # body -> "visual" or "collision" -> the geometry's own origin (schema 1.1)
+    origins: Dict[str, Dict[str, Pose]] = field(default_factory=dict)
+    # "<kind>/<name>" of a generated member -> (template pointer, repeat index)
+    provenance: Dict[str, tuple[str, int]] = field(default_factory=dict)
 
 
 def _declaration(component: LoadedComponent, name: str) -> str:
@@ -209,10 +230,21 @@ def lower_component(
     definition = comp.definition
     relpath = comp.relpath
     values = bound.values
-    raw_model = definition.model.model_dump()
+    expansion = expand_members(
+        definition,
+        definition.model.model_dump(),
+        values,
+        relpath,
+        {name: b.pointer for name, b in bound.bindings.items()},
+    )
+    raw_model = expansion.model
     refs = {pointer("model", *path): node for path, node in walk_references(raw_model)}
 
     def map_pointer(ptr: str) -> str:
+        for slot, template in expansion.origins.items():
+            if ptr == slot or ptr.startswith(slot + "/"):
+                ptr = template + ptr[len(slot) :]
+                return file_pointer(relpath, ptr)
         if ptr.startswith("/assemblies/0"):
             ptr = "/assembly" + ptr[len("/assemblies/0") :]
         return file_pointer(relpath, ptr)
@@ -253,6 +285,12 @@ def lower_component(
     v0_model = model.model_dump()
     for body in v0_model["bodies"]:
         body.pop("inertial", None)
+        for role in ("visual", "collision"):
+            if body.get(role):
+                body[role].pop("origin", None)
+    for joint in v0_model["joints"]:
+        for name in ("effort", "velocity"):
+            (joint.get("limits") or {}).pop(name, None)
     mini_data: dict[str, Any] = {
         "version": "0.1",
         "model": v0_model,
@@ -265,10 +303,12 @@ def lower_component(
             name=comp.name,
             root=assembly_spec.root,
             bodies=(
-                assembly_spec.bodies if assembly_spec.bodies is not None else body_names
+                [*assembly_spec.bodies, *expansion.generated["bodies"]]
+                if assembly_spec.bodies is not None
+                else body_names
             ),
             joints=(
-                assembly_spec.joints
+                [*assembly_spec.joints, *expansion.generated["joints"]]
                 if assembly_spec.joints is not None
                 else joint_names
             ),
@@ -287,20 +327,54 @@ def lower_component(
         b.name: b.inertial.to_model() for b in model.bodies if b.inertial is not None
     }
     sources = {
-        f"{kind}/{item.name}": file_pointer(relpath, pointer("model", kind, i))
+        f"{kind}/{item.name}": map_pointer(pointer("model", kind, i))
         for kind in ("bodies", "joints", "frames")
         for i, item in enumerate(getattr(model, kind))
     }
+    frame_names = {f.name for f in model.frames}
+    for port, frame in definition.ports.items():
+        if frame not in frame_names:
+            raise CompileError(
+                diagnostics=(
+                    Diagnostic(
+                        file_pointer(relpath, pointer("ports", port)),
+                        "KF201",
+                        f"port {port!r} names frame {frame!r}, which the "
+                        "repeats did not generate",
+                        related=(file_pointer(relpath, pointer("repeats")),),
+                    ),
+                )
+            )
+    joint_templates = _build_joint_templates(mini.model.joints)
+    for joint in model.joints:  # schema 1.1 effort and velocity limits
+        limits = joint.limits
+        if limits is not None and (
+            limits.effort is not None or limits.velocity is not None
+        ):
+            template = joint_templates[joint.name]
+            joint_templates[joint.name] = replace(
+                template,
+                limits=replace(
+                    template.limits or JointLimits(),
+                    effort=limits.effort,
+                    velocity=limits.velocity,
+                ),
+            )
     return LoweredComponent(
         comp.key,
         assembly,
         _build_body_templates(mini.model.bodies),
-        _build_joint_templates(mini.model.joints),
+        joint_templates,
         _build_frame_templates(mini.model.frames),
         inertials,
         sources,
         values,
         dict(definition.ports),
+        geometry_origins(model.bodies),
+        {
+            key: (file_pointer(relpath, ptr), index)
+            for key, (ptr, index) in expansion.provenance.items()
+        },
     )
 
 

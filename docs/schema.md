@@ -16,7 +16,7 @@ Kinforge uses explicit schema versions.
 |------|------------|
 | `0.1` | Structural robot models (bodies, joints, frames, assemblies) |
 | `1.0` | Adds default joint states (`initial_joints`) |
-| `1.1` | Adds optional body `inertial`, instance `static` and local components with typed parameters; every `1.0` document stays valid |
+| `1.1` | Adds optional body `inertial`, geometry `origin`, instance `static` and local components with typed parameters; every `1.0` document stays valid |
 
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
@@ -61,7 +61,8 @@ The `1.1` rows of the same corpus:
 | Missing `izz`, `mass` of 0, or a negative `ixx` | Reject | Reject |
 | `inertial` violating the triangle inequality, or a tensor that is not positive semidefinite | Accept (Draft 7 cannot express it) | Reject with KF103 at `/model/bodies/0/inertial` |
 | `inertial.mass` different from the body's `mass` | Accept (two fields) | Reject with KF103 at `/model/bodies/0/inertial/mass` |
-| `inertial` on a `0.1` or `1.0` body, or `static` on a `0.1` or `1.0` instance | Accept as extra property | Reject with KF103 |
+| `inertial` on a `0.1` or `1.0` body, a geometry `origin` on a `0.1` or `1.0` document, or `static` on a `0.1` or `1.0` instance | Accept as extra property | Reject with KF103 |
+| Geometry `origin` with `xyz` and `rpy` on a `1.1` visual or collision | Accept | Accept; a wrong length or an unknown key is KF103 at `/model/bodies/N/visual/origin/...` |
 | `"static": true` / `"true"` / `1` | Accept / reject / reject | Accept / reject / reject (strict boolean) |
 
 A schema cannot verify that joint names exist in the model. This semantic
@@ -377,6 +378,46 @@ The moments are those of a uniform solid cylinder: `izz = m r² / 2 = 0.0016` an
   `kinforge.model.inertia.Inertial(mass, ixx, iyy, izz, ixy, ixz, iyz, com)` with
   `tensor()` and `validate()`. Every instantiated copy of the body gets it.
 
+### Geometry `origin`
+
+A `1.1` `visual` or `collision` may carry an optional `origin` with `xyz` (metres)
+and `rpy` (radians), the same shape as a frame `pose`. It says where the geometry
+sits in its body's frame, as a URDF `<origin>` does. Omitted parts are zero.
+
+```json
+{ "name": "forearm", "visual": { "type": "mesh", "uri": "forearm.dae",
+  "origin": { "xyz": [0, 0, 0.138], "rpy": [1.5707963267948966, 0, 0] } } }
+```
+
+Without an `origin` the [geometry rule](#geometry-origin-rule) places the
+geometry, so every document that has none compiles and exports exactly as before.
+With one, the origin replaces the rule: it is not added to it. In the compiled
+model it is `Geometry.origin`, a `kinforge.model.pose.Pose`; every instantiated
+copy of the body gets it. SDF writes it as the visual or collision `<pose>` and
+URDF as `<origin>`; the world bounds apply it. MJCF cannot place a geometry, so
+that exporter refuses a body whose geometry has one. `0.1` and `1.0` documents
+reject the field with KF103.
+
+### Joint limits `effort` and `velocity`
+
+```json
+{ "name": "shoulder", "type": "revolute", "parent": "base", "child": "arm_link",
+  "axis": [0, 0, 1],
+  "limits": { "lower": -3.14, "upper": 3.14, "effort": 30.0, "velocity": 2.0 } }
+```
+
+- `effort` is in N·m for a revolute joint and N for a prismatic one; `velocity`
+  is in rad/s or m/s. Both are optional, finite numbers greater than or equal to
+  zero (a string or boolean is rejected with `KF103` at
+  `/model/joints/N/limits/effort`).
+- Both are lowered onto `JointLimits.effort` and `.velocity` of every instance of
+  the joint. `0.1` and `1.0` still reject them with `KF103`.
+- URDF writes them in `<limit>`, SDF in `<axis><limit>`. URDF requires both, so
+  one that is missing is written as the placeholder `1.0` and reported as `KF409`;
+  SDF writes only what is given. The URDF reader reads them back, so a file
+  that Kinforge exported has no coverage gap. `kinforge diff` compares them
+  (`limits/effort`, `limits/velocity`, in `N*m` or `N` and `rad/s` or `m/s`).
+
 ### Instance `static`
 
 `"static": true` marks an instance that never moves in simulation. It must be a
@@ -432,6 +473,15 @@ is not an integer. Compiled instances carry `component` and `parameters`, and me
 are named `<namespace>/<local>` as for assemblies. See
 [the design record](design/components.md) and diagnostics KF209 to KF216.
 `kinforge.migrate.migrate` takes `base_dir` for documents that declare components.
+
+#### Repeats
+
+A component file may hold `repeats` (members repeated `count` times, with `{i}` in
+their names and a `spacing`), and a `1.1` placement may carry
+`"repeat": {"count": n, "spacing": [dx, dy, dz]}`, which expands to `<name>_0000`,
+`<name>_0001`, ... Counts run from 1 to 1024 and the document generates at most
+100000 bodies (KF308). The rules, the offset of generated joints and frames and the
+provenance fields are in [the design record](design/components.md#repeats).
 
 ### Not covered yet
 

@@ -9,7 +9,7 @@ from kinforge.errors import ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import blocking, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
-from kinforge.model.body import Body, Geometry, geometry_origin
+from kinforge.model.body import Body, Geometry, geometry_origin, geometry_placement
 from kinforge.model.joint import Joint
 from kinforge.model.pose import Pose
 from kinforge.utils.names import frame_joint_name, ns_join, validate_sdf_name
@@ -217,13 +217,16 @@ def _emit_joint(
         SubElement(axis, "xyz").text = xyz_str(joint.axis)
 
         if joint.limits:
-            # Only export limits if at least one bound is set
-            if joint.limits.lower is not None or joint.limits.upper is not None:
+            # Only export limits if at least one value is set
+            lims = joint.limits
+            if any(v is not None for v in (lims.lower, lims.upper)) or any(
+                v is not None for v in (lims.effort, lims.velocity)
+            ):
                 lim = SubElement(axis, "limit")
-                if joint.limits.lower is not None:
-                    SubElement(lim, "lower").text = number_str(joint.limits.lower)
-                if joint.limits.upper is not None:
-                    SubElement(lim, "upper").text = number_str(joint.limits.upper)
+                for tag in ("lower", "upper", "effort", "velocity"):
+                    value = getattr(lims, tag)
+                    if value is not None:
+                        SubElement(lim, tag).text = number_str(value)
 
 
 # ============================================================
@@ -326,9 +329,13 @@ def _emit_geometry_block(
     except ValueError as e:
         raise ExportError(f"Invalid geometry for body {body_name!r}: {e}") from e
 
-    offset = geometry_origin(geom)
-    if offset is not None:
-        SubElement(parent, "pose").text = f"0 0 {number_str(offset[2])} 0 0 0"
+    if geom.origin is not None:
+        xyz, rpy = geometry_placement(geom)
+        SubElement(parent, "pose").text = f"{xyz_str(xyz)} {rpy_str(rpy)}"
+    else:
+        offset = geometry_origin(geom)
+        if offset is not None:
+            SubElement(parent, "pose").text = f"0 0 {number_str(offset[2])} 0 0 0"
 
     geometry = SubElement(parent, "geometry")
     _emit_geometry(geometry, geom, body_name=body_name)
