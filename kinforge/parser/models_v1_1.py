@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import (
     BaseModel,
@@ -122,6 +122,19 @@ class ComponentRef(BaseModel):
     path: str
 
 
+class RepeatSpec(BaseModel):
+    """Place one assembly or component ``count`` times, ``spacing`` apart.
+
+    ``count`` is checked when the document compiles (KF308), so a bad count is
+    reported at its own pointer with the limit that it broke.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: Any
+    spacing: Tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+
+
 class InstanceV11(InstanceV1):
     # The instance never moves in simulation.
     static: StrictBool = False
@@ -129,6 +142,8 @@ class InstanceV11(InstanceV1):
     assembly: Optional[str] = None  # type: ignore[assignment]
     component: Optional[str] = None
     parameters: Dict[str, Any] = Field(default_factory=dict)
+    # Expands to ``<name>_0000`` ... each offset by ``index * spacing``.
+    repeat: Optional[RepeatSpec] = None
 
 
 class DocumentV11(BaseModel):
