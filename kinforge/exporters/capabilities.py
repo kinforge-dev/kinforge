@@ -9,6 +9,7 @@ they only refuse a model when a row is marked ``fatal``.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum
@@ -167,6 +168,21 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Give the body an inertial (schema 1.1), or derive one with "
         '"inertial": {"mass": <kg>, "from": "collision"} (or "visual").',
     ),
+    _row(
+        "external-model",
+        "sdf",
+        _T,
+        "An external SDF model is placed as an <include>; its links, inertia, "
+        "collisions, plugins and sensors are not inspected",
+        "Queries and assertions can use the model pose and its declared anchors only.",
+    ),
+    _row(
+        "external-model",
+        "urdf",
+        _A,
+        "URDF cannot place an SDF model, so an external model is left out",
+        "Use SDF output to keep it.",
+    ),
     _row("limit-defaults", "sdf", _E, "Effort and velocity are not written"),
     _row(
         "limit-defaults",
@@ -203,7 +219,7 @@ def _incoming_roots(model: CompiledModel) -> list[str]:
 
 
 def _implicit_model(model: CompiledModel, target: Target) -> Iterable[_Item]:
-    if not model.instances:
+    if not model.instances and not model.externals:
         yield _Item("/instances")
 
 
@@ -285,6 +301,19 @@ def _unknown_inertia(model: CompiledModel, target: Target) -> Iterable[_Item]:
         yield _Item(pointer("bodies", key), f"body {key!r}: {note}")
 
 
+def _external_models(model: CompiledModel, target: Target) -> Iterable[_Item]:
+    for name, external in model.externals.items():
+        counts = Counter(kind for kind, _, _ in external.uninspected)
+        listed = ", ".join(
+            f"{count} {kind}{'s' if count != 1 else ''}"
+            for kind, count in sorted(counts.items())
+        )
+        detail = f"external model {name!r} ({external.path})"
+        if listed:
+            detail += f": not inspected: {listed}"
+        yield _Item(external.source or pointer("external_models", name), detail)
+
+
 def _limited(model: CompiledModel, has_limits: bool) -> Iterable[_Item]:
     for key, joint in model.joints.items():
         if joint.type in ("revolute", "prismatic") and (
@@ -339,6 +368,7 @@ _FEATURES: dict[str, tuple[str, _Detector]] = {
     "mesh-uri": ("KF411", _mesh_uri),
     "instance-static": ("KF413", _instance_static),
     "unknown-inertia": ("KF414", _unknown_inertia),
+    "external-model": ("KF415", _external_models),
 }
 
 

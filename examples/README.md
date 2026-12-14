@@ -20,6 +20,20 @@ Best for learning the schema structure.
 
 ---
 
+## external_models.json
+
+An arm beside existing SDF models, schema 1.1.
+
+Demonstrates:
+- `external_models`: the same `models/crate.sdf` placed twice with different poses
+- a directory model (`model://pallet_rack`, with its `model.config`)
+- declared anchors, and what Kinforge reports as not inspected (KF415)
+
+The SDF files are copied by `kinforge example external_models`; Kinforge writes an
+`<include>` for each and never rewrites them. See [build outputs](../docs/build-outputs.md#external-sdf-models).
+
+---
+
 ## industrial_arm.json
 
 A full industrial arm example using schema v1.
