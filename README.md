@@ -101,6 +101,18 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 </div>
 
+## A whole workcell
+
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/palletizing_cell.png" width="720" alt="A palletizing cell: two arms with grippers, an infeed and an outfeed roller conveyor on stands, two pallets and cartons">
+
+*`examples/palletizing_cell/cell.json`: two arms, two conveyors, two pallets and seven cartons, drawn by `kinforge view`.*
+
+</div>
+
+The cell is built from five small, parameterized part files (an arm, a conveyor, a conveyor stand, a pallet, a carton) with the outfeed mated to the infeed and the cartons to what carries them, so no placement is typed in by hand. It ships with a deliberate regression: `cell_bad.json` slides the outfeed 120 mm toward an arm, `kinforge test` fails exactly one named clearance and says which placement to edit and by how much, and `cell_fixed.json` repairs it. [The walkthrough](https://github.com/kinforge-dev/kinforge/blob/master/examples/palletizing_cell/README.md) has the real output of each step.
+
 ## Forge a robot from a mesh
 
 `kinforge forge` turns a mesh into a URDF or SDF with a mass, centre of mass and inertia
