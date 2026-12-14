@@ -1,0 +1,158 @@
+{
+  "version": "1.0",
+
+  "model": {
+    "bodies": [
+      {
+        "name": "warehouse_floor",
+        "mass": 0.0,
+        "visual": {
+          "type": "box",
+          "size": [20.0, 20.0, 0.1]
+        },
+        "collision": {
+          "type": "box",
+          "size": [20.0, 20.0, 0.1]
+        }
+      },
+
+      {
+        "name": "shelf",
+        "mass": 0.0,
+        "visual": {
+          "type": "box",
+          "size": [1.2, 0.5, 2.0]
+        },
+        "collision": {
+          "type": "box",
+          "size": [1.2, 0.5, 2.0]
+        }
+      },
+
+      {
+        "name": "cart_base",
+        "mass": 50.0,
+        "visual": {
+          "type": "box",
+          "size": [0.9, 0.6, 0.3]
+        },
+        "collision": {
+          "type": "box",
+          "size": [0.9, 0.6, 0.3]
+        }
+      },
+
+      {
+        "name": "cart_payload",
+        "mass": 20.0,
+        "visual": {
+          "type": "box",
+          "size": [0.6, 0.4, 0.4]
+        },
+        "collision": {
+          "type": "box",
+          "size": [0.6, 0.4, 0.4]
+        }
+      }
+    ],
+
+    "joints": [
+      {
+        "name": "cart_payload_fixed",
+        "type": "fixed",
+        "parent": "cart_base",
+        "child": "cart_payload",
+        "origin": {
+          "xyz": [0.0, 0.0, 0.35],
+          "rpy": [0.0, 0.0, 0.0]
+        }
+      }
+    ],
+
+    "frames": [
+      {
+        "name": "lidar_mount",
+        "attached_to": "cart_base",
+        "pose": {
+          "xyz": [0.3, 0.0, 0.4],
+          "rpy": [0.0, 0.0, 0.0]
+        }
+      }
+    ]
+  },
+
+  "assemblies": [
+    {
+      "name": "static_shelf",
+      "root": "shelf",
+      "bodies": ["shelf"],
+      "joints": []
+    },
+
+    {
+      "name": "warehouse_cart",
+      "root": "cart_base",
+      "bodies": ["cart_base", "cart_payload"],
+      "joints": ["cart_payload_fixed"]
+    },
+
+    {
+      "name": "floor",
+      "root": "warehouse_floor",
+      "bodies": ["warehouse_floor"],
+      "joints": []
+    }
+  ],
+
+  "instances": [
+    {
+      "name": "floor",
+      "assembly": "floor",
+      "namespace": "world",
+      "pose": {
+        "xyz": [0.0, 0.0, -0.05],
+        "rpy": [0.0, 0.0, 0.0]
+      }
+    },
+
+    {
+      "name": "shelf_a",
+      "assembly": "static_shelf",
+      "namespace": "storage/shelf_a",
+      "pose": {
+        "xyz": [4.0, 2.0, 1.0],
+        "rpy": [0.0, 0.0, 0.0]
+      }
+    },
+
+    {
+      "name": "shelf_b",
+      "assembly": "static_shelf",
+      "namespace": "storage/shelf_b",
+      "pose": {
+        "xyz": [4.0, -2.0, 1.0],
+        "rpy": [0.0, 0.0, 0.0]
+      }
+    },
+
+    {
+      "name": "cart_1",
+      "assembly": "warehouse_cart",
+      "namespace": "robots/cart_1",
+      "pose": {
+        "xyz": [-3.0, 1.5, 0.15],
+        "rpy": [0.0, 0.0, 0.0]
+      }
+    },
+
+    {
+      "name": "cart_2",
+      "assembly": "warehouse_cart",
+      "namespace": "robots/cart_2",
+      "pose": {
+        "xyz": [-3.0, -1.5, 0.15],
+        "rpy": [0.0, 0.0, 1.57]
+      }
+    }
+  ]
+}

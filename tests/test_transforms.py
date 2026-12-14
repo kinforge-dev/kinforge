@@ -143,3 +143,29 @@ def test_to_rpy_known_values():
     assert Transform().to_rpy() == (0.0, 0.0, 0.0)
     rpy = Transform.from_pose(Pose(rpy=(0, 0, HALF_PI))).to_rpy()
     assert rpy == pytest.approx((0, 0, HALF_PI))
+
+
+@pytest.mark.parametrize(
+    "pose",
+    [
+        Pose(xyz=(1.0, -2.0, 0.5), rpy=(0.3, -0.4, 2.9)),
+        Pose(xyz=(0.0, 0.0, 0.0), rpy=(0.0, pi / 2, 0.0)),
+        Pose(xyz=(0.1, 0.2, 0.3), rpy=(1.0, -pi / 2, -2.0)),
+        Pose(xyz=(0.1, 0.2, 0.3), rpy=(2.0, pi / 2 - 1e-10, 0.4)),
+        Pose(xyz=(5.0, 0.0, 0.0), rpy=(pi, 0.0, pi)),
+    ],
+)
+def test_to_pose_rebuilds_the_same_transform(pose):
+    """Compare transforms, not angles: rpy is not unique at the poles."""
+    transform = Transform.from_pose(pose)
+    rebuilt = Transform.from_pose(transform.to_pose())
+    assert rebuilt.translation == pytest.approx(transform.translation, abs=1e-12)
+    for got, want in zip(rebuilt.rotation, transform.rotation, strict=True):
+        assert got == pytest.approx(want, abs=1e-8)
+
+
+def test_to_pose_of_a_composition_keeps_both_parts():
+    parent = Transform.from_pose(Pose(xyz=(1, 2, 3), rpy=(0.0, 0.0, pi / 2)))
+    child = Transform.from_pose(Pose(xyz=(0.5, 0, 0), rpy=(0.0, 0.2, 0.0)))
+    pose = parent.compose(child).to_pose()
+    assert pose.xyz == pytest.approx((1.0, 2.5, 3.0), abs=1e-12)

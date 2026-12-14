@@ -9,10 +9,9 @@ docs/review-package.md.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from math import hypot
-from types import MappingProxyType
 from typing import Literal, Optional
 
 from kinforge.compiler.compiled import CompiledModel
@@ -40,18 +39,45 @@ class Dependents:
     frames: tuple[str, ...]  # attached to the body or to any descendant
 
 
+class _LazyIndex(Mapping[str, Dependents]):
+    """Descendants and attached frames per body, computed when first asked for.
+
+    Listing every body's descendants up front is quadratic on a deep chain,
+    while an analysis only asks about the few bodies a change touches.
+    """
+
+    def __init__(self, model: CompiledModel) -> None:
+        self._graph = model.graph()
+        self._bodies = tuple(model.bodies)
+        self._known = frozenset(self._bodies)
+        self._attached: dict[str, list[str]] = {}
+        for key, frame in model.frames.items():
+            self._attached.setdefault(frame.attached_to, []).append(key)
+        self._cache: dict[str, Dependents] = {}
+
+    def __getitem__(self, body: str) -> Dependents:
+        found = self._cache.get(body)
+        if found is None:
+            if body not in self._known:
+                raise KeyError(body)
+            below = self._graph.descendants(body)
+            frames = [f for b in (body, *below) for f in self._attached.get(b, [])]
+            found = self._cache[body] = Dependents(tuple(below), tuple(frames))
+        return found
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._bodies)
+
+    def __len__(self) -> int:
+        return len(self._bodies)
+
+
 def dependency_index(model: CompiledModel) -> Mapping[str, Dependents]:
-    """Map each body to its descendant bodies and attached frames."""
-    graph = model.graph()
-    attached: dict[str, list[str]] = {}
-    for key, frame in model.frames.items():
-        attached.setdefault(frame.attached_to, []).append(key)
-    index = {}
-    for body in model.bodies:
-        below = graph.descendants(body)
-        frames = [f for b in (body, *below) for f in attached.get(b, [])]
-        index[body] = Dependents(tuple(below), tuple(frames))
-    return MappingProxyType(index)
+    """Map each body to its descendant bodies and attached frames.
+
+    The mapping is read-only and fills in each entry the first time it is read.
+    """
+    return _LazyIndex(model)
 
 
 @dataclass(frozen=True)
@@ -193,10 +219,19 @@ def _keys(model: CompiledModel, table: str, name: str) -> list[str]:
 
 
 def _instance_seeds(change: Change, model: CompiledModel) -> set[str]:
-    inst = model.instances.get(change.identity)
-    if inst is None or change.field.startswith("initial_joints/"):
+    if change.field.startswith("initial_joints/"):
         return set()  # state changes are attributed from the joint values
-    return {inst.root_body}
+    inst = model.instances.get(change.identity)
+    seeds = {inst.root_body} if inst is not None else set()
+    where = change.head_pointer or change.base_pointer or ""
+    source = "/".join(where.split("/")[:3])
+    # a repeated placement is several instances, each pointing at its source
+    seeds.update(
+        i.root_body
+        for i in model.instances.values()
+        if i.repeat_index is not None and i.source == source
+    )
+    return seeds
 
 
 def _joint_seeds(change: Change, model: CompiledModel) -> set[str]:
@@ -256,6 +291,29 @@ def _reach(index: Mapping[str, Dependents], seeds: set[str]) -> set[str]:
     return reached
 
 
+def _follow_attachments(model: CompiledModel, reached: set[str]) -> set[str]:
+    """Add every instance mated to a port that moved, and what hangs from it.
+
+    An attached instance is its own graph root, so dependency walks never reach
+    it from its parent; its pose follows the parent port.
+    """
+    found = set(reached)
+    pending = [
+        name for name, inst in model.instances.items() if inst.attached_to is not None
+    ]
+    grew = True
+    while grew:
+        grew = False
+        for name in list(pending):
+            if model.instances[name].attached_to in found:
+                members = model.members_for(name)
+                found.update(members.bodies.values())
+                found.update(members.frames.values())
+                pending.remove(name)
+                grew = True
+    return found
+
+
 def _owners(model: CompiledModel) -> dict[str, str]:
     owners = {}
     for name in model.instances:
@@ -299,17 +357,30 @@ def _carry_positions(
     return carried, notes, dropped
 
 
-def _local(model: CompiledModel, key: str) -> Optional[Pose]:
-    frame = model.frames.get(key)
-    if frame is not None:
-        return frame.pose
+def _local_poses(model: CompiledModel) -> Callable[[str], Optional[Pose]]:
+    """Look up the pose an entity has in its parent: a frame's pose, the origin of the
+    joint that ends at a body, or the placement of an instance root.
+
+    The three tables are built once, so each lookup is constant time instead of a
+    scan over every joint. An earlier joint or instance wins over a later one,
+    as the scan used to.
+    """
+    frames = {key: frame.pose for key, frame in model.frames.items()}
+    origins: dict[str, Optional[Pose]] = {}
     for joint in model.joints.values():
-        if joint.child == key:
-            return joint.origin
+        origins.setdefault(joint.child, joint.origin)
+    roots: dict[str, Optional[Pose]] = {}
     for inst in model.instances.values():
-        if inst.root_body == key:
-            return inst.pose
-    return None
+        roots.setdefault(inst.root_body, inst.pose)
+
+    def local(key: str) -> Optional[Pose]:
+        if key in frames:
+            return frames[key]
+        if key in origins:
+            return origins[key]
+        return roots.get(key)
+
+    return local
 
 
 def _joint_causes(
@@ -370,14 +441,16 @@ def _cite(
         cid = _cause_id(change)
         label: Label = "placement" if change.kind == "instance" else "definition"
         causes[cid] = Cause(cid, label, change)
-        reached[cid] = _reach(base_index, _seeds(change, base)) | _reach(
-            head_index, _seeds(change, head)
-        )
+        reached[cid] = _follow_attachments(
+            base, _reach(base_index, _seeds(change, base))
+        ) | _follow_attachments(head, _reach(head_index, _seeds(change, head)))
     state = _state_causes(head, carried, own, diff.changes, diff.tolerance)
     for key in dropped:  # the state change is folded into the geometry delta
         state.setdefault(key, set()).update(_joint_causes(head, key, diff.changes))
     for joint_key, via in state.items():
-        below = _reach(head_index, {head.joints[joint_key].child})
+        below = _follow_attachments(
+            head, _reach(head_index, {head.joints[joint_key].child})
+        )
         for cid in via:
             reached[cid] |= below
     cites: dict[str, list[str]] = {}
@@ -403,6 +476,7 @@ def analyze(diff: DiffResult) -> ImpactResult:
     causes, cites = _cite(diff, base, head, carried, own, dropped)
 
     owners = {**_owners(base), **_owners(head)}
+    local_base, local_head = _local_poses(base), _local_poses(head)
     impacts = []
     for key in sorted({*base_fk.world, *own.world}):
         in_base, in_head = key in base_fk.world, key in own.world
@@ -425,8 +499,8 @@ def analyze(diff: DiffResult) -> ImpactResult:
                 causes=tuple(cites.get(key, ())),
                 geometry=geometry,
                 state=state,
-                local_before=_local(base, key) if in_base else None,
-                local_after=_local(head, key) if in_head else None,
+                local_before=local_base(key) if in_base else None,
+                local_after=local_head(key) if in_head else None,
             )
         )
     return ImpactResult(

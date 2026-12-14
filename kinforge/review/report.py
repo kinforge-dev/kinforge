@@ -108,6 +108,37 @@ def _omitted(count: int) -> str:
     )
 
 
+def is_partial(diff: DiffResult) -> bool:
+    """Whether either input was read only in part (native comparisons)."""
+    coverage = getattr(diff, "coverage", None)
+    return coverage is not None and "partial" in (
+        coverage.base.status,
+        coverage.head.status,
+    )
+
+
+def _none_text(diff: DiffResult) -> str:
+    return "No visible changes." if is_partial(diff) else "No changes."
+
+
+def _coverage_lines(diff: DiffResult) -> list[str]:
+    """One line per input side when the comparison read a file only partially."""
+    coverage = getattr(diff, "coverage", None)
+    if coverage is None:
+        return []
+    lines = []
+    for side in ("base", "head"):
+        part = getattr(coverage, side)
+        if part.status == "partial":
+            lines.append(
+                f"coverage: {side} partial, {len(part.diagnostics)} item(s) outside "
+                "the compared subset were not read"
+            )
+    if lines and not diff.changes:
+        lines.append("no visible changes, but equivalence is unproven")
+    return lines
+
+
 def render_text(
     diff: DiffResult,
     impact: ImpactResult,
@@ -124,7 +155,7 @@ def render_text(
         )
     ]
     if not diff.changes and not impact.impacts:
-        lines.append("No changes.")
+        lines.append(_none_text(diff))
     changes, groups, omitted = _trim(diff, impact, limit)
     if changes:
         lines.append(_paint("Direct changes:", "bold", color))
@@ -133,7 +164,7 @@ def render_text(
         sign = _paint(_SIGNS[change.op], change.op, color)
         what = f"{change.kind} {change.identity}"
         detail = f"  {field}: {text}" if field else ""
-        lines.append(f"  {sign} {what}{detail}  [{pointer}]")
+        lines.append(f"  {sign} {what}{detail}" + (f"  [{pointer}]" if pointer else ""))
     if groups:
         lines.append(_paint("Derived motion:", "bold", color))
     for name, rows in groups:
@@ -144,6 +175,7 @@ def render_text(
         lines.append(_omitted(omitted))
     for note in impact.notes:
         lines.append(f"note: {note}")
+    lines.extend(_coverage_lines(diff))
     return "\n".join(lines)
 
 
@@ -193,7 +225,7 @@ def render_markdown(
         "",
     ]
     if not diff.changes and not impact.impacts:
-        lines += ["No changes.", ""]
+        lines += [_none_text(diff), ""]
     changes, groups, omitted = _trim(diff, impact, limit)
     if changes:
         rows: list[tuple[str, ...]] = []
@@ -221,6 +253,7 @@ def render_markdown(
     if omitted:
         lines += [_omitted(omitted), ""]
     lines += [f"Note: {escape_markdown(note)}" for note in impact.notes]
+    lines += [f"Coverage: {escape_markdown(line)}" for line in _coverage_lines(diff)]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -237,6 +270,7 @@ def render_json(diff: DiffResult, impact: ImpactResult) -> str:
 __all__ = [
     "DEFAULT_LIMIT",
     "escape_markdown",
+    "is_partial",
     "render_json",
     "render_markdown",
     "render_text",

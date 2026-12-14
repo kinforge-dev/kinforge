@@ -62,6 +62,15 @@ instances are written as separate models under one `<world>`. A schema 1.1
 instance with `"static": true` writes `<static>true</static>` on its model.
 The default is `<static>false</static>`.
 
+A static model cannot move at all, which would freeze an articulated one. When
+a static placement has a movable joint (a robot on a pedestal), the exporter
+writes `<static>false</static>` and a fixed joint `<root>__fixed` from `world` to
+the root link instead. The root link keeps its model-frame pose, the other
+links are placed exactly as without the flag, and every movable joint stays
+movable. A static placement with only fixed joints is a plain static model.
+The same rules apply to a single instance written as a bare `<model>`. A
+second build of the same input writes identical bytes.
+
 ## URDF robots and conversion losses
 
 URDF describes one connected tree and has no world link, so Kinforge never
@@ -80,11 +89,11 @@ The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss be
 | Joint origin | `<origin xyz rpy>` in the parent link frame | none |
 | Joint axis | `<axis xyz>` in the joint frame | none |
 | Limits lower and upper | `<limit lower upper>` | none; a joint without limits gets no `<limit>` (KF410) |
-| Limits effort and velocity | `effort="1.0" velocity="1.0"` | Not modelled; placeholders, reported per joint |
+| Limits effort and velocity (schema 1.1) | `effort` and `velocity` of `<limit>`; SDF `<limit><effort>` and `<velocity>` | none when given. URDF requires both, so one the source lacks is written as the placeholder `1.0` and reported per joint (KF409). SDF writes only what is given |
 | Frame | extra `<link>` plus fixed joint `<frame>__fixed` | Not a native frame |
 | Body mass with an `inertial` (schema 1.1) | `<inertial><origin><mass><inertia>` | none |
 | Body mass without an `inertial` | `<inertial><origin><mass><inertia>` derived from the body's collision (else visual) box, sphere or cylinder at uniform density, centre at the geometry centre (a cylinder at `length / 2` on +Z) | Approximate (KF414). A body with no single primitive geometry gets no `<inertial>` and its mass is dropped |
 | Instance placement (pose) | not written | Reported (KF403); place the robot in a launch file |
 | Static instance flag | not written | Reported (KF413) for a static instance |
 | Initial joint positions | `<stem>.<instance>.joint_states.json` sidecar | Not part of URDF |
-| Geometry origin | `<origin>` on visual and collision for cylinders | none: both targets use one rule, boxes, spheres and meshes are centred on the link origin and a cylinder starts at the link origin and extends along +Z |
+| Geometry origin (schema 1.1 `origin`, or read from a URDF) | `<origin xyz rpy>` on visual and collision. Without one, the rule's offset for a cylinder (`0 0 length/2`); boxes, spheres and meshes are centred and get none | none. SDF writes the same placement as `<pose>` |

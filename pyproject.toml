@@ -17,7 +17,9 @@ dependencies = [
 
 [project.optional-dependencies]
 completion = ["argcomplete>=3"]
-viewer = ["viser>=1.1.1,<1.2", "pycollada>=0.8,<1"]
+mesh = ["trimesh>=5.2,<6", "pycollada>=0.8,<1"]
+viewer = ["viser>=1.1.1,<1.2", "kinforge[mesh]"]
+notebooks = ["viser>=1.1.1,<1.2", "pycollada>=0.8,<1", "xacro>=2,<3", "yourdfpy>=0.0.56", "ipykernel>=6", "nbclient>=0.10", "nbformat>=5.9"]
 test = ["pytest>=7", "pytest-cov>=7", "jsonschema>=4.18,<5"]
 
 [project.scripts]
@@ -33,6 +35,7 @@ include = ["kinforge", "kinforge.*"]
 [tool.setuptools.package-data]
 "kinforge.schema" = ["v0.json", "v1.json", "v1.1.json", "test-v1.json", "test-report-v1.json", "component-v1.json"]
 "kinforge.demo" = ["*.json"]
+"kinforge.examples" = ["*.json", "parts/*.json"]
 
 [tool.mypy]
 files = ["kinforge/model", "kinforge/utils", "kinforge/compiler", "kinforge/parser", "kinforge/importers", "kinforge/errors.py", "kinforge/review", "kinforge/exporters/capabilities.py", "kinforge/migrate.py", "kinforge/analysis", "kinforge/lint", "kinforge/assertions", "kinforge/viewer", "kinforge/assets.py"]
@@ -48,7 +51,8 @@ ignore_missing_imports = true
 omit = ["kinforge/viewer/viser_app.py"]
 
 [tool.pytest.ini_options]
-addopts = '-m "not ros"'
+addopts = '-m "not ros and not gazebo"'
 markers = [
+    "gazebo: needs a headless Gazebo Harmonic server (advisory CI job; set KINFORGE_REQUIRE_GAZEBO=1 to fail instead of skip)",
     "ros: compares URDF output with urdfdom and Pinocchio; needs check_urdf and pin (set KINFORGE_REQUIRE_ROS=1 to fail instead of skip)",
 ]

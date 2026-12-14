@@ -21,6 +21,13 @@ from kinforge.parser.models_v0 import DocumentV0
 
 FORMAT = "kinforge.diff/1"
 UNITS = {"kg": "kilogram", "m": "metre", "rad": "radian"}
+# Declared in a report only when one of its changes uses them (schema 1.1 limits).
+EXTRA_UNITS = {
+    "N": "newton",
+    "N*m": "newton metre",
+    "m/s": "metre per second",
+    "rad/s": "radian per second",
+}
 
 Side = Literal["base", "head"]
 Op = Literal["add", "remove", "change"]
@@ -72,7 +79,14 @@ class DiffResult:
     def _json_payload(self) -> dict[str, Any]:
         return {
             "format": FORMAT,
-            "units": UNITS,
+            "units": {
+                **UNITS,
+                **{
+                    unit: EXTRA_UNITS[unit]
+                    for unit in sorted({c.unit for c in self.changes if c.unit})
+                    if unit in EXTRA_UNITS
+                },
+            },
             "tolerance": {
                 "angle": self.tolerance.angle,
                 "length": self.tolerance.length,
@@ -303,6 +317,10 @@ class _Compare:
         self.value((*path, "length"), before.length, after.length, "m", length)
         self.value((*path, "uri"), before.uri, after.uri)
         self.vector((*path, "scale"), before.scale, after.scale)
+        before_origin = getattr(before, "origin", None)
+        after_origin = getattr(after, "origin", None)
+        if before_origin is not None or after_origin is not None:
+            self.pose((*path, "origin"), before_origin, after_origin)
 
 
 def _compare_body(c: _Compare, b: Any, h: Any) -> None:
@@ -326,6 +344,14 @@ def _compare_joint(c: _Compare, b: Any, h: Any, *, euclidean: bool = False) -> N
         before = getattr(b.limits, bound) if b.limits else None
         after = getattr(h.limits, bound) if h.limits else None
         c.value(("limits", bound), before, after, unit, tol)
+    rotary = h.type != "prismatic"
+    for name, unit in (
+        ("effort", "N*m" if rotary else "N"),
+        ("velocity", "rad/s" if rotary else "m/s"),
+    ):
+        before = getattr(b.limits, name, None) if b.limits else None
+        after = getattr(h.limits, name, None) if h.limits else None
+        c.value(("limits", name), before, after, unit, 1e-9)
 
 
 def _compare_frame(c: _Compare, b: Any, h: Any) -> None:
@@ -383,6 +409,26 @@ def _compare_parameters(c: _Compare, b: Any, h: Any) -> None:
         c.value(("parameters", name), before.get(name), after.get(name), unit, tol)
 
 
+def _compare_repeat(c: _Compare, b: Any, h: Any) -> None:
+    c.value(("repeat", "count"), getattr(b, "count", None), getattr(h, "count", None))
+    for axis, name in enumerate("xyz"):
+        c.value(
+            ("repeat", "spacing", name),
+            b.spacing[axis] if b is not None else None,
+            h.spacing[axis] if h is not None else None,
+            "m",
+            c.tol.length,
+        )
+
+
+def _compare_attach(c: _Compare, b: Any, h: Any) -> None:
+    c.value(
+        ("attach", "parent"), getattr(b, "parent", None), getattr(h, "parent", None)
+    )
+    c.value(("attach", "port"), getattr(b, "port", None), getattr(h, "port", None))
+    c.pose(("attach", "mate"), getattr(b, "mate", None), getattr(h, "mate", None))
+
+
 def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     c.value(("assembly",), b.assembly, h.assembly)
     c.value(
@@ -391,6 +437,8 @@ def _compare_instance(c: _Compare, b: Any, h: Any) -> None:
     _compare_parameters(c, b, h)
     c.value(("namespace",), b.namespace, h.namespace)
     c.pose(("pose",), b.pose, h.pose)
+    _compare_repeat(c, getattr(b, "repeat", None), getattr(h, "repeat", None))
+    _compare_attach(c, getattr(b, "attach", None), getattr(h, "attach", None))
     before = dict(getattr(b, "initial_joints", {}))  # absent in version 0.1
     after = dict(getattr(h, "initial_joints", {}))
     assert c.base is not None and c.head is not None

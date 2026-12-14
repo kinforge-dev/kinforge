@@ -45,6 +45,9 @@ of memory or time. The viewer only opens files under the model directory and the
 `--package` directories (see above), but view URDFs and meshes you do not trust
 only in a disposable environment.
 
+The [notebooks](../notebooks/README.md) show the viewer inside Jupyter
+(`notebooks/02_urdf_roundtrip.ipynb` embeds the page that `--html` writes).
+
 ## What is drawn
 
 Poses come from `forward_kinematics`, so the viewer shows the same placements
@@ -53,9 +56,10 @@ and joint states as `kinforge inspect`.
 - Each body is one node. Its geometry follows the geometry rule: a cylinder
   starts at the body origin and extends along +Z (its centre is offset by half
   its length), and boxes and spheres are centred on the origin. The scene calls
-  `kinforge.model.body.geometry_origin`, the same function both exporters use,
-  and a test checks that the scene and the SDF and URDF output place every
-  primitive identically.
+  `kinforge.model.body.geometry_placement`: the geometry's own `origin` when it
+  has one (read from a URDF, or schema 1.1), otherwise the rule, which both
+  exporters share. A test checks that the scene and the SDF and URDF output
+  place every primitive identically.
 - Visual geometry is drawn; a body with only collision geometry shows that.
 - Each frame is an RGB triad (x red, y green, z blue).
 - Each instance has its own colour.
@@ -86,7 +90,11 @@ python tools/render_media.py
 ```
 
 This captures the real viewer in headless Chromium and writes
-`docs/assets/industrial_arm.gif`, `industrial_arm.png` and `dual_arm.png`. With
+`docs/assets/industrial_arm.gif` and `industrial_arm.png`. Every
+image is 800 by 500 pixels with the same camera angle, lighting and background;
+the camera frames the whole animation (a first pass without the floor grid finds
+everything that is drawn in any pose, and the union plus a margin is cropped to
+the canvas), so nothing is clipped. With
 `--html` it also writes `industrial_arm.html`, which is not committed. The output was identical across two runs on one machine.
 The script forces Chromium's software renderer (SwiftShader) on every
 platform. Byte-identical output across different machines or platforms has not
@@ -133,8 +141,16 @@ same pose in the original, in the re-export and in Kinforge's
 `forward_kinematics`, at three joint configurations. It skips without network,
 viser, yourdfpy or xacro.
 
-The check covers kinematics, not appearance. The analysis model does not keep a
-geometry's own `<origin>`, so a re-exported URDF names the same meshes but
-without the origins that orient them (the UR5e rotates every mesh), and a
-viewer that draws the re-export shows the meshes misplaced. The viewer reads
-the origins from the original file for this reason.
+The picture below is the same robot at one joint configuration, as read (left)
+and as Kinforge exports it (right), both drawn by viser's own `ViserUrdf` rather
+than by Kinforge's scene:
+
+![The UR5e from its original URDF and from Kinforge's re-export, drawn identically](assets/ur5e_roundtrip.png)
+
+`test_every_visual_mesh_keeps_its_pose_and_file` goes further than link poses:
+it compares the world pose, mesh file and scale of each of the seven visual
+meshes in the original, the re-export and Kinforge's own scene, at the same three
+configurations. This works because the model keeps each geometry's `origin` (schema
+1.1, [geometry origin](schema.md#geometry-origin)), the importer reads it and the
+URDF exporter writes it back. Kinforge exports joints sorted by name, so set
+joint values by name, not by position, when comparing two robots.

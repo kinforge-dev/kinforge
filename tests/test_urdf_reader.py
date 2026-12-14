@@ -77,7 +77,9 @@ def test_golden_round_trip(golden: Path) -> None:
             xyz=(com.xyz if com and com.xyz else zero),
             rpy=(com.rpy if com and com.rpy else zero),
         )
-        return replace(body, inertial=replace(body.inertial, com=com))
+        # A URDF file carries numbers, not where they came from.
+        read_back = replace(body.inertial, com=com, source="authored")
+        return replace(body, inertial=read_back)
 
     assert model.bodies == {k: expected_body(b) for k, b in expected.bodies.items()}
     assert model.joints.keys() == expected.joints.keys()
@@ -90,7 +92,16 @@ def test_golden_round_trip(golden: Path) -> None:
             source.child,
         )
         assert joint.axis == source.axis
-        assert joint.limits == source.limits
+        # URDF needs effort and velocity, so the exporter wrote placeholders (KF409)
+        # for the ones the source lacks, and the reader reads them back as given.
+        want = source.limits
+        if want is not None:
+            want = replace(
+                want,
+                effort=1.0 if want.effort is None else want.effort,
+                velocity=1.0 if want.velocity is None else want.velocity,
+            )
+        assert joint.limits == want
         assert Transform.from_pose(joint.origin) == Transform.from_pose(source.origin)
     assert model.frames.keys() == expected.frames.keys()
     for name, frame in model.frames.items():
@@ -161,7 +172,10 @@ def test_geometry_joint_defaults_and_continuous(tmp_path: Path) -> None:
     )
     assert base.collision == Geometry("box", size=(2, 3, 4))
     assert slider.visual == Geometry("sphere", radius=0.5)
-    assert slider.collision == Geometry("cylinder", radius=0.2, length=1)
+    # URDF centres a cylinder; Kinforge's rule would not, so the origin is stored.
+    assert slider.collision == Geometry(
+        "cylinder", radius=0.2, length=1, origin=Pose(xyz=(0.0, 0.0, 0.0))
+    )
     slide, spin = model.joints["slide"], model.joints["spin"]
     assert slide.type == "prismatic"
     assert slide.axis == (1, 0, 0)
@@ -204,7 +218,9 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
     result = read_urdf(source, allow_partial=True)
     model, warnings = result.model, result.coverage
     assert set(model.bodies) == {"base", "arm", "float", "plane"}
-    assert model.bodies["base"].visual == Geometry("mesh", uri="base.stl")
+    assert model.bodies["base"].visual == Geometry(
+        "mesh", uri="base.stl", origin=Pose(xyz=(0.0, 0.0, 1.0))
+    )
     assert set(model.joints) == {"hinge"}
     assert all(w.code == "KF104" and w.severity == "warning" for w in warnings)
     assert [w.pointer for w in warnings] == sorted(
@@ -212,10 +228,7 @@ def test_unsupported_elements_and_attributes_are_reported(tmp_path: Path) -> Non
             "/robot",
             "/robot/gazebo",
             "/robot/transmission",
-            "/robot/link[1]/visual[1]/origin",
             "/robot/link[1]/visual[2]",
-            "/robot/joint[1]/limit/@effort",
-            "/robot/joint[1]/limit/@velocity",
             "/robot/joint[1]/mimic",
             "/robot/joint[1]/safety_controller",
             "/robot/joint[1]/calibration",
@@ -449,7 +462,7 @@ def test_number_syntax_accepted(tmp_path: Path, text: str, mass: float) -> None:
         assert body.mass == mass
 
 
-def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
+def test_geometry_origins_are_read_and_the_rule_is_not_stored(tmp_path: Path) -> None:
     urdf = tmp_path / "cyl.urdf"
     urdf.write_text(
         """<robot name="r">
@@ -464,5 +477,9 @@ def test_kinforge_cylinder_origin_is_not_a_coverage_gap(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     result = read_urdf(urdf, allow_partial=True)
-    # The visual origin follows the rule; the collision origin does not.
-    assert [d.pointer for d in result.coverage] == ["/robot/link[1]/collision/origin"]
+    body = result.model.bodies["a"]
+    # The visual origin is the rule, so nothing is stored; the collision origin
+    # is not, so it is kept. Neither is a coverage gap.
+    assert body.visual.origin is None
+    assert body.collision.origin == Pose(xyz=(0.0, 0.0, 0.3), rpy=None)
+    assert not [d for d in result.coverage if "origin" in d.pointer]

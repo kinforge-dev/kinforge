@@ -395,3 +395,91 @@ def test_json_of_added_and_removed_entities_has_null_deltas(tmp_path):
     assert rows["r2/base"]["status"] == "added"
     cause = next(c for c in data["causes"] if c["id"] == "instance/right#remove")
     assert (cause["pointer"], cause["base_pointer"]) == ("/instances/1", "/instances/1")
+
+
+def test_dependency_index_matches_an_eager_walk_and_is_lazy(monkeypatch):
+    from kinforge.model.graph import KinematicGraph
+
+    model = compile_v1(load_document(DUAL))
+    calls = []
+    original = KinematicGraph.descendants
+
+    def counting(self, body):
+        calls.append(body)
+        return original(self, body)
+
+    monkeypatch.setattr(KinematicGraph, "descendants", counting)
+    index = dependency_index(model)
+    assert calls == []  # nothing is walked until an entry is read
+    assert len(index) == len(model.bodies) and list(index) == list(model.bodies)
+    graph = model.graph()
+    for body in model.bodies:
+        below = original(graph, body)
+        frames = [
+            key
+            for member in (body, *below)
+            for key, frame in model.frames.items()
+            if frame.attached_to == member
+        ]
+        assert index[body].bodies == tuple(below)
+        assert sorted(index[body].frames) == sorted(frames)
+    assert len(calls) == len(model.bodies)
+    index["right/base"]
+    assert len(calls) == len(model.bodies)  # cached
+    with pytest.raises(KeyError):
+        index["missing"]
+
+
+def test_analysis_walks_only_the_bodies_a_change_touches(monkeypatch, tmp_path):
+    import json
+
+    from kinforge.model.graph import KinematicGraph
+    from kinforge.review.diff import compare
+
+    def chain_document(n, shift=0.0):
+        bodies = [{"name": f"b{i}", "mass": 1.0} for i in range(n + 1)]
+        joints = [
+            {
+                "name": f"j{i}",
+                "type": "fixed",
+                "parent": f"b{i}",
+                "child": f"b{i + 1}",
+                "origin": {"xyz": [0, 0, 0.1 + (shift if i == 0 else 0.0)]},
+            }
+            for i in range(n)
+        ]
+        return {
+            "version": "1.0",
+            "model": {"bodies": bodies, "joints": joints, "frames": []},
+            "assemblies": [
+                {
+                    "name": "chain",
+                    "root": "b0",
+                    "bodies": [b["name"] for b in bodies],
+                    "joints": [j["name"] for j in joints],
+                }
+            ],
+            "instances": [{"name": "c", "assembly": "chain"}],
+        }
+
+    walked = {}
+    for n in (20, 40):
+        base, head = tmp_path / f"b{n}.json", tmp_path / f"h{n}.json"
+        base.write_text(json.dumps(chain_document(n)))
+        head.write_text(json.dumps(chain_document(n, 0.05)))
+        diff = compare(base, head)
+        calls = []
+        original = KinematicGraph.descendants
+        monkeypatch.setattr(
+            KinematicGraph,
+            "descendants",
+            lambda self, body, calls=calls, original=original: (
+                calls.append(body) or original(self, body)
+            ),
+        )
+        result = analyze(diff)
+        walked[n] = len(calls)
+        assert len(result.impacts) == n  # every body below the moved joint
+        monkeypatch.undo()
+    # the number of walks does not grow with the chain
+    assert walked[20] == walked[40] < 20

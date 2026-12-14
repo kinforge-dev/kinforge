@@ -8,7 +8,7 @@ from kinforge.errors import Diagnostic, ExportError
 from kinforge.exporters.artifacts import write_artifacts, xml_bytes
 from kinforge.exporters.capabilities import feature_code, log_findings, preflight
 from kinforge.exporters.naming import check_frame_joint_names
-from kinforge.model.body import Body, Geometry, geometry_origin
+from kinforge.model.body import Body, Geometry, geometry_origin, geometry_placement
 from kinforge.model.frame import Frame
 from kinforge.model.inertia import derive_uniform
 from kinforge.model.joint import Joint
@@ -128,6 +128,10 @@ _LIMITED = ("revolute", "prismatic")
 
 
 def _emit_geometry_origin(parent: Element, geom: Geometry) -> None:
+    if geom.origin is not None:
+        xyz, rpy = geometry_placement(geom)
+        SubElement(parent, "origin", xyz=xyz_str(xyz), rpy=rpy_str(rpy))
+        return
     offset = geometry_origin(geom)
     if offset is not None:
         SubElement(parent, "origin", xyz=f"0 0 {number_str(offset[2])}", rpy="0 0 0")
@@ -199,8 +203,11 @@ def _emit_joint(robot: Element, name: str, joint: Joint) -> None:
             attrs["lower"] = number_str(joint.limits.lower)
         if joint.limits.upper is not None:
             attrs["upper"] = number_str(joint.limits.upper)
-        attrs.setdefault("effort", "1.0")
-        attrs.setdefault("velocity", "1.0")
+        # urdfdom requires both, so a limit the source lacks is written as 1.0
+        # and reported (KF409).
+        effort, velocity = joint.limits.effort, joint.limits.velocity
+        attrs["effort"] = number_str(effort) if effort is not None else "1.0"
+        attrs["velocity"] = number_str(velocity) if velocity is not None else "1.0"
         SubElement(j, "limit", attrib=attrs)
 
 

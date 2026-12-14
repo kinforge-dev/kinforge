@@ -57,6 +57,12 @@
                 "properties": {
                   "inertial": {
                     "$ref": "#/definitions/inertial"
+                  },
+                  "visual": {
+                    "$ref": "#/definitions/geometry"
+                  },
+                  "collision": {
+                    "$ref": "#/definitions/geometry"
                   }
                 }
               }
@@ -64,7 +70,32 @@
           }
         },
         "joints": {
-          "$ref": "v0.json#/properties/model/properties/joints"
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "$ref": "v0.json#/definitions/joint"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "effort": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "velocity": {
+                        "type": "number",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
         },
         "frames": {
           "$ref": "v0.json#/properties/model/properties/frames"
@@ -115,6 +146,44 @@
                 "boolean"
               ]
             }
+          },
+          "repeat": {
+            "type": "object",
+            "required": [
+              "count",
+              "spacing"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "count": {},
+              "spacing": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "attach": {
+            "type": "object",
+            "required": [
+              "parent",
+              "port"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "parent": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              },
+              "mate": {
+                "$ref": "v0.json#/definitions/pose"
+              }
+            }
           }
         },
         "oneOf": [
@@ -143,13 +212,25 @@
     }
   },
   "definitions": {
+    "geometry": {
+      "allOf": [
+        {
+          "$ref": "v0.json#/definitions/geometry"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "$ref": "v0.json#/definitions/pose"
+            }
+          }
+        }
+      ]
+    },
     "inertial": {
       "type": "object",
       "required": [
-        "mass",
-        "ixx",
-        "iyy",
-        "izz"
+        "mass"
       ],
       "properties": {
         "mass": {
@@ -179,8 +260,83 @@
         },
         "iyz": {
           "type": "number"
+        },
+        "from": {
+          "enum": [
+            "collision",
+            "visual"
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "ixx",
+                "iyy",
+                "izz"
+              ]
+            },
+            {
+              "required": [
+                "from"
+              ]
+            }
+          ]
+        },
+        {
+          "dependencies": {
+            "ixx": [
+              "iyy",
+              "izz"
+            ],
+            "iyy": [
+              "ixx",
+              "izz"
+            ],
+            "izz": [
+              "ixx",
+              "iyy"
+            ]
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "ixx"
+              ]
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "pose"
+                  ]
+                },
+                {
+                  "required": [
+                    "ixy"
+                  ]
+                },
+                {
+                  "required": [
+                    "ixz"
+                  ]
+                },
+                {
+                  "required": [
+                    "iyz"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

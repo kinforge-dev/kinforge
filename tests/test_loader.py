@@ -10,6 +10,7 @@ import pytest
 
 from kinforge.cli import main
 from kinforge.errors import SchemaValidationError
+from kinforge.limits import Limits
 from kinforge.parser import loader
 from kinforge.parser.loader import (
     MAX_INPUT_BYTES,
@@ -366,20 +367,20 @@ class TestLoaderHardening:
         assert str(MAX_INPUT_BYTES) in issue.message
         _assert_cli_rejects(tmp_path, huge_path, capsys, "KF101")
 
-    def test_input_size_exact_boundary(self, tmp_path, monkeypatch):
+    def test_input_size_exact_boundary(self, tmp_path):
         """An input of exactly MAX_INPUT_BYTES loads; one byte more fails with KF101."""
         body = (
             b'{"version": "0.1", "model": '
             b'{"bodies": [{"name": "base", "mass": 1.0}], "joints": []}}'
         )
-        monkeypatch.setattr(loader, "MAX_INPUT_BYTES", len(body))
+        limits = Limits(max_input_bytes=len(body))
 
         exact_path = tmp_path / "exact.json"
         exact_path.write_bytes(body)
-        assert load_document(exact_path).version == "0.1"
+        assert load_document(exact_path, limits).version == "0.1"
 
         over_path = tmp_path / "over.json"
         over_path.write_bytes(body + b" ")
         with pytest.raises(SchemaValidationError) as exc:
-            load_document(over_path)
+            load_document(over_path, limits)
         assert exc.value.diagnostics[0].code == "KF101"

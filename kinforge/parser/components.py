@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from kinforge.errors import Diagnostic, SchemaValidationError, pointer
+from kinforge.limits import DEFAULT_LIMITS, Limits
 from kinforge.parser.diagnostics import ReferenceIssues, validation_diagnostics
 
 FORMAT = "kinforge.component/1"
@@ -81,6 +82,35 @@ class ModelShape(BaseModel):
     frames: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class RepeatGroup(BaseModel):
+    """Members repeated ``count`` times; ``{index}`` in a name becomes ``0000``.
+
+    ``count`` is an integer or a reference to an ``integer`` parameter and
+    ``spacing`` three lengths (numbers or references), all resolved at lowering.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    index: str = "i"
+    count: Any
+    spacing: List[Any] = Field(min_length=3, max_length=3)
+    bodies: List[Dict[str, Any]] = Field(default_factory=list)
+    joints: List[Dict[str, Any]] = Field(default_factory=list)
+    frames: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @property
+    def placeholder(self) -> str:
+        return "{" + self.index + "}"
+
+
+# Fields whose text may hold the index placeholder, by member kind.
+NAME_FIELDS = {
+    "bodies": ("name",),
+    "joints": ("name", "parent", "child"),
+    "frames": ("name", "attached_to"),
+}
+
+
 class ComponentAssembly(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -97,6 +127,7 @@ class ComponentFile(BaseModel):
     version: str
     parameters: Dict[str, ParameterDef] = Field(default_factory=dict)
     model: ModelShape
+    repeats: List[RepeatGroup] = Field(default_factory=list)
     assembly: ComponentAssembly
     ports: Dict[str, str] = Field(default_factory=dict)
 
@@ -121,8 +152,18 @@ class ComponentFile(BaseModel):
         for name, spec in self.parameters.items():
             issues.extend(_declaration_issues(name, spec))
         frames = {f.get("name") for f in self.model.frames}
+        patterns = [
+            re.compile(
+                re.escape(str(f.get("name"))).replace(
+                    re.escape(group.placeholder), "[0-9]{4}"
+                )
+                + "$"
+            )
+            for group in self.repeats
+            for f in group.frames
+        ]
         for port, frame in self.ports.items():
-            if frame not in frames:
+            if frame not in frames and not any(p.match(str(frame)) for p in patterns):
                 issues.append(
                     Diagnostic(
                         pointer("ports", port),
@@ -132,6 +173,7 @@ class ComponentFile(BaseModel):
                     )
                 )
         issues.extend(_reference_issues(self))
+        issues.extend(_repeat_issues(self))
         if issues:
             raise ReferenceIssues(issues)
         return self
@@ -313,6 +355,16 @@ def reference_problem(
     model: Mapping[str, Any],
     parameters: Mapping[str, ParameterDef],
 ) -> str | None:
+    kind = position_kind(path, model)
+    return _reference_problem(node, kind, "/".join(str(p) for p in path), parameters)
+
+
+def _reference_problem(
+    node: Mapping[str, Any],
+    kind: str | None,
+    where: str,
+    parameters: Mapping[str, ParameterDef],
+) -> str | None:
     extra = set(node) - _REFERENCE_KEYS
     if extra:
         return (
@@ -324,16 +376,67 @@ def reference_problem(
     for key in ("scale", "offset"):
         if key in node and not is_number(node[key]):
             return f"reference {key} must be a finite number, got {node[key]!r}"
-    kind = position_kind(path, model)
     declared = parameters[name].type
     if kind is None:
-        return (
-            f"a parameter reference is not allowed at this position "
-            f"({'/'.join(str(p) for p in path)})"
-        )
+        return f"a parameter reference is not allowed at this position ({where})"
     if declared != kind:
         return f"parameter {name!r} is a {declared} but this position takes a {kind}"
     return None
+
+
+def _repeat_issues(comp: ComponentFile) -> list[Diagnostic]:
+    """Shape of the repeat groups; everything else is checked after expansion."""
+    issues: list[Diagnostic] = []
+
+    def bad(ptr: str, message: str, code: str = "KF103") -> None:
+        issues.append(Diagnostic(ptr, code, message))
+
+    for n, group in enumerate(comp.repeats):
+        here = ("repeats", n)
+        if not PARAMETER_NAME.match(group.index):
+            bad(pointer(*here, "index"), f"invalid index name {group.index!r}")
+        count = group.count
+        if isinstance(count, dict):
+            problem = (
+                "a repeat count takes a bare reference, not scale or offset"
+                if set(count) - {"param"}
+                else (
+                    _reference_problem(count, "integer", "count", comp.parameters)
+                    if "param" in count
+                    else "a count is an integer or a {'param': ...} reference"
+                )
+            )
+            if problem:
+                bad(pointer(*here, "count"), problem, "KF216")
+        elif not is_integer(count):
+            pass  # a literal count is range-checked, with its limit, at lowering
+        for axis, item in enumerate(group.spacing):
+            if is_reference_candidate(item):
+                problem = _reference_problem(item, "length", "spacing", comp.parameters)
+                if problem:
+                    bad(pointer(*here, "spacing", axis), problem, "KF216")
+            elif not is_number(item):
+                bad(pointer(*here, "spacing", axis), "spacing must be three numbers")
+        pseudo = {k: getattr(group, k) for k in _MODEL_KEYS}
+        for path, node in walk_references(pseudo):
+            problem = reference_problem(node, path, pseudo, comp.parameters)
+            if problem:
+                bad(pointer(*here, *path), problem, "KF216")
+        for kind in _MODEL_KEYS:
+            for m, member in enumerate(getattr(group, kind)):
+                for field in NAME_FIELDS[kind]:
+                    value = member.get(field)
+                    if isinstance(value, str):
+                        used = value.count(group.placeholder)
+                        if field == "name" and used != 1:
+                            bad(
+                                pointer(*here, kind, m, field),
+                                f"a repeated member's name must contain "
+                                f"{group.placeholder} exactly once",
+                            )
+                    elif field == "name":
+                        bad(pointer(*here, kind, m, field), "name must be a string")
+    return issues
 
 
 def substitute(
@@ -401,7 +504,7 @@ def _is_file(path: Path) -> bool:
 
 
 def load_components(
-    refs: Sequence[Any], base_dir: Path | None
+    refs: Sequence[Any], base_dir: Path | None, limits: Limits = DEFAULT_LIMITS
 ) -> dict[tuple[str, str], LoadedComponent]:
     """Read and validate every declared component file once.
 
@@ -441,7 +544,7 @@ def load_components(
             continue
         relpath = resolved.relative_to(base).as_posix()
         try:
-            data, digest = read_object_with_digest(resolved)
+            data, digest = read_object_with_digest(resolved, limits)
         except SchemaValidationError as exc:
             if not _is_file(resolved):
                 issues.append(

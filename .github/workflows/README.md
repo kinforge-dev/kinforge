@@ -5,6 +5,33 @@ Monday at 06:00 UTC with freshly resolved dependencies. Jobs use read-only
 repository access, no saved checkout credentials and no publishing secrets.
 New pushes cancel obsolete PR checks. The matrix keeps running after failures.
 
+The `changelog` job in [CI](ci.yml) is part of the required checks and runs on
+pull requests only; adding or removing the `no changelog` label re-runs the
+workflow. It fails a pull request that changes `kinforge/` without adding a
+`changelog.d/` fragment, editing `CHANGELOG.md` directly (accepted for pull
+requests opened before fragments) or carrying the `no changelog` label, and it
+fails any added fragment with a bad name. Run it locally with
+`python scripts/check_changelog_fragment.py origin/master`.
+
+The `Conformance report` job merges the results of the `Gazebo smoke` and
+`URDF cross-check (advisory)` jobs into the run summary, using
+`scripts/conformance_report.py`. It is advisory and not in the required checks:
+it depends on external tools, so their failures should not block unrelated
+changes, and a target without results is shown as untested, never as passed.
+The core suite's drift test (`tests/test_conformance_report.py`) is what guards
+`docs/conformance.md` against regressions. See
+[docs/conformance.md](../../docs/conformance.md).
+
+The `Notebooks` job executes every notebook in `notebooks/` with
+`python scripts/run_notebooks.py` after `pip install -e ".[notebooks]"`. It is
+part of the required checks: a notebook error is a user-facing break, and the
+merge queue merges changes that were each green alone (two pull requests that
+passed separately once broke notebook 2 together). Notebooks 01 and 03 need no
+network. Notebook 02 downloads Universal Robots' description from GitHub and is
+reported as skipped, with the job still passing, when the download is
+unavailable, unless `KINFORGE_REQUIRE_NETWORK=1`. Notebooks are committed
+without outputs (the `nbstripout` pre-commit hook, and a test).
+
 ## Reproduce locally
 
 Start in the repository root with a fresh virtual environment for each Python
@@ -80,13 +107,18 @@ python scripts/model_review.py origin/master HEAD out/
 python scripts/model_review.py origin/master HEAD out/ --tests-junit reports/tests.xml
 ```
 
+The job also prints the summary in its log (a `Model review summary` group), so a failure is readable without downloading the artifact. A model file that uses features the pull request itself adds is shown as "Not reviewed" and does not fail the job.
+
 ## Repository settings
 
 The [default branch ruleset](../rulesets/default-branch.json) is an admin
 configuration template. Committing the file does not activate it. The
 `~DEFAULT_BRANCH` selector follows a rename. The rules block deletion and
-force pushes, require a PR, resolved conversations and an up-to-date head,
-and require **Required checks** from GitHub Actions. No actors bypass the
+force pushes, require a PR and resolved conversations, require **Required
+checks** from GitHub Actions, and merge through GitHub's merge queue (squash,
+up to five entries built together). The queue tests each pull request on top
+of `master` and the entries ahead of it, so a branch need not be updated by
+hand before merging; CI runs on `merge_group` events for that. No actors bypass the
 rules. The approval count is zero to support maintainer self-review.
 A self-review comment does not count as an independent approval.
 

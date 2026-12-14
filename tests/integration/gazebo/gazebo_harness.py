@@ -20,8 +20,48 @@ STEP_TIMEOUT = 20.0
 TERM_GRACE = 5.0
 
 
+def joint_positions(message) -> dict[str, float]:
+    """Joint name to first-axis position from a ``gz.msgs.Model`` joint-state message."""
+    return {joint.name: joint.axis1.position for joint in message.joint}
+
+
+def model_names(message) -> set[str]:
+    """Names in a ``gz.msgs.Pose_V`` message."""
+    return {pose.name for pose in message.pose}
+
+
 class HarnessTimeout(AssertionError):
     """A bounded wait ran out; the message carries the server log tail."""
+
+
+ENGINE_NAME = "libgz-physics-dartsim-plugin.so"
+
+
+def physics_engine_path(workdir: Path) -> str:
+    """A folder for ``GZ_SIM_PHYSICS_ENGINE_PATH`` that holds the dartsim engine.
+
+    The Debian package ``libgz-physics7-dartsim`` installs the engine as
+    ``libgz-physics7-dartsim-plugin.so.7`` (the unversioned name ``gz sim`` asks
+    for comes only with the ``-dev`` package), so without help the server logs
+    "Failed to find plugin [gz-physics-dartsim-plugin]" and runs no physics. This
+    links the installed file under the name Gazebo looks for, inside ``workdir``.
+    ``KINFORGE_GZ_PHYSICS_ENGINE_PATH`` overrides the search. An empty string means
+    no engine file was found and Gazebo's own search is used.
+    """
+    given = os.environ.get("KINFORGE_GZ_PHYSICS_ENGINE_PATH")
+    if given:
+        return given
+    candidates = sorted(
+        Path("/usr/lib").glob("*/gz-physics-*/engine-plugins/*dartsim-plugin.so*")
+    )
+    if not candidates:
+        return ""
+    folder = workdir / "engines"
+    folder.mkdir(parents=True, exist_ok=True)
+    link = folder / ENGINE_NAME
+    if not link.exists():
+        link.symlink_to(candidates[0])
+    return str(folder)
 
 
 def log_tail(path: Path, lines: int = 25) -> str:
@@ -105,7 +145,14 @@ class ProcessGroup:
 class GazeboSession:
     """One paused ``gz sim -s`` server plus a transport node that reads it."""
 
-    def __init__(self, world: Path, workdir: Path, world_name: str = "generated"):
+    def __init__(
+        self,
+        world: Path,
+        workdir: Path,
+        world_name: str = "generated",
+        joint_models: Sequence[str] = (),
+    ):
+        from gz.msgs10.model_pb2 import Model
         from gz.msgs10.pose_v_pb2 import Pose_V
         from gz.msgs10.world_stats_pb2 import WorldStatistics  # noqa: F401
         from gz.transport13 import Node
@@ -115,6 +162,9 @@ class GazeboSession:
         self.stats = None
         self.poses = None
         self.pose_count = 0
+        self.joint_models = tuple(joint_models)
+        self.joints: dict[str, object] = {}
+        self.joint_counts = dict.fromkeys(self.joint_models, 0)
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(workdir / "home"),
@@ -122,6 +172,9 @@ class GazeboSession:
             "GZ_SIM_RESOURCE_PATH": str(world.parent),
             "LANG": "C.UTF-8",
         }
+        engines = physics_engine_path(workdir)
+        if engines:
+            env["GZ_SIM_PHYSICS_ENGINE_PATH"] = engines
         (workdir / "home").mkdir(parents=True, exist_ok=True)
         # The transport node reads its partition from this process's environment.
         self._previous_partition = os.environ.get("GZ_PARTITION")
@@ -131,6 +184,12 @@ class GazeboSession:
         self.node.subscribe(
             WorldStatistics, f"/world/{world_name}/stats", self._on_stats
         )
+        for name in self.joint_models:  # needs the JointStatePublisher plugin
+            self.node.subscribe(
+                Model,
+                f"/world/{world_name}/model/{name}/joint_state",
+                lambda msg, name=name: self._on_joints(name, msg),
+            )
         self.group = ProcessGroup(
             ["gz", "sim", "-s", "-v", "3", str(world)], env, workdir / "server.log"
         )
@@ -138,6 +197,10 @@ class GazeboSession:
     def _on_pose(self, msg) -> None:
         self.poses = msg
         self.pose_count += 1
+
+    def _on_joints(self, name: str, msg) -> None:
+        self.joints[name] = msg
+        self.joint_counts[name] += 1
 
     def _on_stats(self, msg) -> None:
         self.stats = msg
@@ -160,13 +223,26 @@ class GazeboSession:
             lambda: service in self.node.service_list(), timeout, service
         )
         log = self.group.log.read_text(errors="replace")
-        if "Failed to load system plugin" in log:
-            raise HarnessTimeout(
-                "a Gazebo system plugin could not be loaded; install "
-                "libgz-sim8-plugins and libgz-physics7-dartsim\n"
-                + log_tail(self.group.log)
-            )
+        for marker in ("Failed to load system plugin", "Failed to find plugin"):
+            if marker in log:
+                raise HarnessTimeout(
+                    f"Gazebo reported {marker!r}: a system or physics-engine plugin "
+                    "could not be loaded, so the simulation would not run physics. "
+                    "Install libgz-sim8-plugins and libgz-physics7-dartsim, or set "
+                    "KINFORGE_GZ_PHYSICS_ENGINE_PATH\n" + log_tail(self.group.log)
+                )
         return seconds
+
+    def wait_models(
+        self, names: Sequence[str], timeout: float = READY_TIMEOUT
+    ) -> float:
+        """Seconds until a pose message names every model in ``names``."""
+        wanted = set(names)
+        return self._wait(
+            lambda: self.poses is not None and wanted <= model_names(self.poses),
+            timeout,
+            f"models {sorted(wanted)} in the pose stream",
+        )
 
     def _wait(self, ready: Callable[[], bool], timeout: float, what: str) -> float:
         try:
@@ -181,6 +257,7 @@ class GazeboSession:
 
         done = (self.stats.iterations if self.stats else 0) + count
         seen = self.pose_count
+        seen_joints = dict(self.joint_counts)
         request = WorldControl()
         request.multi_step = count
         ok, reply = self.node.request(
@@ -194,9 +271,11 @@ class GazeboSession:
             raise HarnessTimeout(f"step request failed\n{self.diagnostics()}")
         self._wait(
             lambda: (self.stats is not None and self.stats.iterations >= done)
-            and self.pose_count > seen,
+            and self.pose_count > seen
+            and all(self.joint_counts[m] > seen_joints[m] for m in self.joint_models),
             timeout,
-            f"iteration {done} and a pose message",
+            f"iteration {done}, a pose message and a joint state for each of "
+            f"{list(self.joint_models)}",
         )
         return self.stats, self.poses
 

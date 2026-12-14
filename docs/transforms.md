@@ -100,6 +100,40 @@ Y. The fixed end adds 0.3 m along Z. The expected world transform is
 [ 0  0  0  1   ]
 ```
 
+## Mating placements by named ports
+
+A schema `1.1` placement may carry `attach` instead of `pose`:
+
+```json
+{ "name": "belt_b", "component": "conveyor@1",
+  "attach": { "parent": "belt_a/out", "port": "in",
+              "mate": { "xyz": [0, 0, 0.01], "rpy": [0, 0, 0] } } }
+```
+
+`parent` is `<instance>/<name>`; the name is a component port or, failing that, a
+frame (or body) of the parent's members. `port` is the same kind of name on the
+placement itself. `mate` is the pose of the child port in the parent port's basis
+and defaults to identity. The child's root pose is
+
+```
+T_world_child = T_world_parentport @ T_mate @ inverse(T_child_port)
+T_world_parentport = T_world_parent @ T_parent_port
+```
+
+where each `T_x_port` comes from one forward-kinematics pass and does not depend on
+any instance pose. The result is stored as the child's `CompiledInstance.pose`
+(rounded to 1e-12 m and rad, so output has no `-0.0` or `1e-17` noise) and
+`attached_to` names the parent port. Instances resolve in dependency order, an
+unknown parent or port is `KF310`, a cycle is `KF311`, and `attach` with `pose` or
+with `repeat` is `KF309`. `parent` may name a copy made by `repeat` (`r_0001/out`).
+
+**Static only.** The mate is evaluated once, at the initial joint state, and the
+child does not follow later motion of the parent. If the parent port lies below a
+movable joint, the child stays where it was mated; an articulated attachment needs one
+merged instance or a joint between models, which neither exporter emits.
+`kinforge diff` compares `attach/parent`, `attach/port` and `attach/mate`, and
+`impact` lists a mated child under the cause that moved its parent port.
+
 ## Comparison tolerances
 
 `kinforge.review.diff.compare()` reports a change when two authored values

@@ -101,6 +101,10 @@ class Transform:
             return 0.0, pitch, atan2(-r[0][1], r[1][1])
         return atan2(r[2][1], r[2][2]), pitch, atan2(r[1][0], r[0][0])
 
+    def to_pose(self) -> Pose:
+        """A ``Pose`` with this translation and ``to_rpy``, so ``from_pose`` inverts it."""
+        return Pose(xyz=self.translation, rpy=self.to_rpy())
+
     def apply_direction(self, direction: Vec3) -> Vec3:
         check_vector(direction, "direction")
         return _rotate(self.rotation, direction)
