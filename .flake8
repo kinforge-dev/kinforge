@@ -12,6 +12,10 @@ extend-ignore =
     E305
     E731
     C901
+    # flake8-bugbear 25: B916 (mutable module constants, 113 sites) and B042
+    # (exception __init__ signatures, public API) are not adopted.
+    B916
+    B042
 # ------------------------------------------------------------
 # Code quality & safety
 # ------------------------------------------------------------

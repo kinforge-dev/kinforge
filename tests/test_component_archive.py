@@ -633,7 +633,7 @@ def test_a_file_that_is_also_a_directory_is_refused_before_writing(tmp_path):
     "name",
     [
         "a\nb.json",
-        "a‮b.json",
+        "a" + chr(0x202E) + "b.json",
         "a.json:s",
         "parts/CON",
         "parts/nul.txt",

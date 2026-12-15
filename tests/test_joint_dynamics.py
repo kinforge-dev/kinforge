@@ -61,7 +61,7 @@ def test_each_limit_is_optional_and_zero_is_a_value():
 def test_invalid_values_are_input_errors_with_a_pointer(field, bad):
     with pytest.raises(KinforgeError) as caught:
         parse_object(dual_arm_11(**{field: bad}))
-    (first, *_) = caught.value.diagnostics
+    first, *_ = caught.value.diagnostics
     assert first.code == "KF103"
     assert first.pointer == f"/model/joints/0/limits/{field}"
 

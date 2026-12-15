@@ -287,7 +287,7 @@ HOSTILE = "x](https://evil.example/phish) <img src=x onerror=alert(1)> *b* |c|"
 def test_names_in_invalid_model_messages_are_escaped(repo, tmp_path):
     def twice(data):
         bodies = data["model"]["bodies"]
-        bodies.extend([{"name": HOSTILE, "mass": 1.0}] * 2)
+        bodies.extend([{"name": HOSTILE, "mass": 1.0} for _ in range(2)])
 
     commit(repo, {"cell/dual_arm.json": moved(twice)})
     status, summary, _ = run(repo, tmp_path)
