@@ -505,12 +505,12 @@ def _add_diff(sub) -> None:
         help="Compare two models and report direct edits and derived motion",
         parents=[_common()],
     )
-    d.add_argument("base", metavar="BASE", help="Base JSON file or .urdf file")
+    d.add_argument("base", metavar="BASE", help="Base JSON, .urdf or .sdf file")
     d.add_argument("head", metavar="HEAD", help="Head (candidate) file, same format")
     d.add_argument(
         "--from",
         dest="source_format",
-        choices=["json", "urdf"],
+        choices=["json", "urdf", "sdf"],
         help="Input format (default: from the file suffixes, which must agree)",
     )
     d.add_argument(
@@ -566,23 +566,40 @@ def _fails(fail_on: str, diff: DiffResult, impact: ImpactResult) -> bool:
 def _diff_format(args) -> str:
     if args.source_format:
         return args.source_format
-    kinds = {Path(p).suffix.lower() == ".urdf" for p in (args.base, args.head)}
+    kinds = {
+        {".urdf": "urdf", ".sdf": "sdf"}.get(Path(p).suffix.lower(), "json")
+        for p in (args.base, args.head)
+    }
     if len(kinds) > 1:
         raise UsageError("BASE and HEAD must be the same format; pass --from")
-    return "urdf" if kinds == {True} else "json"
+    return kinds.pop()
 
 
 def _run_diff(args) -> int:
     tolerance = Tolerance(args.length_tol, args.angle_tol, relative=args.relative_tol)
-    if _diff_format(args) == "urdf":
+    source = _diff_format(args)
+    impact: ImpactResult
+    if source == "urdf":
         from kinforge.review.native import compare_urdf
 
         diff: DiffResult = compare_urdf(
             args.base, args.head, tolerance=tolerance, allow_partial=args.allow_partial
         )
+    elif source == "sdf":
+        from kinforge.review.native_sdf import compare_sdf
+
+        diff = compare_sdf(args.base, args.head, tolerance=tolerance)
     else:
         diff = compare(args.base, args.head, tolerance)
-    impact = analyze(diff)
+    if source == "sdf":  # placed models: no kinematics, so no derived motion
+        impact = ImpactResult(
+            notes=(
+                "SDF files are compared as placed models; derived motion is not computed",
+            ),
+            tolerance=tolerance,
+        )
+    else:
+        impact = analyze(diff)
     if args.format == "json":
         out = render_json(diff, impact)
     elif args.format == "markdown":

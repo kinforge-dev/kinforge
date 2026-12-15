@@ -89,7 +89,8 @@ The issue sketched `kinforge/geometry/{bounds,broadphase}.py` with `local_aabb`,
 exact signed clearance between two bodies at one named configuration, and
 `pair_distances(model, margin=...)` runs it on the broad-phase candidates.
 There is no dependency: the query is a pure-Python GJK for separation and EPA
-for penetration depth.
+for penetration depth. [Decision 0001](decisions/0001-distance-backend.md) compares it
+with `python-fcl` and `coal` and records why no backend is adopted.
 
 - **Shapes and placement.** Boxes, spheres and cylinders, placed with the same
   rule as the bounds and both exporters: boxes and spheres are centred on the

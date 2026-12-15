@@ -1,0 +1,64 @@
+participant_id,tool,task,order,setup_seconds,task_seconds,success,error_kind,reported,synthetic
+SYN01,sdf,add_second_arm,AB,434,161,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN01,sdf,rotate_base,AB,434,379,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN01,sdf,locate_broken_endpoint,AB,434,224,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN01,sdf,report_relative_pose,AB,434,240,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN01,kinforge,add_second_arm,AB,264,181,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN01,kinforge,rotate_base,AB,264,238,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN01,kinforge,locate_broken_endpoint,AB,264,317,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN01,kinforge,report_relative_pose,AB,264,196,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN02,sdf,add_second_arm,BA,598,235,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN02,sdf,rotate_base,BA,598,175,false,pose_mismatch,"{""right/marker@world"": [1.6, 0.2, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN02,sdf,locate_broken_endpoint,BA,598,206,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN02,sdf,report_relative_pose,BA,598,445,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN02,kinforge,add_second_arm,BA,418,228,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN02,kinforge,rotate_base,BA,418,301,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN02,kinforge,locate_broken_endpoint,BA,418,314,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN02,kinforge,report_relative_pose,BA,418,241,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN03,sdf,add_second_arm,AB,433,158,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN03,sdf,rotate_base,AB,433,432,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN03,sdf,locate_broken_endpoint,AB,433,385,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN03,sdf,report_relative_pose,AB,433,417,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN03,kinforge,add_second_arm,AB,215,220,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN03,kinforge,rotate_base,AB,215,245,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN03,kinforge,report_relative_pose,AB,215,296,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN04,sdf,add_second_arm,BA,280,258,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN04,sdf,rotate_base,BA,280,440,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN04,sdf,locate_broken_endpoint,BA,280,457,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN04,sdf,report_relative_pose,BA,280,238,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN04,kinforge,add_second_arm,BA,309,108,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN04,kinforge,rotate_base,BA,309,146,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN04,kinforge,locate_broken_endpoint,BA,309,162,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN04,kinforge,report_relative_pose,BA,309,267,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN05,xacro,add_second_arm,AB,388,255,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN05,xacro,rotate_base,AB,388,333,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN05,xacro,locate_broken_endpoint,AB,388,215,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN05,xacro,report_relative_pose,AB,388,376,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN05,kinforge,add_second_arm,AB,365,208,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN05,kinforge,rotate_base,AB,365,288,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN05,kinforge,locate_broken_endpoint,AB,365,308,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN05,kinforge,report_relative_pose,AB,365,61,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.3], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966, ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN06,xacro,add_second_arm,BA,265,,false,abandoned,,true
+SYN06,xacro,rotate_base,BA,265,316,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN06,xacro,locate_broken_endpoint,BA,265,320,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN06,xacro,report_relative_pose,BA,265,476,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN06,kinforge,add_second_arm,BA,406,148,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN06,kinforge,rotate_base,BA,406,149,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN06,kinforge,locate_broken_endpoint,BA,406,250,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN06,kinforge,report_relative_pose,BA,406,245,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN07,xacro,add_second_arm,AB,487,329,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN07,xacro,rotate_base,AB,487,297,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN07,xacro,locate_broken_endpoint,AB,487,229,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN07,xacro,report_relative_pose,AB,487,225,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true
+SYN07,kinforge,add_second_arm,AB,382,175,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN07,kinforge,rotate_base,AB,382,189,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN07,kinforge,locate_broken_endpoint,AB,382,260,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN07,kinforge,report_relative_pose,AB,382,233,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN08,xacro,add_second_arm,BA,424,369,true,none,"{""right/marker@world"": [0.0, 1.6, 0.0], ""right/tool0@world"": [0.0, 2.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN08,xacro,rotate_base,BA,424,284,true,none,"{""right/marker@world"": [2.0, -0.4, 0.0], ""right/marker@left/marker"": [1.6, -0.4, 0.0]}",true
+SYN08,xacro,locate_broken_endpoint,BA,424,429,true,none,"{""element"": ""shoulder"", ""target"": ""missing_arm_link""}",true
+SYN08,xacro,report_relative_pose,BA,424,375,true,none,"{""left/tool0@left/base"": [0.0, 0.0, 0.25], ""left/tool0@left/base.yaw"": 1.5707963267948966, ""right/base@left/marker"": [1.6, 0.0, 0.0], ""right/base@left/marker.yaw"": 1.5707963267948966}",true
+SYN08,kinforge,add_second_arm,BA,284,250,true,none,"{""right/marker@world"": [2.0, 0.4, 0.0], ""right/tool0@world"": [2.0, 0.0, 0.25], ""right/tool0.x_axis@world"": [1.0, 0.0, 0.0]}",true
+SYN08,kinforge,rotate_base,BA,284,284,true,none,"{""right/marker@world"": [1.6, 0.0, 0.0], ""right/marker@left/marker"": [1.2, 0.0, 0.0], ""right/marker@left/marker.yaw"": 3.141592653589793}",true
+SYN08,kinforge,locate_broken_endpoint,BA,284,209,true,none,"{""element"": ""marker"", ""target"": ""missing_base""}",true
+SYN08,kinforge,report_relative_pose,BA,284,256,true,none,"{""right/marker@right/base"": [0.4, 0.0, 0.0], ""right/marker@right/base.yaw"": 0.0, ""right/marker@left/marker"": [1.6, 0.4, 0.0], ""right/marker@left/marker.yaw"": 1.5707963267948966}",true

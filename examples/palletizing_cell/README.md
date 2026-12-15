@@ -90,3 +90,105 @@ In `cell.json` the outfeed's nearest part to `arm_b` is its frame, 0.27 m from t
 so both gripper tests pass. The failure message names the pedestal and the outfeed frame,
 the placements to edit (`/instances/6` and `/instances/3`) and the smallest repair
 (`move outfeed/frame by (0.0, 0.05, 0.0) m (edit /instances/3)`).
+
+## The demo: a regression caught, located and repaired
+
+`scripts/palletizing-demo.sh` (it needs an installed `kinforge` and `git`, and runs from a checkout because step 5 uses `scripts/model_review.py`) copies this folder
+into a directory with a space in its name, runs everything below and asserts every exit
+status, number and diagnostic code, not only the output. The excerpts here are its real
+output.
+
+**1. The baseline passes.**
+
+```text
+$ kinforge test cell.tests.json
+PASS — 5 tests, 5 passed, 0 failed, 0 errors, 0 skipped        (exit 0)
+```
+
+**2. A one-field edit slides the outfeed 120 mm toward the south arm.** `cell_bad.json` is
+`cell.json` with `instances[3].attach.mate.xyz[1]` set to `-0.12`. Nothing else changed, and
+the semantic diff says so:
+
+```text
+$ kinforge diff cell.json cell_bad.json --units mm              (exit 4: changes found)
+Kinforge diff: 1 direct change(s), 16 derived (lengths in mm)
+Direct changes:
+  ~ instance outfeed  attach/mate/xyz/1: 0 -> -120 mm  [/instances/3/attach/mate/xyz/1]
+Derived motion:
+  outfeed:
+    outfeed/entry moved  geometry (0, -120, 0) mm, 0 rad  <- instance/outfeed/attach/mate/xyz/1
+    outfeed/exit moved  geometry (0, -120, 0) mm, 0 rad  <- instance/outfeed/attach/mate/xyz/1
+    outfeed/frame moved  geometry (0, -120, 0) mm, 0 rad  <- instance/outfeed/attach/mate/xyz/1
+    ...
+```
+
+One direct change, and only the outfeed (its frame, its 12 rollers, its three ports) moves:
+the arms, the infeed, the pallets and the cartons are untouched, so both gripper tests and the
+mass test still pass.
+
+**3. The suite fails exactly the named clearance, and says where.**
+
+```text
+$ kinforge test cell_bad.tests.json                              (exit 5)
+FAIL — 5 tests, 4 passed, 1 failed, 0 errors, 0 skipped
+FAIL cell_bad.tests.json [Outfeed clears the south arm] — measured 0.15, expected 0.2, tolerance 0.0, subject instances outfeed vs arm_b, owners arm_b, outfeed, arm_b/pedestal and outfeed/frame are 0.1500 m apart, 0.0500 m short of 0.2000 m; placements /instances/6 and /instances/3, smallest repair: move outfeed/frame by (0.0, 0.05, 0.0) m (edit /instances/3)
+```
+
+The message names the closest pair (the south arm's pedestal and the outfeed's frame), how far
+short they are, the two placements to look at (`/instances/6` is `arm_b`, `/instances/3` is the
+outfeed that was edited) and the smallest repair: move the outfeed 50 mm back. The same
+evidence is in `--json` (`details`) and in the JUnit message.
+
+**4. The repair passes again.** `cell_fixed.json` moves the outfeed back by 55 mm, 5 mm more
+than the minimum, so the gap is 0.205 m:
+
+```text
+$ kinforge diff cell_bad.json cell_fixed.json --units mm        (exit 4)
+Kinforge diff: 1 direct change(s), 16 derived (lengths in mm)
+Direct changes:
+  ~ instance outfeed  attach/mate/xyz/1: -120 -> -65 mm  [/instances/3/attach/mate/xyz/1]
+$ kinforge test cell_fixed.tests.json
+PASS — 5 tests, 5 passed, 0 failed, 0 errors, 0 skipped        (exit 0)
+```
+
+Every transform of both arms is identical in all three variants (`forward_kinematics` in
+`tests/test_palletizing_demo.py`), so the repair did not trade one problem for another.
+
+**5. The pull request summary.** The CI job (`scripts/model_review.py`, #46) turns the same edit
+into the Markdown a reviewer sees on a pull request. The demo reproduces it on a scratch git
+repository holding the three cells as consecutive commits, and asserts that the summary names the
+edited placement and its pointer for both the regression and the repair:
+
+```text
+$ python scripts/model_review.py HEAD~2 HEAD~1 review-bad --repo "review repo"      (exit 0)
+## Kinforge model review
+
+1 model file(s) changed, 0 failing.
+
+### cell/cell.json (modified, ok)
+
+#### Kinforge diff
+
+1 direct change(s), 16 derived (lengths in m).
+
+##### Direct changes
+
+| Kind | Identity | Op | Field | Before -> after | Pointer |
+| --- | --- | --- | --- | --- | --- |
+| instance | outfeed | change | attach/mate/xyz/1 | 0 -\> -0.12 m | /instances/3/attach/mate/xyz/1 |
+
+##### Derived motion: outfeed
+...
+```
+
+The summary is information, not failure: a valid change exits 0 (the failing clearance is the
+job of `kinforge test`, step 3).
+
+**6. Pin the parts.** `kinforge lock cell.json` writes `cell.lock.json` with the digests of
+the five component files, and `kinforge build cell.json --out cell.sdf --frozen` refuses to
+build if any of them changed ([the lock format](../../docs/lock.md)).
+
+What the clearance means: a single configuration, the reference state above. It says nothing
+about the arms' motion between picks. Gazebo loading is checked by an optional test in the
+smoke job; the SDF is a world with one model per placement, the arms anchored to the world by
+a fixed joint so their joints stay movable.

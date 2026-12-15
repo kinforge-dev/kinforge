@@ -101,6 +101,18 @@ The hero above is the Universal Robots UR5e. Its description is not part of this
 
 </div>
 
+## A whole workcell
+
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/kinforge-dev/kinforge/master/docs/assets/palletizing_cell.png" width="720" alt="A palletizing cell: two arms with grippers, an infeed and an outfeed roller conveyor on stands, two pallets and cartons">
+
+*`examples/palletizing_cell/cell.json`: two arms, two conveyors, two pallets and seven cartons, drawn by `kinforge view`.*
+
+</div>
+
+The cell is built from five small, parameterized part files (an arm, a conveyor, a conveyor stand, a pallet, a carton) with the outfeed mated to the infeed and the cartons to what carries them, so no placement is typed in by hand. It ships with a deliberate regression: `cell_bad.json` slides the outfeed 120 mm toward an arm, `kinforge test` fails exactly one named clearance and says which placement to edit and by how much, and `cell_fixed.json` repairs it. [The walkthrough](https://github.com/kinforge-dev/kinforge/blob/master/examples/palletizing_cell/README.md) has the real output of each step.
+
 ## Forge a robot from a mesh
 
 `kinforge forge` turns a mesh into a URDF or SDF with a mass, centre of mass and inertia
@@ -179,27 +191,28 @@ kinforge diff /tmp/base.urdf robot.urdf
 
 A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
 its unit, and a changed joint origin lists the links it moves. URDF content that
-Kinforge does not read (`<gazebo>`, `<transmission>`, `<dynamics>`, and so
-on) is listed as coverage: when either file has some and no change matched, the
+Kinforge does not read (`<gazebo>`, `<transmission>`, `<mimic>`, `<dynamics>`,
+and so on) is listed as coverage: when either file has some and no change matched, the
 exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
 changes were found. Add `--allow-partial` for files with `continuous` joints.
 
-## Compare two URDF revisions
+## Compare two SDF revisions
 
-`kinforge diff` also compares native URDF files, by link and joint name, without a
-Kinforge migration. Take the previous revision from Git and compare:
+`kinforge diff` also compares two `.sdf` files (a world, or one model) as placed models,
+without importing them:
 
 ```bash
-git show HEAD~1:robot.urdf > /tmp/base.urdf
-kinforge diff /tmp/base.urdf robot.urdf
+git show HEAD~1:world.sdf > /tmp/base.sdf   # includes resolve next to the file
+kinforge diff /tmp/base.sdf world.sdf
 ```
 
-A changed joint limit, origin, axis, type, mass or primitive size is a direct edit with
-its unit, and a changed joint origin lists the links it moves. URDF content that
-Kinforge does not read (`<gazebo>`, `<transmission>`, `<mimic>`, and so
-on) is listed as coverage: when either file has some and no change matched, the
-exit status is 7, not 0, because equivalence cannot be proven. Status 4 still means
-changes were found. Add `--allow-partial` for files with `continuous` joints.
+Models and `<include>`s are matched by name. A moved model is a direct edit with its
+unit; links, joints and frames that appear or disappear are listed. What is inside a
+model is **not** read: if the included file or an inline model changes, the report has
+one `opaque-content` record with the two digests and no invented detail. An include
+that cannot be followed (missing, remote, outside the file's directory) leaves the
+comparison partial: with no other change the exit status is 7, not 0. Status 4 means
+changes were found. See [build outputs](https://github.com/kinforge-dev/kinforge/blob/master/docs/build-outputs.md#comparing-sdf-files).
 
 ## Command line
 
@@ -211,7 +224,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--allow-partial] [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; `INPUT` may be a pre-expanded `.urdf` file (see [URDF import](https://github.com/kinforge-dev/kinforge/blob/master/docs/urdf-import.md); `--allow-partial` imports joints outside the subset with a warning); names may be local (an ambiguous one is KF207) and `json` prints only the report |
-| `kinforge diff` | `BASE HEAD [--from {json,urdf}] [--allow-partial] [--out PATH] [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--relative-tol R] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on`; for two `.urdf` files it compares links and joints by name and exits 7 when nothing matched but an input was only partly read |
+| `kinforge diff` | `BASE HEAD [--from {json,urdf,sdf}] [--allow-partial] [--out PATH] [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--relative-tol R] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on`; for two `.urdf` files it compares links and joints by name, and for two `.sdf` files placed models by name with an `opaque-content` change for what is inside; either exits 7 when nothing matched but an input was only partly read |
 | `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](https://github.com/kinforge-dev/kinforge/blob/master/docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
 | `kinforge lock` | `INPUT [--lock PATH]` | Write or refresh `<stem>.lock.json`: SHA-256 of the document, its component files and its local meshes (see [the lock format](https://github.com/kinforge-dev/kinforge/blob/master/docs/lock.md)) |
 | `kinforge component` | `pack DIR --out FILE`, `unpack FILE --out DIR [--sha256 D]`, `check ARCHIVE_OR_DIR [--sha256 D] [--allow-unlicensed]` | Pack a component package into a deterministic archive, verify and unpack one, or check an archive or unpacked package (digests, lock, fixture poses, licence entries); see [the archive format](https://github.com/kinforge-dev/kinforge/blob/master/docs/component-archive.md) |

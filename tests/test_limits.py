@@ -78,6 +78,7 @@ def test_defaults_are_the_documented_values():
         max_int_digits=4300,
         max_array_items=100_000,
         max_instances=10_000,
+        max_total_bytes=64 * 1024 * 1024,
         max_entities=1_000_000,
     )
 

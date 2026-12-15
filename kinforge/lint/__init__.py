@@ -304,6 +304,14 @@ RULES: Mapping[str, Rule] = MappingProxyType(
                 "Mate to a port above every movable joint, or suppress with a reason.",
                 _attached_below_movable_joint,
             ),
+            _rule(
+                "KFL515",
+                "warning",
+                "Visual and collision primitive centres are offset on the same body.",
+                "Align the centres, or suppress with a reason for a proxy.",
+                physical.visual_collision_offset,
+                physical.OFFSET_OPTIONS,
+            ),
         )
     }
 )

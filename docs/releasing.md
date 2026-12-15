@@ -76,21 +76,48 @@ file, never a rebuild.
 
 These are settings outside the repository, and nothing in the repository changes them:
 
-- register this repository, the release workflow and the `pypi` environment as a **trusted
-  publisher** on PyPI, and then revoke any long-lived API token that remains;
+- register this repository, the workflow file `release.yml` and the environment `pypi` as a
+  **trusted publisher** on PyPI, and then delete the secrets `PYPI_API_TOKEN` and
+  `TEST_PYPI_API_TOKEN` and revoke the tokens on PyPI and TestPyPI;
 - add required reviewers to the `pypi` environment, and restrict it to `v*` tags;
-- apply a ruleset that limits creating, updating and deleting `refs/tags/v*` to maintainers,
-  beside the existing [default-branch ruleset](../.github/rulesets/default-branch.json).
+- apply the [release tag ruleset](../.github/rulesets/release-tags.json), which limits
+  creating, updating and deleting `refs/tags/v*` to repository admins (bypass role 5), beside
+  the [default-branch ruleset](../.github/rulesets/default-branch.json):
+  `gh api -X POST repos/kinforge-dev/kinforge/rulesets --input .github/rulesets/release-tags.json`
+  (check for an existing ruleset first, and change the bypass role if maintainers are not admins);
 
-### Known gaps in the release workflow
+### What a tag push does
 
-The rehearsal does not publish, so it does not remove these; they are tracked for a separate
-change to `release.yml` that is reviewed without being run: it publishes with a long-lived
-token, grants write access to every job, uses mutable action tags, builds again in the
-publishing job instead of publishing the checked candidate, does not check that the tag is on
-the default branch or that the required checks passed, and ignores a TestPyPI failure
-(`|| true`). Until it is changed, treat steps 6 and 7 above as manual and compare the
-published files with `SHA256SUMS` by hand.
+[`release.yml`](../.github/workflows/release.yml) runs only on a `vX.Y.Z` tag, with no
+permission by default and every action pinned to a commit. It was written to be reviewed,
+not run. Its jobs, in order:
+
+1. **guard**: the tag is `v` plus `project.version` (`scripts/check_release.py tag`), the
+   tagged commit is reachable from the default branch, and the **Required checks** job
+   succeeded on that commit. A tag made before CI finished fails here; re-run the job.
+2. **build**: builds the wheel and the sdist twice from copies of the tagged commit, compares
+   them, runs `twine check --strict`, writes `SHA256SUMS` and runs
+   `check_release.py check --require-sums --tag` (the strict changelog check: the section is
+   dated and `changelog.d/` is empty). It uploads that one candidate.
+3. **install**: installs those exact files on Python 3.10 and 3.15 in clean environments and
+   runs the documented workflow (`check-distributions.sh` with `DIST_DIR`).
+4. **publish**: in the protected `pypi` environment with only `id-token: write`. It
+   downloads the candidate, runs `sha256sum -c SHA256SUMS` and uploads the same files with
+   `pypa/gh-action-pypi-publish` through trusted publishing. It has no checkout, no build
+   step and no secret.
+5. **github-release**: with only `contents: write`, verifies the sums again and runs
+   `gh release create --verify-tag` with the archives and `SHA256SUMS`.
+
+The tests of every Python are not run again: the guard requires the green **Required checks**
+of the tagged commit. The old TestPyPI step is gone (it ignored its own failure); the
+rehearsal installs the exact candidate instead. If you want TestPyPI back, give it its own
+trusted publisher and environment and make it a job `publish` needs.
+
+**Until the maintainer steps above are done, a tag push fails at `publish` and nothing is
+uploaded.** That is deliberate: the workflow no longer holds a token, so it cannot publish
+without the trusted publisher. `scripts/test_release_workflow.py` pins the shape (no
+secrets, per-job permissions, pins, the job chain) and `actionlint` accepts the file; neither
+has run a release.
 
 ## Rolling back a defective release
 

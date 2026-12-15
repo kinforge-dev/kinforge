@@ -49,8 +49,9 @@ pointers in tooling because human messages and remedies can change.
 | KF114 | `kinforge forge`: the mesh's triangles are wound inward, and the sign of its volume was corrected (warning) |
 | KF115 | `kinforge forge`: no `--mass` or `--density` was given, so the mass is approximate (a density of 1000 kg/m³) (warning) |
 | KF116 | A migration was requested to the schema version the document already has (an explicit `kinforge migrate --to`, or the Python target), so there is nothing to migrate |
-| KF117 | An `external_models` SDF file is not one readable model: not XML, a DTD or entity, a world file, several models, no model name, too many elements or levels, or over the size limit; or a declared anchor is not a link, frame or joint of the model |
+| KF117 | An `external_models` SDF file is not one readable model: not XML, a DTD or entity, a world file, several models, no model name, too many elements or levels, over the size limit, or more `<include>`s or total bytes than the [limits](limits.md) allow (the include chain is in the message); or a declared anchor is not a link, frame or joint of the model |
 | KF118 | An external SDF model's `<include>` chain loops or nests deeper than 8 files; the message lists the chain |
+| KF119 | `kinforge diff` on SDF files: an `<include>` was not read (missing, remote, outside the file's directory or unreadable), so the comparison is partial |
 | KF120 | A component package or archive is malformed or unsafe: a bad manifest, an escaping, duplicate or non-regular member, too many files or bytes, a link in the source directory, or a destination that is not empty |
 | KF121 | A component archive's digest, or a member's, differs from the manifest or the release record, or a member is missing or unlisted; the message names the file with both digests |
 | KF122 | An unpacked component package's fixture suite did not pass |
@@ -119,8 +120,10 @@ items (at that array's pointer). The bounds are in `kinforge.limits.Limits`
 and documented in [limits](limits.md).
 
 `KF103` covers structural and field-level failures: non-object root values
-(`[]`, `null`, scalars), duplicate object keys (reported at the JSON pointer of
-the object that repeats the key and naming the key), and schema or field
+(`[]`, `null`, scalars), duplicate object keys (one diagnostic per repeated key, at the
+JSON pointer of that key, for example `/model/bodies/0/mass`; the message gives the line
+and column of the repeat and of the first occurrence, and the last value wins as far as
+`json` is concerned, so the document is refused), and schema or field
 constraints including non-finite numbers (`NaN`, `Infinity`, `-Infinity`,
 `1e400`).
 
@@ -148,17 +151,22 @@ configuration can disable, re-grade or suppress. Match both families with
 | KFL509 | Warning | A mesh scale has a zero or negative component |
 | KFL510 | Warning | Visual and collision primitives on one body differ in axis-aligned extent by more than `max_extent_ratio`, default 1.5. Meshes are skipped because their bounds are unavailable |
 | KFL511 | Warning | A box, sphere or cylinder has an extent along a link axis below `min_dimension` (default 0.001 m) or above `max_dimension` (default 50 m), for example millimetres written as metres. Meshes are skipped |
-| KFL512 | Warning | A visual or collision mesh has no measurable bounds because Kinforge does not read mesh files: the density, extent and dimension checks cannot run on it |
+| KFL512 | Warning | A visual or collision mesh has no measurable bounds because Kinforge does not read mesh files: the density, extent, dimension and centre-offset checks cannot run on it |
 | KFL513 | Warning | A body with mass has no authored `inertial` (schema 1.1). **Off by default**: most documents carry mass alone, so enable it with `{"rules": {"KFL513": {"enabled": true}}}` |
 | KFL514 | Warning | A placement mated with `attach` hangs from a port that lies below a movable joint: it is positioned once at the initial state and does not follow that joint (see [transforms](transforms.md#mating-placements-by-named-ports)) |
+| KFL515 | Warning | The distance between visual and collision primitive centres in the body frame exceeds `max_center_offset` in metres (default 0.1 m). The warning reports the distance in mm. |
 
-KFL500 to KFL512 and KFL514 are enabled by default; KFL513 is opt-in. Every finding states the measured value
-and the threshold it was compared with. KFL507, KFL510 and KFL511 take numeric
-`options` (for example `{"rules": {"KFL507": {"options": {"max_density": 9000}}}}`);
-anything else in `options` is a `KF110` error. Intentional simplified proxies are
-the reason to use a scoped suppression with a `reason`. These rules measure the
-compiled model, where a primitive is centred on its link origin; they read no
-mesh file and ignore a geometry's `origin`. A caller can pass an already parsed
+KFL515 uses each explicit geometry origin as the centre when present. Otherwise
+it uses the same default as the exporters: a cylinder's centre is half its
+length along +Z, and boxes and spheres are centred on the body origin. A
+rotation about the centre leaves the offset unchanged. Mesh bounds are
+unavailable, so KFL515 compares only primitive pairs.
+
+KFL500 to KFL512, KFL514 and KFL515 are enabled by default. KFL513 is opt-in.
+KFL507, KFL510, KFL511 and KFL515 take numeric `options` (for example
+`{"rules": {"KFL515": {"options": {"max_center_offset": 0.15}}}}`).
+Unknown or invalid options raise `KF110`. Use a scoped suppression with a
+`reason` for intentional simplified collision proxies. A caller can pass an already parsed
 mapping, such as the contents of this TOML table.
 
 ```toml
@@ -203,6 +211,36 @@ places, and can also use a finding's source pointer, flattened entity pointer,
 or placement pointer. A shared template pointer can match several placements.
 Unknown rule IDs raise `ValueError`. Compilation and its diagnostics precede
 lint configuration.
+
+### Before-and-after lint examples
+
+Each row gives the exact diagnostic message for the before case. The after
+case produces no finding for that code. Dimensions and centre coordinates
+are in metres unless specified.
+
+| Code | Before | Diagnostic message | After |
+| --- | --- | --- | --- |
+| KFL500 | Suppress KFL501 on `b`, which already has a mass | Suppression for KFL501 at 'b' matched no finding | Remove the stale suppression. |
+| KFL501 | Omit mass on `b` | Body 'b' has no mass. SDF defaults to 1.0 kg and URDF omits mass | Set mass to 1 kg. |
+| KFL502 | Give revolute joint `j` no position limits | Movable joint 'j' has no position limits | Set limits to −1 and 1 rad. |
+| KFL503 | Give joint `j` axis `[0, 0, 2]` | Joint 'j' has a non-unit axis (norm 2) | Use `[0, 0, 1]` (norm 1). |
+| KFL504 | Omit collision on `b` | Body 'b' has no collision geometry | Add a collision box. |
+| KFL505 | Give `c`, the child of revolute joint `j`, mass 0 kg | Body 'c' has zero mass and is the child of movable joint 'j' | Set mass to 1 kg. |
+| KFL506 | Name a frame `B` and a body `b` | Frame 'B' differs from body 'b' only in case | Rename the frame to `tool`. |
+| KFL507 | Give `b` mass 5 kg and a unit collision box | Body 'b' has density 5 kg/m3 (mass 5 kg over the collision box volume 1 m3), outside the plausible range [50, 25000] kg/m3 | Verify the mass and set it to 500 kg (500 kg/m³). |
+| KFL508 | Give `b` a unit collision box with scale `[0.001, 0.001, 0.001]` | Body 'b' collision box has scale (0.001, 0.001, 0.001), which SDF and URDF export ignore (the size is written unscaled); expected no scale or (1, 1, 1) | Remove scale and write the intended size `[0.001, 0.001, 0.001]` directly. |
+| KFL509 | Give `b` a collision mesh with scale `[1, 0, 1]` | Body 'b' collision mesh has scale (1, 0, 1); zero collapses an axis, expected every component > 0 | Use the intended scale `[1, 1, 1]`. |
+| KFL510 | Give `b` a unit visual box and a `[1, 1, 0.25]` collision box | Body 'b' visual box extent (1, 1, 1) m and collision box extent (1, 1, 0.25) m differ by a factor of 4, above the limit 1.5 | Increase the collision height to 0.8 m (factor 1.25). |
+| KFL511 | Give `b` a collision box of size `[0.0005, 1, 1]` | Body 'b' collision box extent (0.0005, 1, 1) m in the link frame: x = 0.0005 m is below the limit 0.001 m (a unit slip such as millimetres written as metres?) | Correct the width to the intended 0.5 m. |
+| KFL512 | Give `b` a collision mesh | Body 'b' collision mesh has no measurable bounds (Kinforge does not read mesh files), so the density, extent, dimension and centre-offset checks (KFL507, KFL510, KFL511, KFL515) cannot run on it; its size and placement are unverified | Use a primitive collision shape where suitable. |
+| KFL513 | Enable KFL513 and give `b` mass 2 kg and a unit collision box with no inertial | Body 'b' has mass 2 kg but no inertial tensor or centre of mass: SDF writes the mass alone and URDF derives a uniform-density tensor from a primitive (KF414) | Author a centred inertial with mass 2 kg and diagonal entries 1/3 kg·m² for the uniform box. |
+| KFL514 | Mate `b` to `a/out`, a port below revolute joint `a/swing` | Placement 'b' is mated to 'a/out', which moves with joint 'a/swing'; the placement is positioned once at the initial state and does not follow that joint | Mate `b` to a port on the base of `a`, above the joint. |
+| KFL515 | Give `b` a 0.29 m long visual cylinder and a collision box, both with default origins | Body 'b' visual and collision centres are 145 mm apart in the body frame, above the limit 0.1 m | Place the collision box centre at Z = 0.145 m in the compiled geometry (0 mm apart). |
+
+If a collision box deliberately covers only a guard's lower contact zone,
+suppress KFL515 for that body using a reason such as
+`The simplified collision box covers the lower contact zone.` Another body
+with the same 145 mm offset still produces a finding.
 
 ## CLI exit statuses
 
