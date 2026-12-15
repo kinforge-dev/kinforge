@@ -3,6 +3,7 @@
     python scripts/check_release.py check DIST_DIR [--tag vX.Y.Z] [--rehearse] [--require-sums]
     python scripts/check_release.py compare DIST_A DIST_B
     python scripts/check_release.py sums DIST_DIR
+    python scripts/check_release.py tag vX.Y.Z
 
 ``check`` looks at the wheel and the sdist in DIST_DIR and at the repository they
 were built from, and fails on the first thing a release must not ship with:
@@ -360,6 +361,20 @@ def archives(dist: Path) -> tuple[Path, Path]:
     return wheels[0], sdists[0]
 
 
+def run_tag(args: argparse.Namespace) -> int:
+    """Exit 1 unless ``args.tag`` is ``v`` plus ``project.version`` (the release guard)."""
+    project = project_table(Path(args.root).resolve())
+    expected = "v" + project["version"]
+    if args.tag == expected:
+        print(f"ok    tag {args.tag} is v + project.version")
+        return 0
+    print(
+        f"FAIL  tag {args.tag!r} must be {expected!r} "
+        f"(project.version is {project['version']})"
+    )
+    return 1
+
+
 def run_check(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     dist = Path(args.dist).resolve()
@@ -478,6 +493,10 @@ def main(argv: list[str] | None = None) -> int:
     compare.add_argument("first")
     compare.add_argument("second")
     compare.set_defaults(run=run_compare)
+    tag = sub.add_parser("tag", help="check that a tag is v plus project.version")
+    tag.add_argument("tag", help="the release tag, for example v1.2.0")
+    tag.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)
+    tag.set_defaults(run=run_tag)
     sums = sub.add_parser("sums", help="write SHA256SUMS next to the archives")
     sums.add_argument("dist")
     sums.set_defaults(run=run_sums)

@@ -206,8 +206,19 @@ requests. Both names are included in CI and Post-Merge.
 gh api -X POST repos/kinforge-dev/kinforge/branches/main/rename -f new_name=master
 ```
 
-[Release](release.yml) is separate. Pushing a version tag can publish packages
-using the configured PyPI credentials. Never push a tag to test CI.
+[Release](release.yml) is separate. Pushing a version tag publishes packages: a guard
+checks the tag, its branch and the required checks, one candidate is built and
+checked, and the `pypi` environment uploads those same files through trusted publishing
+(no token, `id-token: write` only). See [docs/releasing.md](../../docs/releasing.md#what-a-tag-push-does).
+Never push a tag to test CI.
+
+The [release tag ruleset](../rulesets/release-tags.json) limits creating, updating and
+deleting `refs/tags/v*` to repository admins. Apply it next to the branch ruleset, after
+checking for an existing one:
+
+```bash
+gh api -X POST repos/kinforge-dev/kinforge/rulesets --input .github/rulesets/release-tags.json
+```
 
 ## Patch versions after merge
 
