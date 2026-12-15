@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from xml.etree.ElementTree import Element, ParseError, tostring  # nosec B405
 
@@ -55,33 +56,58 @@ def _commit(staged: dict[Path, Path], backups: dict[Path, Path]) -> None:
         raise
 
 
-def write_artifacts(files: Mapping[Path, bytes], *, source: Path | None = None) -> None:
-    """Stage sibling outputs on the destination filesystem. Publish in input order."""
+def write_artifacts(
+    files: Mapping[Path, bytes],
+    *,
+    source: Path | None = None,
+    multiple_directories: bool = False,
+) -> None:
+    """Stage files on their destination filesystems and publish in input order."""
     if not files:
         return
     parent = next(iter(files)).parent
+    seen = set()
     try:
         for path in files:
-            if path.parent != parent or path == Path("-"):
+            if (not multiple_directories and path.parent != parent) or path == Path(
+                "-"
+            ):
                 raise ExportError(f"Expected a sibling output filename, got {path}")
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 raise ExportError(f"Output path is not a file or is a symlink: {path}")
             if source is not None and path.exists() and path.samefile(source):
                 raise ExportError(f"Output would overwrite input: {path}")
-        parent.mkdir(parents=True, exist_ok=True)
-        directory = Path(tempfile.mkdtemp(prefix=".kinforge-", dir=parent))
-        _stage(directory, files)
-    except (ValueError, OSError) as exc:
+            if multiple_directories:
+                destination = path.resolve()
+                if destination in seen:
+                    raise ExportError(f"Duplicate output path: {path}")
+                seen.add(destination)
+        _stage(files)
+    except (ValueError, OSError, RuntimeError) as exc:
         raise ExportError(f"Cannot write build outputs: {exc}") from exc
 
 
-def _stage(directory: Path, files: Mapping[Path, bytes]) -> None:
+def _stage(files: Mapping[Path, bytes]) -> None:
     staged: dict[Path, Path] = {}
     backups: dict[Path, Path] = {}
+    directories: dict[Path, Path] = {}
+    created: list[Path] = []
     preserve = False
     try:
-        (directory / "old").mkdir()
         for i, (path, data) in enumerate(files.items()):
+            if path.parent not in directories:
+                missing = []
+                parent = path.parent
+                while not parent.exists():
+                    missing.append(parent)
+                    parent = parent.parent
+                for parent in reversed(missing):
+                    parent.mkdir()
+                    created.append(parent)
+                directory = Path(tempfile.mkdtemp(prefix=".kinforge-", dir=path.parent))
+                directories[path.parent] = directory
+                (directory / "old").mkdir()
+            directory = directories[path.parent]
             candidate = directory / f"new-{i}"
             candidate.write_bytes(data)
             if path.exists():
@@ -94,9 +120,14 @@ def _stage(directory: Path, files: Mapping[Path, bytes]) -> None:
             _commit(staged, backups)
         except _RollbackError as exc:
             preserve = True
+            recovery = ", ".join(str(path / "old") for path in directories.values())
             raise ExportError(
-                f"Rollback failed. Recover backups from {directory / 'old'}"
+                f"Rollback failed. Recover backups from {recovery}"
             ) from exc
     finally:
         if not preserve:
-            shutil.rmtree(directory)
+            for directory in directories.values():
+                shutil.rmtree(directory)
+            for parent in reversed(created):
+                with suppress(OSError):
+                    parent.rmdir()

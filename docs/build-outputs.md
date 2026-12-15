@@ -8,6 +8,30 @@ Each placement with initial positions writes a separate
 `<stem>.<instance>.joint_states.json` file. A later build with fewer
 placements leaves unrelated and previously generated files alone.
 
+## Mesh bundles
+
+```sh
+kinforge build robot.json --out release/robot.sdf --bundle release/resources \
+  --package parts=vendor/parts
+```
+
+Before writing, build checks visual and collision mesh files. Relative paths
+resolve from the input document's directory. Repeat `--package NAME=DIR` to
+resolve `package://NAME/path` inside an explicit package root. Paths that
+escape their root, including through symlinks, are refused. Unmapped packages
+report KF109. Build reports warnings by default and fails before writing with
+`--strict`. A bundle also fails if a local mesh cannot be resolved or copied.
+
+The bundle stores local meshes as `assets/<sha256>-<basename>`, and SDF and URDF
+refer to them relative to the XML file. Move the XML and bundle together
+while preserving their relative layout. Unresolved external URIs are preserved
+in non-strict builds. Kinforge never fetches them.
+
+`assets.json` lists each bundled URI once, sorted by the original URI.
+Each entry contains the original `uri`, content `sha256`, bundle-relative
+`path` and `license` (currently `null` because mesh declarations carry no license
+metadata).
+
 ## Comparing builds
 
 From the checkout with Kinforge installed, run the following using Bash.
@@ -37,7 +61,7 @@ Signed zero becomes positive zero. Omitted XML vectors retain the historical
 The CLI finishes XML serialization and checks well-formedness before
 writing. It serializes all state files, rejects output symlinks, directories
 and attempts to overwrite the input, then stages bytes and copies of existing
-files under a private `.kinforge-*` directory beside the outputs. Direct
+files under private `.kinforge-*` directories beside their destinations. Direct
 Python exporters follow the same procedure for a single XML file.
 
 A successful build replaces existing files. Each rename is atomic on a

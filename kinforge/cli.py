@@ -93,7 +93,7 @@ def _add_build(sub) -> None:
     b.add_argument(
         "--strict",
         action="store_true",
-        help="Fail before writing on any capability finding not covered by --allow",
+        help="Fail before writing on mesh findings or capability findings not covered by --allow",
     )
     b.add_argument(
         "--allow",
@@ -118,6 +118,16 @@ def _add_build(sub) -> None:
     b.add_argument(
         "--lock", metavar="PATH", help="Lock file (default <input stem>.lock.json)"
     )
+    b.add_argument(
+        "--bundle", metavar="DIR", help="Copy local meshes into a relocatable bundle"
+    )
+    b.add_argument(
+        "--package",
+        action="append",
+        default=[],
+        metavar="NAME=DIR",
+        help="Directory for package://NAME/ mesh URIs (repeatable)",
+    )
     b.set_defaults(func=_run_build)
 
 
@@ -138,6 +148,12 @@ def _run_build(args) -> int:
         raise KinforgeError(f"Unknown output format {fmt!r}")
     if fmt == "sdf" and args.instance is not None:
         raise UsageError("--instance applies only to URDF output")
+    from kinforge.viewer.meshes import parse_packages
+
+    try:
+        packages = parse_packages(getattr(args, "package", []))
+    except ValueError as exc:
+        raise UsageError(f"--package {exc}") from exc
     # The same call a Python user makes: the CLI adds only parsing and printing.
     api.build(
         args.input,
@@ -146,6 +162,8 @@ def _run_build(args) -> int:
         instance=args.instance,
         strict=args.strict,
         allow=args.allow,
+        bundle=getattr(args, "bundle", None),
+        packages=packages,
     )
     logger.info(f"✔ Wrote {out}")
     return EXIT_OK
