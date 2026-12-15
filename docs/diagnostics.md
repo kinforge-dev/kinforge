@@ -106,7 +106,7 @@ Reserve KF1xx for input, KF2xx for model references, KF3xx for compilation
 and KF4xx for export. KF209 to KF218 are the component codes (declaration, loading, binding,
 references, expressions and constraints). A failed validation phase can stop subsequent phases.
 
-KF402 to KF411, KF413 and KF414 come from `kinforge.exporters.capabilities.preflight`. They are
+KF401 to KF411 and KF413 to KF415 come from `kinforge.exporters.capabilities.preflight`. They are
 warnings, or errors where the target cannot represent the feature at all. The
 exporters log them and do not change their output. `CAPABILITIES` in that
 module lists every feature and target with its mapping.
@@ -247,13 +247,13 @@ with the same 145 mm offset still produces a finding.
 | Status | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Invalid model or export failure (diagnostics on stderr) |
+| 1 | Invalid model, export failure, lint error finding, or `migrate --check` found changes (diagnostics on stderr) |
 | 2 | Usage error from argument parsing |
 | 3 | Internal error: a single stderr line, or a traceback with `--debug` or `KINFORGE_DEBUG=1` |
 | 4 | `kinforge diff` found changes that match `--fail-on` |
 | 5 | `kinforge test`: an assertion failed |
 | 6 | `kinforge test`: no test was collected, unless `--allow-empty` |
-| 7 | `kinforge diff` of URDF files: no change matched, but an input was only partly read |
+| 7 | `kinforge diff` of URDF or SDF files: no change matched, but an input was only partly read |
 
 `kinforge validate FILE --format json` prints only `KinforgeError.to_json()`
 on stdout (`[]` when valid); logs always go to stderr.

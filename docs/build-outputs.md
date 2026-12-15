@@ -40,8 +40,10 @@ From the checkout with Kinforge installed, run the following using Bash.
 work=$(mktemp -d)
 for seed in 1 2; do
   for fmt in sdf urdf; do
+    extra=()
+    [[ $fmt == urdf ]] && extra=(--instance right)
     PYTHONHASHSEED=$seed python -m kinforge.cli build examples/dual_arm.json \
-      --out "$work/$seed/$fmt/cell.$fmt"
+      --out "$work/$seed/$fmt/cell.$fmt" "${extra[@]}"
     (cd "$work/$seed/$fmt" && sha256sum *) > "$work/$seed-$fmt.sha256"
   done
 done
@@ -150,7 +152,7 @@ KF402 lists the names otherwise; an unknown name is KF412). `render_urdf` and `e
 instances and a single root, needs no selection. Only the selected instance's
 `joint_states.json` is written. `--instance` with SDF output is a usage error (exit status 2).
 
-The preflight (`KF402` to `KF411`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply, and every other finding is limited to the selected robot: findings under `/instances/<name>` (placement `KF403`, initial joints `KF405`, the static flag) are reported only for that instance, and findings about bodies, joints and frames only for its members.
+The preflight (`KF401` to `KF411` and `KF413` to `KF415`, see the diagnostic catalog) logs each loss below on stderr. After an instance is selected, `KF402` and `KF404` no longer apply, and every other finding is limited to the selected robot: findings under `/instances/<name>` (placement `KF403`, initial joints `KF405`, the static flag) are reported only for that instance, and findings about bodies, joints and frames only for its members.
 
 | Kinforge | URDF | Loss |
 | --- | --- | --- |

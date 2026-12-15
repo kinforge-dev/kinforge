@@ -1,7 +1,7 @@
 # Review package layout
 
-`kinforge/review/` is a library package for offline review of authored
-models. It has four modules, added by separate changes:
+`kinforge/review/` is a library package for offline review of authored and
+native models. Its modules, added by separate changes, are:
 
 | Module | Issue | Role |
 | --- | --- | --- |
@@ -9,6 +9,9 @@ models. It has four modules, added by separate changes:
 | `diff.py` | #25 | Typed semantic diff of two authored files |
 | `impact.py` | #26 | Map each change to the frames it moves, and explain the cause |
 | `report.py` | #27 | Render `DiffResult` and impact results as text, Markdown and JSON |
+| `native.py` | #57 | Compare two pre-expanded URDF files by link and joint name |
+| `native_sdf.py` | #57 | Compare two SDF world or model files as placed models |
+| `visual.py` | #69 | Orthographic SVG visual-diff prototype for two compiled models |
 
 `__init__.py` is empty. Callers import from the module they need, so the
 package has no import side effects and no module has to load the others.
@@ -21,9 +24,9 @@ cli  ->  review  ->  compiler  ->  model
                  ->  errors, utils
 ```
 
-`review` may import `compiler`, `model`, `parser`, `errors` and `utils`.
-Nothing under `review` imports `cli`, and nothing outside `cli` imports
-`review`. Within the package, `impact.py` may import `diff.py` and `query.py`,
+`review` may import `compiler`, `importers`, `model`, `parser`, `errors` and `utils`.
+Nothing under `review` imports `cli`; `cli`, `assertions` and `migrate` call
+`review` helpers without reverse dependencies. Within the package, `impact.py` may import `diff.py` and `query.py`,
 and `report.py` may import `diff.py` and `impact.py`. `diff.py` and
 `query.py` import no other review module. The CLI owns argument parsing, exit statuses and
 printing. `review` raises `KinforgeError` subclasses and returns values.

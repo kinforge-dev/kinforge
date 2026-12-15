@@ -220,22 +220,21 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 
 | Command | Arguments | Description |
 | --- | --- | --- |
-| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}] [--strict [--allow FEATURE]...] [--frozen [--lock PATH]]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints`. `--strict` fails before writing on target capability findings (see below) |
+| `kinforge build` | `INPUT --out OUT [--format {sdf,urdf}] [--instance INSTANCE] [--strict [--allow FEATURE]...] [--frozen [--lock PATH]]` | Compile `INPUT` and write `.sdf` or `.urdf` plus `<stem>.<instance>.joint_states.json` sidecars for instances with `initial_joints`. `--strict` fails before writing on target capability findings (see below) |
 | `kinforge check` | `INPUT --target {sdf,urdf} [--format {text,json}]` | Report what the target cannot represent exactly, without writing files (`json` prints only the diagnostics JSON array on stdout) |
 | `kinforge validate` | `INPUT [--format {text,json}]` | Load and compile `INPUT` without writing files (`json` prints only the diagnostics JSON array on stdout, `[]` when valid) |
 | `kinforge inspect` | `INPUT [--allow-partial] [--frame NAME] [--relative-to NAME] [--state {default,zero}] [--set JOINT=VALUE ...] [--format {text,json}]` | Report ownership, joint state and body and frame poses without writing files; `INPUT` may be a pre-expanded `.urdf` file (see [URDF import](https://github.com/kinforge-dev/kinforge/blob/master/docs/urdf-import.md); `--allow-partial` imports joints outside the subset with a warning); names may be local (an ambiguous one is KF207) and `json` prints only the report |
 | `kinforge diff` | `BASE HEAD [--from {json,urdf,sdf}] [--allow-partial] [--out PATH] [--format {text,markdown,json}] [--units {m,mm}] [--length-tol M] [--angle-tol RAD] [--relative-tol R] [--fail-on {direct,derived,any}] [--limit N]` | Compare two models: direct authored edits first, then the bodies and frames they move, grouped by instance; exits 4 when changes match `--fail-on`; for two `.urdf` files it compares links and joints by name, and for two `.sdf` files placed models by name with an `opaque-content` change for what is inside; either exits 7 when nothing matched but an input was only partly read |
 | `kinforge test` | `SUITE... [-k PATTERN] [--format {text,json}] [--junit PATH] [--json PATH] [--allow-unknown] [--allow-empty]` | Run [assertion suites](https://github.com/kinforge-dev/kinforge/blob/master/docs/assertions.md) against their models and report the results; exits 5 when an assertion fails and 6 when no test is collected |
+| `kinforge lint` | `INPUT [--config CONFIG] [--format {text,json}] [--warnings-as-errors]` | Report advisory `KFL5xx` findings on a valid model without writing files; exits 1 on error-severity findings (or any finding with `--warnings-as-errors`) |
 | `kinforge lock` | `INPUT [--lock PATH]` | Write or refresh `<stem>.lock.json`: SHA-256 of the document, its component files and its local meshes (see [the lock format](https://github.com/kinforge-dev/kinforge/blob/master/docs/lock.md)) |
 | `kinforge component` | `pack DIR --out FILE`, `unpack FILE --out DIR [--sha256 D]`, `check ARCHIVE_OR_DIR [--sha256 D] [--allow-unlicensed]` | Pack a component package into a deterministic archive, verify and unpack one, or check an archive or unpacked package (digests, lock, fixture poses, licence entries); see [the archive format](https://github.com/kinforge-dev/kinforge/blob/master/docs/component-archive.md) |
 | `kinforge example` | `[NAME] [--out DIR] [--force]` | List the packaged example models, or copy one (default folder `.`) so that a Python-only install can try `validate` and `inspect` without a clone; refuses to overwrite unless `--force` is given |
 | `kinforge init` | `DIR [--force]` | Copy the dual-arm demo models (baseline, moved and two broken variants) into `DIR`, creating it if needed; refuses to overwrite existing files unless `--force` is given |
-| `kinforge forge` | `INPUT --out FILE [--builtin NAME] [--units m,mm] [--mass KG \| --density D] [--collision mesh,box] [--strict] [--view]` | Write a one-link URDF or SDF from an STL, OBJ or DAE mesh (or a built-in mesh, or a JSON model) with mass properties from the mesh volume; see below |
+| `kinforge forge` | `[INPUT] [--builtin NAME] [--list-builtin] [--out FILE] [--format {urdf,sdf}] [--name NAME] [--units {m,mm}] [--scale SCALE] [--mass KG \| --density D] [--collision {mesh,box}] [--force] [--strict] [--view] [--instance INSTANCE]` | Write a one-link URDF or SDF from an STL, OBJ or DAE mesh (or a built-in mesh, or a JSON model) with mass properties from the mesh volume; see [the forge guide](https://github.com/kinforge-dev/kinforge/blob/master/docs/forge.md) |
 | `kinforge view` | `INPUT [--port N] [--package NAME=DIR ...] [--html OUT]` | Show a Kinforge JSON model or a pre-expanded `.urdf` file in 3D in a browser with a slider per joint (`--package` resolves `package://NAME/` meshes), or write a self-contained animated page with `--html`; needs `pip install "kinforge[viewer]"` (otherwise prints a hint and exits 2) |
 | `kinforge completion` | `[--shell {bash,zsh}]` | Print shell-completion setup lines for `~/.bashrc` or `~/.zshrc` (detects `$SHELL` when omitted; prints an install hint if `argcomplete` is not installed) |
-| `kinforge migrate` | `INPUT [--to 1.0] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to a newer schema version, rewriting only the `"version"` value so that key order, spacing and number spelling stay as written; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed, 0 if the file is current, and writes nothing; a file already at `1.0` or newer is left alone, and only an explicit `--to` naming the version the file has is refused with `KF116`) |
-
-<!-- Add the `kinforge inspect` subcommand row to the command table above when #24 lands. -->
+| `kinforge migrate` | `FILE [--to {1.0,1.1}] [--out OUT \| --in-place] [--check] [--format {text,json}]` | Migrate a document to a newer schema version, rewriting only the `"version"` value so that key order, spacing and number spelling stay as written; prints the result to stdout and the report to stderr by default (`--check` exits 1 if migration is needed, 0 if the file is current, and writes nothing; a file already at `1.0` or newer is left alone, and only an explicit `--to` naming the version the file has is refused with `KF116`) |
 
 ### Exit statuses
 
@@ -248,7 +247,7 @@ Pass `--debug` (before or after the subcommand) or set `KINFORGE_DEBUG=1` to pri
 | 4 | `diff` found changes that match `--fail-on` (default `any`) |
 | 5 | `test`: an assertion failed (an input error is 1) |
 | 6 | `test`: no test was collected (unless `--allow-empty`) |
-| 7 | `diff` of URDF files: nothing matched, but a side had content outside the compared subset, so "no change" is unproven |
+| 7 | `diff` of URDF or SDF files: nothing matched, but an input was only partly read, so "no change" is unproven |
 
 `diff` lists direct authored edits first, then the bodies and frames they move,
 grouped by instance. A malformed `BASE` or `HEAD` exits 1 with the diagnostics
@@ -273,7 +272,7 @@ including when the model is invalid.
 
 ## Documentation and project files
 
-- [JSON schema reference (`0.1` and `1.0`)](https://github.com/kinforge-dev/kinforge/blob/master/docs/schema.md)
+- [JSON schema reference (`0.1`, `1.0` and `1.1`)](https://github.com/kinforge-dev/kinforge/blob/master/docs/schema.md)
 - [Architecture and compiler design](https://github.com/kinforge-dev/kinforge/blob/master/docs/design.md)
 - [Pose, RPY, and forward kinematics conventions](https://github.com/kinforge-dev/kinforge/blob/master/docs/transforms.md)
 - [Diagnostic codes (`KF1xx`–`KF4xx`) and JSON pointers](https://github.com/kinforge-dev/kinforge/blob/master/docs/diagnostics.md)

@@ -25,15 +25,19 @@ system, and baseline XML/macro tool versions before enrolling the first
 participant of a cohort:
 
 - **Manual / macro baseline (`manual`):** Hand-edited SDF/URDF or pinned
-  `xacro` workflow from [#30](https://github.com/kinforge-dev/kinforge/issues/30).
+  `xacro` workflow from [benchmarks/workcell/PROTOCOL.md](../benchmarks/workcell/PROTOCOL.md) ([#30](https://github.com/kinforge-dev/kinforge/issues/30)).
 - **Structured authoring (`kinforge_json`):** Authoring, revising, and
-  validating Kinforge JSON specifications with `kinforge build` and
-  `kinforge validate` ([cli.py](../kinforge/cli.py)).
-- **Native import (`native_import`, conditional):** Today
-  [loader.py](../kinforge/parser/loader.py) reads JSON (`0.1` and `1.0`) only.
-  Omit this arm until native URDF/SDF reading and comparison land
-  ([#55](https://github.com/kinforge-dev/kinforge/issues/55)–[#57](https://github.com/kinforge-dev/kinforge/issues/57));
-  when available, add it as a third counterbalanced arm using the same schema.
+  validating Kinforge JSON (`0.1`, `1.0`, `1.1`) specifications with
+  `kinforge build`, `kinforge validate`, `kinforge inspect`, and `kinforge diff`
+  ([cli.py](../kinforge/cli.py)).
+- **Native import (`native_import`, optional third arm):** Native pre-expanded
+  URDF inspection and comparison (`kinforge inspect FILE.urdf`,
+  `kinforge diff base.urdf head.urdf`; [urdf-import.md](urdf-import.md)) and
+  placed-model SDF comparison (`kinforge diff base.sdf head.sdf`;
+  [build-outputs.md](build-outputs.md#comparing-sdf-files)) are now available
+  ([#55](https://github.com/kinforge-dev/kinforge/issues/55)–[#57](https://github.com/kinforge-dev/kinforge/issues/57);
+  full SDF model import is out of scope). Include this arm as a third
+  counterbalanced arm when evaluating in-place XML review.
 
 Randomize and counterbalance workflow order across participants (`manual -> kinforge_json`
 versus `kinforge_json -> manual`, or a balanced Latin square when three arms are
