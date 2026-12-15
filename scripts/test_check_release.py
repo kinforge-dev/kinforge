@@ -25,9 +25,7 @@ license = "Apache-2.0"
 
 [project.urls]
 Homepage = "https://example.org/kinforge"
-""".replace(
-    "{version}", VERSION
-)
+""".replace("{version}", VERSION)
 CHANGELOG = f"# Changelog\n\n## [Unreleased]\n\n## [{VERSION}] - 2027-01-31\n\n### Added\n\n- Old.\n"
 METADATA = f"""Metadata-Version: 2.4
 Name: kinforge

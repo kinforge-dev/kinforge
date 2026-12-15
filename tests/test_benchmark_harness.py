@@ -110,7 +110,7 @@ def test_a_record_has_every_stage_with_ordered_spread_and_memory(
 
 
 def test_doubling_a_chain_doubles_the_work_counts(
-    records: list[dict[str, Any]]
+    records: list[dict[str, Any]],
 ) -> None:
     small, large = records[0]["counts"], records[1]["counts"]
     assert (small["joints"], large["joints"]) == (20, 40)
@@ -165,7 +165,7 @@ def test_a_timeout_and_a_memory_ceiling_are_censored_never_zero() -> None:
 
 
 def test_the_summary_shows_growth_and_censored_runs(
-    records: list[dict[str, Any]]
+    records: list[dict[str, Any]],
 ) -> None:
     censored = run.run_one("chain", 80, timeout=0.01, env=records[0]["env"])
     text = run.summarize([*records, censored])

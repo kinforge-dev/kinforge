@@ -125,7 +125,7 @@ class QualityScriptTests(unittest.TestCase):
         result = self.run_script("quality_report.py", report, xml)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "**Tests FAIL** · 5 total · 2 passed · 1 failed" " · 1 errors · 1 skipped",
+            "**Tests FAIL** · 5 total · 2 passed · 1 failed · 1 errors · 1 skipped",
             result.stdout,
         )
         self.assertIn("200/200 (100.00%)", result.stdout)

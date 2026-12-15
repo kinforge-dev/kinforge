@@ -282,7 +282,9 @@ def test_to_json_keeps_its_shape_when_capped():
 
 
 def many_faults(count):
-    return json.dumps({"version": "0.1", "model": {"bodies": [{}] * count}})
+    return json.dumps(
+        {"version": "0.1", "model": {"bodies": [{} for _ in range(count)]}}
+    )
 
 
 CASES = {
