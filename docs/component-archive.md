@@ -71,7 +71,8 @@ format, no compression, so the archive depends only on the files.
 | Step | Failure |
 | --- | --- |
 | `unpack(..., expected_sha256=...)` compares the whole archive with a trusted release record first | `KF121` with both digests |
-| every member is read into memory and checked: regular files only, relative POSIX paths without `..`, empty, backslash or drive segments, no duplicates, at most 1000 files, 32 MiB a file and 128 MiB in total | `KF120` for an unsafe or malformed member, before anything is written |
+| the archive file is at most 130 MiB, checked before it is read; every member is read into memory and checked: regular files only, relative POSIX paths without `..`, empty, backslash, `:` or drive segments, control or bidirectional characters, Windows device names (`CON`, `NUL`, `COM1`...) or segments ending in a dot or space, at most 240 characters a path and 120 a segment, no duplicates, no two paths that are one file on a case-insensitive or Unicode-normalizing filesystem, no file that is also another path's directory, at most 1000 files, 32 MiB a file and 128 MiB in total | `KF120` for an unsafe or malformed member, before anything is written |
+| the manifest's file paths and its fixture `document` and `suite` follow the same rules, and the fixture document, its lock and its suite must be files the package lists; `check` reads the manifest through the same validation | `KF120` |
 | every digest is compared with the manifest, and listed and present members must agree | `KF121`, one diagnostic per file, such as `assets/guard.stl changed: recorded 3f2a9c1d04ab, now 91be07c2d5ee` |
 | the destination must not exist or must be an empty directory | `KF120` |
 | `check_package` verifies the fixture's lock (`kinforge.lock`) and runs its suite | `KF112` (the lock verifier's message and dependency chain) or `KF122` (the suite did not pass) |

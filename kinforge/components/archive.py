@@ -20,6 +20,7 @@ import io
 import json
 import re
 import tarfile
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -39,6 +40,11 @@ MANIFEST = "component.json"
 MAX_FILES = 1000
 MAX_FILE_BYTES = 32 * 1024 * 1024
 MAX_TOTAL_BYTES = 128 * 1024 * 1024
+# The archive file itself: the member cap plus room for tar headers and padding.
+MAX_ARCHIVE_BYTES = MAX_TOTAL_BYTES + 2 * 1024 * 1024
+MAX_PATH_CHARS = 240
+MAX_SEGMENT_CHARS = 120
+_WINDOWS_RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$", re.I)
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _VERSION = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 _SPDX = re.compile(r"^[A-Za-z0-9.+-]+( (AND|OR|WITH) [A-Za-z0-9.+-]+)*$")
@@ -93,19 +99,63 @@ def _bad(message: str, where: str = "", code: str = "KF120") -> SchemaValidation
     return SchemaValidationError(diagnostics=(Diagnostic(where, code, message),))
 
 
-def _safe_path(path: str) -> str:
-    """A relative POSIX member path with no escape, or ``KF120``."""
-    pure = PurePosixPath(path)
+def _safe_path(path: object) -> str:
+    """A relative POSIX member path that unpacks the same way everywhere, or ``KF120``.
+
+    Refused: escapes, absolute and drive paths, backslashes, control and bidirectional
+    format characters, ``:`` (an NTFS stream), Windows device names, segments ending in
+    a dot or a space, and over-long paths or segments.
+    """
+    if not isinstance(path, str):
+        raise _bad(f"member path {path!r} is not a string")
+    parts = path.split("/")
     if (
         not path
         or "\\" in path
-        or "\x00" in path
-        or pure.is_absolute()
-        or any(part in ("", ".", "..") for part in path.split("/"))
-        or re.match(r"^[A-Za-z]:", path)
+        or ":" in path
+        or len(path) > MAX_PATH_CHARS
+        or PurePosixPath(path).is_absolute()
+        or any(unicodedata.category(ch) in ("Cc", "Cf") for ch in path)
+        or any(
+            part in ("", ".", "..")
+            or part[-1] in ". "
+            or len(part) > MAX_SEGMENT_CHARS
+            or _WINDOWS_RESERVED.match(part)
+            for part in parts
+        )
     ):
-        raise _bad(f"unsafe member path {path!r}", pointer("files", path))
-    return pure.as_posix()
+        raise _bad(f"unsafe member path {path!r}", pointer("files", repr(path)))
+    return PurePosixPath(path).as_posix()
+
+
+def _fold(path: str) -> str:
+    """The key two paths share when a case-insensitive or normalizing filesystem
+    would store them as one file."""
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def _check_layout(paths: List[str]) -> None:
+    """Refuse paths that would collide on disk: equal after case folding and
+    Unicode normalization, or a file that is also a directory of another path."""
+    seen: Dict[str, str] = {}
+    for path in sorted(paths):
+        key = _fold(path)
+        if key in seen:
+            raise _bad(
+                f"member paths {seen[key]!r} and {path!r} name the same file on a "
+                "case-insensitive or normalizing filesystem",
+                pointer("files", repr(path)),
+            )
+        seen[key] = path
+    for path in paths:
+        parts = _fold(path).split("/")
+        for i in range(1, len(parts)):
+            prefix = "/".join(parts[:i])
+            if prefix in seen:
+                raise _bad(
+                    f"member {seen[prefix]!r} is a file and also a directory of {path!r}",
+                    pointer("files", repr(path)),
+                )
 
 
 def _sha256(data: bytes) -> str:
@@ -252,13 +302,15 @@ def _read_members(archive: Path) -> Dict[str, bytes]:
     members: Dict[str, bytes] = {}
     total = 0
     try:
+        if archive.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise _bad(f"the archive {archive} is over the size limit")
         with tarfile.open(archive, mode="r:") as tar:
             for info in tar:
                 name = _safe_path(info.name)
                 if not info.isreg():
                     raise _bad(f"member {name!r} is not a regular file", name)
                 if name in members:
-                    raise _bad(f"member {name!r} appears twice", name)
+                    raise _bad(f"member {name!r} appears twice", repr(name))
                 if info.size > MAX_FILE_BYTES:
                     raise _bad(f"member {name!r} is over the size limit", name)
                 total += info.size
@@ -271,6 +323,7 @@ def _read_members(archive: Path) -> Dict[str, bytes]:
         raise _bad(f"cannot read the archive {archive}: {exc}") from exc
     except OSError as exc:
         raise _bad(f"cannot read the archive {archive}: {exc}") from exc
+    _check_layout(list(members))
     return members
 
 
@@ -295,6 +348,20 @@ def _parse_manifest(data: bytes) -> PackageManifest:
             raise ValueError(f"unsupported format {raw['format']!r}")
     except (KeyError, TypeError, ValueError) as exc:
         raise _bad(f"{MANIFEST} is malformed: {exc!r}") from exc
+    paths = [_safe_path(f.path) for f in files]
+    if len(set(paths)) != len(paths):
+        raise _bad(f"{MANIFEST} lists a file twice")
+    _check_layout(paths)
+    document = _safe_path(manifest.fixture_document)
+    suite = _safe_path(manifest.fixture_suite)
+    fixture = PurePosixPath(document)
+    lock = fixture.with_name(f"{fixture.stem}.lock.json").as_posix()
+    for needed, what in ((document, "document"), (suite, "suite"), (lock, "lock")):
+        if needed not in paths:
+            raise _bad(
+                f"the fixture {what} {needed!r} is not a file of the package",
+                pointer("fixture", what),
+            )
     return manifest
 
 
@@ -322,7 +389,13 @@ def unpack(
     """
     path = Path(archive)
     try:
-        whole = _sha256(path.read_bytes())
+        if path.stat().st_size > MAX_ARCHIVE_BYTES:
+            raise _bad(f"the archive {path} is over the size limit")
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        whole = digest.hexdigest()
     except OSError as exc:
         raise _bad(f"cannot read the archive {path}: {exc}") from exc
     if expected_sha256 is not None and whole != expected_sha256:
@@ -421,9 +494,9 @@ def check_package(directory: str | Path) -> List[Diagnostic]:
     from kinforge.assertions.report import run_suites
 
     root = Path(directory)
-    raw = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-    document = root / raw["fixture"]["document"]
-    suite = root / raw["fixture"]["suite"]
+    manifest = _parse_manifest((root / MANIFEST).read_bytes())
+    document = root / manifest.fixture_document
+    suite = root / manifest.fixture_suite
     lock_path = default_lock_path(document)
     problems = verify_lock(document, read_lock(lock_path), lock_path)
     if problems:
@@ -434,7 +507,7 @@ def check_package(directory: str | Path) -> List[Diagnostic]:
             Diagnostic(
                 pointer("fixture", "suite"),
                 "KF122",
-                f"the fixture suite {raw['fixture']['suite']} did not pass "
+                f"the fixture suite {manifest.fixture_suite} did not pass "
                 f"({result.counts.failures} failed, {result.counts.errors} errors)",
             )
         ]

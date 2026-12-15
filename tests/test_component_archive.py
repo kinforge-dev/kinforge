@@ -525,3 +525,137 @@ def test_check_rejects_an_unpacked_package_with_an_extra_file(tmp_path, capsys):
     (target / "extra.json").write_text("{}")
     assert run("check", str(target)) == 1
     assert "extra.json is present but not in the manifest" in capsys.readouterr().err
+
+
+# --- hostile manifests and names (review of #196) -----------------------------------
+
+
+def repack(tmp_path: Path, edit) -> Path:
+    """Pack the conveyor, let ``edit(manifest, members)`` change it, write it back."""
+    good = tmp_path / "good.tar"
+    pack(package(tmp_path), good)
+    with tarfile.open(good) as tar:
+        members = {
+            info.name: tar.extractfile(info).read() for info in tar if info.isreg()
+        }
+    manifest = json.loads(members.pop("component.json"))
+    edit(manifest, members)
+    for entry in manifest["files"]:
+        if entry["path"] in members:
+            entry["sha256"] = sha(members[entry["path"]])
+            entry["size"] = len(members[entry["path"]])
+    bad = tmp_path / "hostile.tar"
+    data = json.dumps(manifest).encode()
+    write_tar(
+        bad,
+        [(file_info("component.json"), data)]
+        + [(file_info(name), body) for name, body in sorted(members.items())],
+    )
+    return bad
+
+
+@pytest.mark.parametrize("where", ["absolute", "relative"])
+def test_fixture_paths_outside_the_package_are_refused(tmp_path, where):
+    outside = package(tmp_path / "elsewhere")
+
+    def edit(manifest, members):
+        if where == "absolute":
+            document = str(outside / "fixture.json")
+        else:
+            document = "../elsewhere/conveyor package/fixture.json"
+        manifest["fixture"]["document"] = document
+
+    bad = repack(tmp_path, edit)
+    with pytest.raises(KinforgeError) as caught:
+        unpack(bad, tmp_path / "u")
+    assert caught.value.diagnostics[0].code == "KF120"
+    assert not (tmp_path / "u").exists()
+
+
+def test_a_fixture_that_is_not_a_listed_file_is_refused(tmp_path):
+    def edit(manifest, members):
+        del members["fixture.tests.json"]
+        manifest["files"] = [
+            f for f in manifest["files"] if f["path"] != "fixture.tests.json"
+        ]
+
+    with pytest.raises(KinforgeError) as caught:
+        unpack(repack(tmp_path, edit), tmp_path / "u")
+    assert "fixture suite" in caught.value.diagnostics[0].message
+
+
+def test_check_package_refuses_an_edited_fixture_path_on_disk(tmp_path):
+    archive = tmp_path / "p.tar"
+    pack(package(tmp_path), archive)
+    unpacked = unpack(archive, tmp_path / "u").directory
+    manifest = json.loads((unpacked / "component.json").read_text())
+    manifest["fixture"]["suite"] = "/etc/hosts"
+    (unpacked / "component.json").write_text(json.dumps(manifest))
+    with pytest.raises(KinforgeError) as caught:
+        check_package(unpacked)
+    assert caught.value.diagnostics[0].code == "KF120"
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [("a.json", "A.JSON"), ("café.json", "café.json")],
+)
+def test_names_that_collide_on_disk_are_refused(tmp_path, first, second):
+    def edit(manifest, members):
+        for name, body in ((first, b"1"), (second, b"2")):
+            members[name] = body
+            manifest["files"].append(
+                {"path": name, "size": 1, "sha256": "", "license": None}
+            )
+
+    with pytest.raises(KinforgeError) as caught:
+        unpack(repack(tmp_path, edit), tmp_path / "u")
+    assert caught.value.diagnostics[0].code == "KF120"
+    assert "same file" in caught.value.diagnostics[0].message
+    assert not (tmp_path / "u").exists()
+
+
+def test_a_file_that_is_also_a_directory_is_refused_before_writing(tmp_path):
+    def edit(manifest, members):
+        for name in ("x", "x/y"):
+            members[name] = b"1"
+            manifest["files"].append(
+                {"path": name, "size": 1, "sha256": "", "license": None}
+            )
+
+    with pytest.raises(KinforgeError) as caught:
+        unpack(repack(tmp_path, edit), tmp_path / "u")
+    assert "also a directory" in caught.value.diagnostics[0].message
+    assert not (tmp_path / "u").exists()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a\nb.json",
+        "a‮b.json",
+        "a.json:s",
+        "parts/CON",
+        "parts/nul.txt",
+        "a.",
+        "a ",
+        "x" * 300,
+    ],
+)
+def test_names_unsafe_on_some_platform_are_refused(tmp_path, name):
+    bad = tmp_path / "bad.tar"
+    write_tar(bad, [(file_info(name), b"{}")])
+    with pytest.raises(KinforgeError) as caught:
+        unpack(bad, tmp_path / "u")
+    assert caught.value.diagnostics[0].code == "KF120"
+
+
+def test_an_oversized_archive_file_is_refused_before_reading(tmp_path, monkeypatch):
+    import kinforge.components.archive as archive_module
+
+    archive = tmp_path / "p.tar"
+    pack(package(tmp_path), archive)
+    monkeypatch.setattr(archive_module, "MAX_ARCHIVE_BYTES", 1024)
+    with pytest.raises(KinforgeError) as caught:
+        unpack(archive, tmp_path / "u")
+    assert "over the size limit" in caught.value.diagnostics[0].message
