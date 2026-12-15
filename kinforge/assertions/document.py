@@ -180,6 +180,62 @@ class ClearanceTest(_Test):
     tolerance: Nonnegative = 0.0
 
 
+class AllowedPair(_StrictModel):
+    """Two bodies that may come closer than the requirement, and why."""
+
+    a: Name
+    b: Name
+    reason: Name
+
+    @field_validator("reason")
+    @classmethod
+    def _stated(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("an allowed pair needs a reason")
+        return value
+
+
+class ClearanceScope(_StrictModel):
+    """Which pairs are checked: those with a body in ``instances`` (empty: every
+    placement), less the ``allowed_pairs``, each of which needs a reason."""
+
+    instances: list[Name] = Field(default_factory=list)
+    allowed_pairs: list[AllowedPair] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _unique(self) -> "ClearanceScope":
+        if len(set(self.instances)) != len(self.instances):
+            raise ValueError("instances must not repeat")
+        return self
+
+
+class MinClearanceTest(_Test):
+    """Assert that no pair in scope is closer than ``expected`` metres.
+
+    Every pair of collision (else visual) primitives with a body in the selected
+    placements is measured at the named state, except jointed neighbours, rigid groups
+    and the ``allowed_pairs``. Touching is a gap of zero. One configuration only: this
+    says nothing about motion between configurations.
+    """
+
+    assertion: Literal["min_clearance"]
+    subject: ClearanceScope = Field(default_factory=ClearanceScope)
+    expected: Nonnegative
+    tolerance: Nonnegative = 0.0
+
+
+class CollisionFreeTest(_Test):
+    """Assert that no pair in scope penetrates; touching is allowed.
+
+    The same pairs as ``min_clearance`` with an ``expected`` of zero, reported as a
+    gap of zero or more. One configuration only.
+    """
+
+    assertion: Literal["collision_free"]
+    subject: ClearanceScope = Field(default_factory=ClearanceScope)
+    tolerance: Nonnegative = 0.0
+
+
 Test = Annotated[
     PoseTest
     | PositionTest
@@ -187,7 +243,9 @@ Test = Annotated[
     | MassTest
     | LimitsTest
     | StateSourceTest
-    | ClearanceTest,
+    | ClearanceTest
+    | MinClearanceTest
+    | CollisionFreeTest,
     Field(discriminator="assertion"),
 ]
 _KINDS = {
@@ -198,6 +256,8 @@ _KINDS = {
     "joint_limits",
     "joint_state_source",
     "clearance",
+    "min_clearance",
+    "collision_free",
 }
 
 

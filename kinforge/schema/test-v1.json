@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "AllowedPair": {
+      "additionalProperties": false,
+      "description": "Two bodies that may come closer than the requirement, and why.",
+      "properties": {
+        "a": {
+          "minLength": 1,
+          "title": "A",
+          "type": "string"
+        },
+        "b": {
+          "minLength": 1,
+          "title": "B",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "b",
+        "reason"
+      ],
+      "title": "AllowedPair",
+      "type": "object"
+    },
     "Bounds": {
       "additionalProperties": false,
       "description": "A finite inclusive range.",
@@ -18,6 +46,29 @@
         "upper"
       ],
       "title": "Bounds",
+      "type": "object"
+    },
+    "ClearanceScope": {
+      "additionalProperties": false,
+      "description": "Which pairs are checked: those with a body in ``instances`` (empty: every\nplacement), less the ``allowed_pairs``, each of which needs a reason.",
+      "properties": {
+        "allowed_pairs": {
+          "items": {
+            "$ref": "#/$defs/AllowedPair"
+          },
+          "title": "Allowed Pairs",
+          "type": "array"
+        },
+        "instances": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Instances",
+          "type": "array"
+        }
+      },
+      "title": "ClearanceScope",
       "type": "object"
     },
     "ClearanceSelection": {
@@ -92,6 +143,43 @@
         "expected"
       ],
       "title": "ClearanceTest",
+      "type": "object"
+    },
+    "CollisionFreeTest": {
+      "additionalProperties": false,
+      "description": "Assert that no pair in scope penetrates; touching is allowed.\n\nThe same pairs as ``min_clearance`` with an ``expected`` of zero, reported as a\ngap of zero or more. One configuration only.",
+      "properties": {
+        "assertion": {
+          "const": "collision_free",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "$ref": "#/$defs/ClearanceScope"
+        },
+        "tolerance": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "assertion"
+      ],
+      "title": "CollisionFreeTest",
       "type": "object"
     },
     "LimitsTest": {
@@ -232,6 +320,49 @@
         "expected"
       ],
       "title": "MassTest",
+      "type": "object"
+    },
+    "MinClearanceTest": {
+      "additionalProperties": false,
+      "description": "Assert that no pair in scope is closer than ``expected`` metres.\n\nEvery pair of collision (else visual) primitives with a body in the selected\nplacements is measured at the named state, except jointed neighbours, rigid groups\nand the ``allowed_pairs``. Touching is a gap of zero. One configuration only: this\nsays nothing about motion between configurations.",
+      "properties": {
+        "assertion": {
+          "const": "min_clearance",
+          "title": "Assertion",
+          "type": "string"
+        },
+        "expected": {
+          "minimum": 0,
+          "title": "Expected",
+          "type": "number"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "default": "default",
+          "minLength": 1,
+          "title": "State",
+          "type": "string"
+        },
+        "subject": {
+          "$ref": "#/$defs/ClearanceScope"
+        },
+        "tolerance": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "assertion",
+        "expected"
+      ],
+      "title": "MinClearanceTest",
       "type": "object"
     },
     "OrientationTest": {
@@ -626,11 +757,13 @@
         "discriminator": {
           "mapping": {
             "clearance": "#/$defs/ClearanceTest",
+            "collision_free": "#/$defs/CollisionFreeTest",
             "frame_orientation": "#/$defs/OrientationTest",
             "frame_position": "#/$defs/PositionTest",
             "joint_limits": "#/$defs/LimitsTest",
             "joint_state_source": "#/$defs/StateSourceTest",
             "mass_total": "#/$defs/MassTest",
+            "min_clearance": "#/$defs/MinClearanceTest",
             "pose": "#/$defs/PoseTest"
           },
           "propertyName": "assertion"
@@ -656,6 +789,12 @@
           },
           {
             "$ref": "#/$defs/ClearanceTest"
+          },
+          {
+            "$ref": "#/$defs/MinClearanceTest"
+          },
+          {
+            "$ref": "#/$defs/CollisionFreeTest"
           }
         ]
       },

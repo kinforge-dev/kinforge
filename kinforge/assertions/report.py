@@ -12,7 +12,9 @@ from xml.etree.ElementTree import Element, SubElement  # nosec B405
 from kinforge.assertions.document import (
     AssertionDocument,
     ClearanceTest,
+    CollisionFreeTest,
     MassTest,
+    MinClearanceTest,
     Test,
     load_assertions,
 )
@@ -34,6 +36,7 @@ from kinforge.review.query import NameKind, resolve_name
 RunStatus = Literal["pass", "fail", "error"]
 Disposition = Literal["passed", "failures", "errors", "skipped"]
 _UNITS = {"length": "m", "angle": "rad", "mass": "kg"}
+_GEOMETRY_KINDS = ("clearance", "min_clearance", "collision_free")
 _NON_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
@@ -163,6 +166,12 @@ def _case_result(
             f"instances {', '.join(test.subject.a)} vs {', '.join(test.subject.b)}"
         )
         selected = {*test.subject.a, *test.subject.b}.intersection(model.instances)
+    elif isinstance(test, (MinClearanceTest, CollisionFreeTest)):
+        kind = "body"
+        targets = []
+        names = test.subject.instances
+        subject = f"instances {', '.join(names)}" if names else "every placement"
+        selected = set(names).intersection(model.instances)
     else:
         kind = (
             "pose"
@@ -279,7 +288,7 @@ def _message(case: CaseResult) -> str:
     if outcome.basis is not None:
         fields.append(f"basis {outcome.basis}")
     if outcome.missing_bodies:
-        what = "geometry" if outcome.assertion == "clearance" else "mass"
+        what = "geometry" if outcome.assertion in _GEOMETRY_KINDS else "mass"
         fields.append(f"missing {what} for {', '.join(outcome.missing_bodies)}")
     fields.extend(outcome.details)
     if outcome.diagnostic is not None:
