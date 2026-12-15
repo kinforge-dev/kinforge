@@ -21,7 +21,7 @@ Kinforge uses explicit schema versions.
 Schemas are **backward compatible** within a major version.
 Breaking changes require a new major version.
 
-See [Schema migration](migration.md) for upgrading a document from Python.
+See [Schema migration](migration.md) for upgrading a document from the command line or Python.
 
 ---
 
@@ -557,6 +557,7 @@ the uri, pose, anchors and the SHA-256 of every file read. See
 
 ### Not covered yet
 
-`kinforge diff` does not yet compare `inertial` or `static`, so a change to
-either is invisible to it until a follow-up adds them. It does compare component
-pins, the SHA-256 of component files and parameter values.
+`kinforge diff` does not yet compare instance `static`, so a change to that flag
+alone is invisible to it until a follow-up adds it. It compares body `inertial`,
+geometry `origin`, joint `effort` and `velocity` limits, `repeat`, `attach`,
+`external_models`, component pins, the SHA-256 of component files and parameter values.

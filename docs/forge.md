@@ -64,9 +64,9 @@ geometry `origin` at its centre, with the mesh's own inertia.
 
 ## Options
 
-`--out FILE` (required), `--format urdf|sdf` (default from the file name), `--name` (robot
+`--out FILE` (required unless `--list-builtin`), `--format urdf|sdf` (default from the file name), `--name` (robot
 and link name, default the file name), `--units`, `--scale`, `--mass`, `--density` (not both),
-`--collision mesh|box`, `--force`, `--strict`, `--view` (URDF only), `--builtin`,
+`--collision mesh|box`, `--force`, `--strict`, `--view` (URDF only), `--instance` (JSON input only), `--builtin`,
 `--list-builtin`.
 
 Mesh file names are made safe (`we ird.stl` becomes `we_ird.stl`); `meshes` may not be a

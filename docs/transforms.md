@@ -20,7 +20,7 @@ R_BA = transpose(R_AB)
 t_BA = -R_BA @ t_AB
 ```
 
-Input versions 0.1 and 1.0 preserve omitted fields as `None` in the shared
+Input versions 0.1, 1.0 and 1.1 preserve omitted fields as `None` in the shared
 `Pose`. For calculations, an omitted translation means zero and omitted
 angles mean identity rotation. An absent pose is the identity transform.
 XML formatting remains separate from these calculations.
@@ -53,9 +53,9 @@ has its centre at `(0, 0, L / 2)` in the link frame. There is no offset that
 depends on a link's name or on the target format; `kinforge.model.body.geometry_origin`
 is the single definition. SDF, URDF and the world bounds use it, the narrow-phase
 distance places geometry by the same rule, and the bounds report records the convention name
-`link-centered-box-sphere-positive-z-cylinder`. A geometry's own `<origin>` is
-not part of the model: it is not authored, and the URDF reader reports any other
-than this rule as a coverage gap. This is the owner decision recorded on
+`link-centered-box-sphere-positive-z-cylinder`. When a geometry carries its own `origin` (schema 1.1, or read from a URDF),
+that origin replaces this default rule, and the URDF reader and both exporters
+preserve it. This is the owner decision recorded on
 [#43](https://github.com/kinforge-dev/kinforge/issues/43), with the exporter work
 in [#33](https://github.com/kinforge-dev/kinforge/issues/33); see
 [geometry.md](geometry.md) for the bounds built on it.
@@ -71,7 +71,7 @@ world_tool = result.world["arm1/tool0"]
 ```
 
 For each movable joint, a qualified override wins, including an explicit
-zero. Otherwise `mode="default"` resolves version 1.0 local initial values
+zero. Otherwise `mode="default"` resolves version 1.0 and 1.1 local initial values
 through the owning instance. Version 0.1 and unassigned joints fall back
 to zero. `mode="zero"` skips all defaults and still accepts overrides.
 Zero is a geometric reference even when outside the travel range.

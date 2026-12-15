@@ -9,7 +9,7 @@ An assembly groups *global* body, joint and frame templates of one document, so
 two conveyors of different lengths need duplicated bodies. A **component** is a
 named, versioned template in its own local file with typed parameters. Placing it
 binds the parameters and expands it into an ordinary assembly before the normal
-compiler runs. Everything is data: no scripts, no expressions, no network.
+compiler runs. Everything is data: no scripts, no arbitrary code, no network.
 
 ## Component file
 
@@ -363,8 +363,8 @@ an integer from 1 to 1024, the whole document generates at most 100000 bodies an
 
 - **Instance-level overrides of arbitrary fields.** Unbounded, untyped, and breaks
   the "one declared interface" idea.
-- **Expression strings** (`"length / 2"`). A parser, errors and security surface for
-  a need that `scale` and `offset` already cover.
+- **Expression strings** (`"length / 2"`). A text parser, errors and security surface for
+  a need that `scale`, `offset` and typed JSON expression trees (`op`/`args`) already cover.
 - **Inline `components` objects in the document.** Prevents reuse across documents
   and makes #51 locking trivial only for the root; local files give a reusable unit.
 - **Version ranges.** Needs a resolver and makes builds depend on what is on disk;
@@ -397,6 +397,4 @@ errors, a goldens-unchanged check and strict `StrictInt`/number checks (pydantic
 3. **`v1.1.json` is extended in place** (1.1 is unreleased; its digest changes);
    #48 and #49 edit the same file, so they land one at a time.
 4. **One assembly per component** and **exact version equality**.
-5. **Reserve KF209 to KF218** (KF217 and KF218, expressions and constraints, were added by #52; taken from `docs/diagnostics.md` on master; the open
-   asset PR #142 uses KF106 to KF109, lint #143 also uses KF106 and should be
-   reconciled separately).
+5. **Reserve KF209 to KF218** (KF217 and KF218, expressions and constraints, were added by #52; asset paths use KF106 to KF109 and lint configuration uses KF110 in `docs/diagnostics.md`).

@@ -22,7 +22,7 @@ Run with `kinforge.load` on edited copies of `examples/simple_arm.json`:
 
 | Input change | Today |
 | --- | --- |
-| `"mass": 5.0, "mass": 7.0` in one object | Rejected, `KF103` "Duplicate object key 'mass'" at the **enclosing object** (`/model/bodies/0`), not at the second key, and the first is not named |
+| `"mass": 5.0, "mass": 7.0` in one object | Rejected, `KF103` at the repeated key (`/model/bodies/0/mass`), naming the line and column of both occurrences |
 | `"mass": "5"` | Accepted as 5.0 |
 | `"mass": true` | Accepted as 1.0 |
 | `"mass": null` | Accepted (no mass) |
@@ -89,8 +89,8 @@ install command, as the issue requires.
 
 ## What would have to be true first
 
-1. The duplicate-key diagnostic points at the second key and names the first (today
-   `KF103` at the enclosing object). This helps JSON too, so it can land alone.
+1. The duplicate-key diagnostic points at the repeated key and names the first
+   occurrence (done for JSON in `loader.py` with `KF103`).
 2. `Diagnostic` gets an optional source location (`line`, `column`), added to `to_json` as
    an optional field. JSON could fill it later; today a truncated file puts the line in
    the message text and the pointer is empty.
