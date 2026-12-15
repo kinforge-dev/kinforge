@@ -69,10 +69,17 @@ reason:
 
 ## Dependency options
 
+**Decision: no dependency is added now.** If a prototype is ever wanted, the choice is
+**ruamel.yaml as an optional extra** (`kinforge[yaml]`), not PyYAML: it follows YAML 1.2
+and rejects duplicate keys by default, which are the two behaviours this subset needs
+from the parser. That is a choice recorded in advance, not a measurement: nothing of
+ruamel.yaml was run here, so its scalar and duplicate-key behaviour must be re-checked
+against the subset below before any code is written (the PyYAML rows above were run).
+
 | Option | For | Against |
 | --- | --- | --- |
-| **PyYAML** as an optional extra (`kinforge[yaml]`) | MIT, ubiquitous, pure-Python with an optional C extension (about 0.9 MB installed here with the extension), `compose` gives node marks for line and column, already present in most CI images | YAML 1.1 resolver, so the loader must ignore its implicit resolvers and walk nodes (as above); needs the strictness code above |
-| ruamel.yaml as an extra | YAML 1.2, duplicate keys rejected by default, round-trip | Larger API and install (adds `ruamel.yaml.clib`), a second parser to learn, heavier for a data-only use |
+| PyYAML as an optional extra | MIT, ubiquitous, pure-Python with an optional C extension (about 0.9 MB installed here with the extension), `compose` gives node marks for line and column, already present in most CI images | YAML 1.1 resolver, so the loader must ignore its implicit resolvers and walk nodes (as above); needs the strictness code above |
+| **ruamel.yaml as an extra (the choice)** | YAML 1.2, duplicate keys rejected by default, round-trip | Larger API and install (adds `ruamel.yaml.clib`), a second parser to learn, heavier for a data-only use |
 | A small subset parser of our own | No dependency | A parser is where the bugs and CVEs live; YAML's indentation and flow rules are not small |
 | Defer, keep JSON | No new code or dependency | No comments |
 
@@ -92,7 +99,7 @@ install command, as the issue requires.
 
 ## If the experiment proceeds
 
-`kinforge/parser/yaml_loader.py` behind the extra; selection by suffix in `read_object`;
+`kinforge/parser/yaml_loader.py` behind the `yaml` extra (ruamel.yaml); selection by suffix in `read_object`;
 fixtures `tests/fixtures/simple_arm.yaml` and `industrial_arm.yaml`;
 `tests/test_yaml_loader.py` asserting an equal `CompiledModel` and byte-identical SDF,
 URDF and sidecars against the JSON examples, the duplicate `mass` key at the second
