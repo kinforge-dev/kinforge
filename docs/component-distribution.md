@@ -9,8 +9,11 @@ document. Mesh URIs are passed through to export, so identical XML can still
 refer to different files on two machines. [Assemblies](schema.md#assemblies),
 [build output determinism](build-outputs.md), [asset management (#50)][assets].
 
-**Components (#47), asset bundling (#50), and locks (#51) are not implemented
-yet.** The proposed component model defines a versioned template with typed
+**Status.** Components (#47), repeat expansion (#48), attachments (#49), asset
+resolution and bundling (#50), locks (#51) and the parametric conveyor (#52) are
+implemented; the local archive pilot below is implemented too
+([the archive format](component-archive.md)). The release rehearsal (#64) and the
+adoption assessment (#66) are still open. The component model defines a versioned template with typed
 parameters and named ports. Bounded repeat expansion would generate stable
 identities for parts such as conveyor rollers. Port-based attachment would
 define placement relative to the consuming workcell. An exchange format should
@@ -59,11 +62,14 @@ resolve them on either machine. [Components (#47)][components],
 | Downloadable archive with a lock | Strong once the archive digest and all transitive inputs are pinned and verified. Portable bytes reduce dependence on Git history. | Publisher owns each release. Consumers approve the digest and can exchange archives privately. | Moderate. Requires deterministic packaging, verification, licence review, and a release rehearsal. | Acquire or transfer an archive ahead of time, verify and unpack locally, then build from the locked inputs. |
 | Hosted registry | Conditional on immutable releases, a digest-pinned lock, and a complete local mirror or cache. Discovery alone adds no build guarantees. | Publishers need identity and namespaces. Operators handle abuse, disputes, takedowns, and publisher compromise. | High ongoing effort for storage, availability, incident response, and governance. | Prefetch the complete locked closure and use the same local verification path as archives. |
 
-## Proposed local archive pilot
+## Local archive pilot (implemented)
 
 After locks and the conveyor example land and the release rehearsal provides
 evidence, use one conveyor archive to test exchange between repositories.
-The pilot layout is a design proposal. [Locks (#51)][locks],
+The layout is implemented in `kinforge.components.archive` and specified in
+[the archive format](component-archive.md); the differences from the proposal below
+are listed there (the fixture sits at the package root, not under `tests/`, because a
+document may only load component files from its own directory). [Locks (#51)][locks],
 [conveyor example (#52)][conveyor], [release rehearsal (#64)][rehearsal].
 
 | Archive member | Proposed contents |
@@ -87,10 +93,37 @@ digests. Removing a licence entry should identify the file in the
 distribution checklist and block redistribution. These are pilot acceptance
 criteria. [Conveyor example (#52)][conveyor], [release rehearsal (#64)][rehearsal].
 
+### What the pilot established
+
+`tests/test_component_archive.py` runs the pilot's acceptance criteria on the conveyor:
+
+| Criterion | Result |
+| --- | --- |
+| Pack, move to another directory (with a space), unpack and verify offline | passes: the lock verifies and the fixture's expected roller positions hold; no network is used anywhere in the path |
+| Deterministic bytes | the same files give the same archive; entries sorted, mtime 0, uid and gid 0, mode 0644, no compression |
+| One asset byte changed | `unpack` stops before writing anything (`KF121`), naming the file with the recorded and the actual digest; after unpacking, a changed byte is `KF112` from the lock verifier with the dependency chain |
+| Licence entry missing | `distribution_checklist` lists the file ("no SPDX licence recorded") |
+| Unsafe archives | absolute, escaping, backslash, drive and duplicate member paths, links, devices, directories, members the manifest does not list or misses, an existing non-empty destination, and file count and size bounds are refused (`KF120`/`KF121`) before any file is written |
+| Data only | files named `hook.py` or `run.sh` arrive as data and are never imported or run |
+| Reuse of the lock | the fixture's lock is `kinforge.lock.compute_lock` and verification is `verify_lock`; there is no second hashing path for models or assets |
+
+The whole-archive digest is returned by `pack` and can be checked by `unpack(expected_sha256=...)`;
+recording it in a trusted release record outside the archive is the publisher's job.
+
+### Open decisions for the owner
+
+- **A named maintainer.** The registry criteria below need one (and a backup). The
+  pilot needs none, because it hosts nothing; the owner decides who accepts that
+  responsibility before any hosting is considered. Not named here.
+- **How licence texts and notices ship** with the first third-party asset (the project
+  bundles none today; the conveyor and the palletizing cell use primitives only).
+- **Demand evidence** (#66). Until two independent teams show the recurring problems
+  described in criterion 1, nothing here changes the recommendation.
+
 ## Recommendation and registry decision
 
-**Start with vendoring. Pilot locked archives when the prerequisites land.
-Defer a hosted registry.** Vendoring gives early users a reviewable snapshot
+**Start with vendoring. Locked archives are piloted and work offline (above); use them
+for exchange between repositories. Defer a hosted registry.** Vendoring gives early users a reviewable snapshot
 and a direct offline path. A pinned Git commit can make upstream updates
 traceable when teams already share repositories. Archives are the next
 useful test because they exercise portable exchange and verification while
