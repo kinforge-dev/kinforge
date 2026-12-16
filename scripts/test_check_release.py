@@ -219,6 +219,16 @@ class ReleaseTests(TestCase):
         self.assertTrue(fragment.exists())
         self.assertNotIn("[1.2.3]", (self.root / "CHANGELOG.md").read_text())
 
+    def test_a_rehearsal_of_the_release_commit_accepts_a_folded_changelog(self) -> None:
+        """On the release commit the fragments are already folded: nothing to fold is right."""
+        (self.root / "CHANGELOG.md").write_text(
+            f"# Changelog\n\n## [Unreleased]\n\n## [{VERSION}] - 2026-12-15\n\n### Added\n\n- thing\n"
+        )
+        code, text = self.run_check("--rehearse")
+        self.assertEqual(code, 0, text)
+        self.assertIn(f"CHANGELOG.md has a dated section for {VERSION}", text)
+        self.assertIn("changelog.d holds no unreleased fragments", text)
+
     def test_a_badly_named_fragment_fails_the_rehearsal(self) -> None:
         """The mistake shows now, not at release time."""
         (self.root / "changelog.d" / "oops.md").write_text("**New:** thing\n")

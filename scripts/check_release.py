@@ -293,6 +293,11 @@ def check_changelog(root: Path, version: str, rehearse: bool, found: Failures) -
         if p.name.lower() != "readme.md"
     )
     if rehearse:
+        if dated and not fragments:
+            # The release commit itself: already folded, so check it as a release would.
+            found.ok(f"CHANGELOG.md has a dated section for {version}")
+            found.ok("changelog.d holds no unreleased fragments")
+            return
         if dated:
             found.ok(f"CHANGELOG.md already has a dated section for {version}")
         ok, detail = fold(root, version, date.today().isoformat())
