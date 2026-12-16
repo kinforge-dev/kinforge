@@ -1,0 +1,1 @@
+**Release rehearsal on the release commit**: `check_release.py check --rehearse` now accepts a changelog that is already folded (a dated section for the version and no fragments) instead of failing with "nothing to release", so the rehearsal can run on the commit that will be tagged, as `docs/releasing.md` says.
